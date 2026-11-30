@@ -1,0 +1,52 @@
+{
+  "expo": {
+    "name": "StevsMedia",
+    "slug": "stevsmedia",
+    "scheme": "stevsmedia",
+    "description": "Музыка, которая звучит именно как ты.",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "assetBundlePatterns": ["assets/images/*"],
+    "icon": "./assets/images/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.stevsmedia.music"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#070809",
+        "foregroundImage": "./assets/images/android-icon-foreground.png"
+      },
+      "package": "com.stevsmedia.music",
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "server",
+      "favicon": "./assets/images/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-audio",
+        {
+          "enableBackgroundPlayback": true
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/stevsmedia-icon.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#070809"
+        }
+      ],
+      "expo-secure-store",
+      "expo-asset"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

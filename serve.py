@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Serve StevsMedia locally with byte-range support for audio seeking."""
+
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import os
+import re
+
+
+AUDIO_EXTENSIONS = {".aac", ".flac", ".m4a", ".mp3", ".ogg", ".wav"}
+RANGE_PATTERN = re.compile(r"^bytes=(\d*)-(\d*)$")
+
+
+class StevsMediaHandler(SimpleHTTPRequestHandler):
+    def _audio_path(self):
+        path = Path(self.translate_path(self.path))
+        if path.suffix.lower() in AUDIO_EXTENSIONS and path.is_file():
+            return path
+        return None
+
+    def _audio_range(self, size):
+        value = self.headers.get("Range")
+        if not value:
+            return 200, 0, size - 1
+
+        match = RANGE_PATTERN.fullmatch(value.strip())
+        if not match or size == 0:
+            return None
+
+        first, last = match.groups()
+        if not first:
+            suffix = int(last or 0)
+            if suffix <= 0:
+                return None
+            start, end = max(0, size - suffix), size - 1
+        else:
+            start = int(first)
+            end = min(int(last), size - 1) if last else size - 1
+
+        if start >= size or start > end:
+            return None
+        return 206, start, end
+
+    def _send_audio(self, head_only=False):
+        path = self._audio_path()
+        if path is None:
+            return False
+
+        size = path.stat().st_size
+        byte_range = self._audio_range(size)
+        if byte_range is None:
+            self.send_response(416)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Range", f"bytes */{size}")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return True
+
+        status, start, end = byte_range
+        length = max(0, end - start + 1)
+        self.send_response(status)
+        self.send_header("Content-Type", self.guess_type(str(path)))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(length))
+        self.send_header("Last-Modified", self.date_time_string(path.stat().st_mtime))
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+
+        if not head_only and length:
+            with path.open("rb") as source:
+                source.seek(start)
+                remaining = length
+                while remaining:
+                    chunk = source.read(min(64 * 1024, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+        return True
+
+    def do_GET(self):
+        if not self._send_audio():
+            super().do_GET()
+
+    def do_HEAD(self):
+        if not self._send_audio(head_only=True):
+            super().do_HEAD()
+
+
+def main():
+    port = int(os.environ.get("PORT", "8000"))
+    server = ThreadingHTTPServer(("0.0.0.0", port), StevsMediaHandler)
+    print(f"StevsMedia is available at http://localhost:{port}", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

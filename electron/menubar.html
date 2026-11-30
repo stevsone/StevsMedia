@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>StevsMedia Mini</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", sans-serif;
+      --mono: ui-monospace, "SF Mono", Menlo, monospace;
+    }
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0;
+      width: 336px;
+      height: 224px;
+      overflow: hidden;
+      background: transparent;
+      font-family: var(--font);
+      color: #f4f5f8;
+    }
+    .popover-card {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      padding: 14px 15px 13px;
+      border-radius: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: linear-gradient(155deg, rgba(22, 23, 28, 0.88), rgba(10, 11, 14, 0.94));
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+      isolation: isolate;
+    }
+    .ambient-glow {
+      position: absolute;
+      inset: -20%;
+      z-index: -1;
+      background-size: cover;
+      background-position: center;
+      filter: blur(36px) saturate(135%);
+      opacity: 0.28;
+      pointer-events: none;
+      transition: background-image 0.35s ease, opacity 0.35s ease;
+    }
+    .top-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .brand-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: #c5c8d1;
+    }
+    .sm-chip {
+      width: 20px;
+      height: 20px;
+      border-radius: 6px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(145deg, #2a2c33, #0e0f13);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      font-size: 9px;
+      font-weight: 900;
+      font-style: italic;
+      letter-spacing: -0.6px;
+      color: #ffffff;
+    }
+    .eq-mini {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 1.5px;
+      height: 9px;
+    }
+    .eq-mini i {
+      width: 2px;
+      height: 100%;
+      border-radius: 2px;
+      background: #f0f2f6;
+      animation: eqBounce 0.65s ease-in-out infinite alternate;
+    }
+    .eq-mini i:nth-child(2) { animation-delay: -0.35s; }
+    .eq-mini i:nth-child(3) { animation-delay: -0.18s; }
+    .eq-mini.paused i { animation: none; height: 3px; opacity: 0.45; }
+    @keyframes eqBounce { from { height: 28%; } to { height: 100%; } }
+
+    .open-app-btn {
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.07);
+      color: #e6e8ee;
+      font-size: 10px;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 0.16s ease, color 0.16s ease;
+    }
+    .open-app-btn:hover { background: rgba(255, 255, 255, 0.16); color: #ffffff; }
+
+    .track-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+    .cover {
+      width: 62px;
+      height: 62px;
+      flex: 0 0 62px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: linear-gradient(145deg, #272930, #111216);
+      background-size: cover;
+      background-position: center;
+      display: grid;
+      place-items: center;
+      color: rgba(255, 255, 255, 0.6);
+      font-size: 24px;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
+      cursor: pointer;
+      transition: transform 0.18s ease;
+    }
+    .cover:hover { transform: scale(1.03); }
+    .meta {
+      flex: 1;
+      min-width: 0;
+      display: grid;
+      gap: 3px;
+    }
+    .meta b {
+      font-size: 14px;
+      font-weight: 700;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .meta span {
+      font-size: 11.5px;
+      color: #a7aab3;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .meta small {
+      font-size: 9.5px;
+      color: #7d808b;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .icon-btn {
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: transparent;
+      color: #c2c5ce;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+    }
+    .icon-btn:hover { background: rgba(255, 255, 255, 0.11); color: #ffffff; transform: scale(1.06); }
+    .icon-btn:active { transform: scale(0.94); }
+    .icon-btn svg {
+      width: 17px;
+      height: 17px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .icon-btn.liked { color: #ffffff; }
+    .icon-btn.liked svg path { fill: currentColor; }
+
+    .progress-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font: 9.5px var(--mono);
+      color: #9ea1aa;
+    }
+    input[type="range"] {
+      appearance: none;
+      -webkit-appearance: none;
+      height: 4px;
+      border-radius: 99px;
+      background: linear-gradient(to right, #eef0f5 0 var(--p, 0%), rgba(255, 255, 255, 0.2) var(--p, 0%) 100%);
+      cursor: pointer;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+    }
+    #mbSeekBar { flex: 1; }
+
+    .controls-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .transport {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .transport .icon-btn svg.fill-svg {
+      fill: currentColor;
+      stroke: none;
+    }
+    .play-main {
+      width: 34px;
+      height: 34px;
+      border: 0;
+      border-radius: 50%;
+      background: #f5f6f9;
+      color: #0b0c0f;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+      transition: transform 0.16s ease, background 0.16s ease;
+    }
+    .play-main:hover { transform: scale(1.07); background: #ffffff; }
+    .play-main:active { transform: scale(0.95); }
+    .play-main svg { width: 16px; height: 16px; fill: currentColor; }
+
+    .volume-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    #mbVolume { width: 72px; }
+  </style>
+</head>
+<body>
+  <div class="popover-card">
+    <div class="ambient-glow" id="mbGlow"></div>
+
+    <div class="top-strip">
+      <div class="brand-pill">
+        <span class="sm-chip">SM</span>
+        <span class="eq-mini paused" id="mbEq" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span id="mbStatus">STEVSMEDIA</span>
+      </div>
+      <button type="button" class="open-app-btn" id="mbOpenApp">Открыть ↗</button>
+    </div>
+
+    <div class="track-row">
+      <div class="cover" id="mbCover" title="Открыть StevsMedia">∿</div>
+      <div class="meta">
+        <b id="mbTitle">Твоя музыка ждёт</b>
+        <span id="mbArtist">StevsMedia</span>
+        <small id="mbAlbum">Выбери трек в приложении</small>
+      </div>
+      <button type="button" class="icon-btn" id="mbFavorite" title="Любимый трек" aria-label="Любимый трек">
+        <svg viewBox="0 0 24 24"><path d="M20.8 8.8c0 5.2-8.8 10.4-8.8 10.4S3.2 14 3.2 8.8a4.4 4.4 0 0 1 8.8-.2 4.4 4.4 0 0 1 8.8.2Z"></path></svg>
+      </button>
+    </div>
+
+    <div class="progress-wrap">
+      <span id="mbCur">0:00</span>
+      <input type="range" id="mbSeekBar" min="0" max="100" step="0.2" value="0" aria-label="Перемотка">
+      <span id="mbDur">0:00</span>
+    </div>
+
+    <div class="controls-row">
+      <div class="transport">
+        <button type="button" class="icon-btn" id="mbPrev" title="Предыдущий" aria-label="Предыдущий">
+          <svg class="fill-svg" viewBox="0 0 24 24"><path d="M5.5 5h2.2v14H5.5zM19 5v14L8.5 12z"></path></svg>
+        </button>
+        <button type="button" class="play-main" id="mbPlay" title="Пауза / Плей" aria-label="Пауза / Плей">
+          <svg viewBox="0 0 24 24"><path d="M7.5 5.2v13.6L19 12 7.5 5.2Z"></path></svg>
+        </button>
+        <button type="button" class="icon-btn" id="mbStop" title="Стоп" aria-label="Стоп">
+          <svg class="fill-svg" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg>
+        </button>
+        <button type="button" class="icon-btn" id="mbNext" title="Следующий" aria-label="Следующий">
+          <svg class="fill-svg" viewBox="0 0 24 24"><path d="M16.3 5h2.2v14h-2.2zM5 5v14l10.5-7z"></path></svg>
+        </button>
+      </div>
+      <div class="volume-row">
+        <button type="button" class="icon-btn" id="mbMute" title="Звук" aria-label="Звук">
+          <svg id="mbVolSvg" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4V5Z"></path><path d="M15.5 8.5a5 5 0 0 1 0 7"></path></svg>
+        </button>
+        <input type="range" id="mbVolume" min="0" max="1" step="0.02" value="0.8" aria-label="Громкость">
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const api = window.stevsmediaMenuBar;
+    const $ = id => document.getElementById(id);
+    const playSvg = '<svg viewBox="0 0 24 24" style="transform:translateX(1px)"><path d="M7.5 5.2v13.6L19 12 7.5 5.2Z"></path></svg>';
+    const pauseSvg = '<svg viewBox="0 0 24 24"><rect x="6.5" y="5" width="3.8" height="14" rx="1"></rect><rect x="13.7" y="5" width="3.8" height="14" rx="1"></rect></svg>';
+    let draggingSeek = false;
+
+    function fmt(sec) {
+      if (!Number.isFinite(sec) || sec < 0) return '0:00';
+      return `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+    }
+
+    function applyState(st) {
+      if (!st) return;
+      $('mbTitle').textContent = st.title || 'Твоя музыка ждёт';
+      $('mbArtist').textContent = st.artist || 'StevsMedia';
+      $('mbAlbum').textContent = st.album || (st.hasTrack ? 'StevsMedia' : 'Выбери трек в приложении');
+      $('mbStatus').textContent = st.isPlaying ? 'ИГРАЕТ' : (st.hasTrack ? 'ПАУЗА' : 'STEVSMEDIA');
+      $('mbEq').classList.toggle('paused', !st.isPlaying);
+      $('mbPlay').innerHTML = st.isPlaying ? pauseSvg : playSvg;
+      $('mbFavorite').classList.toggle('liked', Boolean(st.isFavorite));
+
+      const coverEl = $('mbCover');
+      const glowEl = $('mbGlow');
+      if (st.cover) {
+        const resolved = st.cover.startsWith('./') ? `../${st.cover.slice(2)}` : st.cover;
+        coverEl.textContent = '';
+        coverEl.style.backgroundImage = `url("${resolved}")`;
+        glowEl.style.backgroundImage = `url("${resolved}")`;
+        glowEl.style.opacity = '0.32';
+      } else {
+        coverEl.textContent = '∿';
+        coverEl.style.backgroundImage = '';
+        glowEl.style.backgroundImage = '';
+        glowEl.style.opacity = '0';
+      }
+
+      const dur = Number(st.duration) || 0;
+      const cur = Number(st.currentTime) || 0;
+      $('mbDur').textContent = fmt(dur);
+      if (!draggingSeek) {
+        $('mbCur').textContent = fmt(cur);
+        const pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
+        $('mbSeekBar').value = String(pct);
+        $('mbSeekBar').style.setProperty('--p', `${pct}%`);
+      }
+
+      const vol = st.muted ? 0 : (Number.isFinite(Number(st.volume)) ? Number(st.volume) : 0.8);
+      $('mbVolume').value = String(vol);
+      $('mbVolume').style.setProperty('--p', `${Math.round(vol * 100)}%`);
+      $('mbVolSvg').innerHTML = vol === 0
+        ? '<path d="M11 5 6 9H3v6h3l5 4V5Z"></path><path d="m16 9 5 6m0-6-5 6"></path>'
+        : '<path d="M11 5 6 9H3v6h3l5 4V5Z"></path><path d="M15.5 8.5a5 5 0 0 1 0 7"></path>';
+    }
+
+    $('mbOpenApp').onclick = () => api?.focusApp();
+    $('mbCover').onclick = () => api?.focusApp();
+    $('mbPlay').onclick = () => api?.sendCommand({ type: 'toggle' });
+    $('mbStop').onclick = () => api?.sendCommand({ type: 'stop' });
+    $('mbPrev').onclick = () => api?.sendCommand({ type: 'previous' });
+    $('mbNext').onclick = () => api?.sendCommand({ type: 'next' });
+    $('mbFavorite').onclick = () => api?.sendCommand({ type: 'favorite' });
+    $('mbMute').onclick = () => api?.sendCommand({ type: 'mute' });
+
+    $('mbSeekBar').addEventListener('pointerdown', () => { draggingSeek = true; });
+    $('mbSeekBar').addEventListener('input', e => {
+      const pct = Number(e.currentTarget.value);
+      e.currentTarget.style.setProperty('--p', `${pct}%`);
+      api?.sendCommand({ type: 'seek', ratio: pct / 100 });
+    });
+    const endSeek = () => { draggingSeek = false; };
+    $('mbSeekBar').addEventListener('pointerup', endSeek);
+    $('mbSeekBar').addEventListener('change', endSeek);
+
+    $('mbVolume').addEventListener('input', e => {
+      const val = Number(e.currentTarget.value);
+      e.currentTarget.style.setProperty('--p', `${Math.round(val * 100)}%`);
+      api?.sendCommand({ type: 'volume', value: val });
+    });
+
+    api?.onState(applyState);
+    api?.sendCommand({ type: 'request-state' });
+  </script>
+</body>
+</html>

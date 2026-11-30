@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#08090b">
+  <meta name="description" content="StevsMedia — твоя музыка, твои открытия.">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css?v=70">
+  <title>StevsMedia</title>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="header-sm-mark" id="headerBrandMark" data-page="home" aria-label="StevsMedia — На главную" title="StevsMedia">
+        <span class="sm-monogram" aria-hidden="true">SM</span>
+      </button>
+      <div class="history-controls">
+        <button class="icon-button" id="backButton" aria-label="Назад" title="Назад">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg>
+        </button>
+        <button class="icon-button" id="forwardButton" aria-label="Вперёд" title="Вперёд">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="topbar-center">
+      <button class="home-shortcut active" id="homeShortcut" data-page="home" aria-label="Домой" title="Домой">
+        <svg class="home-svg home-svg-outline" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3.5 10.4 12 3.5l8.5 6.9v9.1a1.5 1.5 0 0 1-1.5 1.5h-4.5v-6.2a1 1 0 0 0-1-1h-3a1 1 0 0 0-1 1V21H5a1.5 1.5 0 0 1-1.5-1.5v-9.1Z"></path>
+        </svg>
+        <svg class="home-svg home-svg-filled" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M11.37 3.14a1 1 0 0 1 1.26 0l8.37 6.8a1.5 1.5 0 0 1 .55 1.16v8.9A1.5 1.5 0 0 1 20.05 21.5h-4.8a.75.75 0 0 1-.75-.75v-5.75a1 1 0 0 0-1-1h-3a1 1 0 0 0-1 1v5.75a.75.75 0 0 1-.75.75h-4.8A1.5 1.5 0 0 1 2.45 20v-8.9c0-.45.2-.88.55-1.16l8.37-6.8Z"></path>
+        </svg>
+      </button>
+      <div class="global-search" role="search">
+        <span aria-hidden="true">
+          <svg class="search-icon" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
+        </span>
+        <input id="globalSearch" type="search" aria-label="Поиск музыки" placeholder="Что хочешь включить?" autocomplete="off">
+        <kbd>⌘ K</kbd>
+        <button type="button" id="browseShortcutBtn" title="Обзор жанров" aria-label="Обзор жанров" data-page="browse">
+          <svg class="browse-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><circle cx="12" cy="12" r="2.6"></circle><path d="M12 3.5a8.5 8.5 0 0 1 6 2.5"></path></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <button class="header-icon-button" id="updatesButton" aria-label="Что нового" title="Что нового">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8.5a6 6 0 0 0-12 0c0 6.5-2.8 7-2.8 8.8h17.6c0-1.8-2.8-2.3-2.8-8.8ZM10 20.5a2.2 2.2 0 0 0 4 0"></path></svg>
+        <i id="updatesUnread" aria-hidden="true"></i>
+      </button>
+      <button class="header-icon-button" id="friendsButton" aria-label="Сообщество" title="Друзья и сообщество">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 20.5v-1.8a3.8 3.8 0 0 0-3.8-3.8H6.8A3.8 3.8 0 0 0 3 18.7v1.8M9.5 11a3.8 3.8 0 1 0 0-7.6 3.8 3.8 0 0 0 0 7.6ZM21 20.5v-1.8a3.8 3.8 0 0 0-2.8-3.66M15.8 3.55a3.8 3.8 0 0 1 0 7.35"></path></svg>
+      </button>
+      <button class="avatar" id="profileButton" aria-label="Профиль" aria-expanded="false">S</button>
+      <div class="profile-menu glass-popover" id="profileMenu" hidden>
+        <button data-profile-action="account"><span>Аккаунт</span></button>
+        <button data-profile-action="profile"><span>Профиль</span></button>
+        <button data-profile-action="premium"><span>Переход на Premium</span></button>
+        <button data-profile-action="settings"><span>Настройки</span></button>
+        <button data-profile-action="help"><span>Справка</span></button>
+        <hr>
+        <button data-profile-action="signout" class="profile-menu-danger"><span>Выйти</span></button>
+      </div>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <aside class="sidebar" id="librarySidebar">
+      <div class="library-head">
+        <div class="library-title-group">
+          <button id="sidebarCollapse" class="sidebar-collapse-corner" title="Свернуть медиатеку" aria-label="Свернуть медиатеку">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2.5"></rect><path d="M9 4v16M15 9.5 12 12l3 2.5"></path></svg>
+          </button>
+          <span class="side-label">Моя медиатека</span>
+        </div>
+        <div class="library-head-actions">
+          <button id="sidebarCreatePlaylist" class="sidebar-create-pill" title="Создать плейлист" aria-label="Создать плейлист">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+            <span>Создать</span>
+          </button>
+          <button id="sidebarExpandBtn" class="icon-button small sidebar-expand-btn" title="Увеличить медиатеку" aria-label="Увеличить медиатеку" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
+          </button>
+          <button id="libraryMoreButton" class="icon-button small" title="Действия медиатеки" aria-label="Действия медиатеки" aria-expanded="false" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.4"></circle><circle cx="12" cy="12" r="1.4"></circle><circle cx="19" cy="12" r="1.4"></circle></svg>
+          </button>
+        </div>
+      </div>
+      <div id="libraryMoreMenu" class="library-more-menu" hidden>
+        <button id="createPlaylist">＋ Создать плейлист</button>
+      </div>
+      <div class="library-tabs-side">
+        <button class="selected" data-library-tab="playlists">Плейлисты</button>
+        <button data-library-tab="artists">Исполнители</button>
+      </div>
+      <div class="library-filter-row">
+        <label class="library-search-side">
+          <span aria-hidden="true">
+            <svg class="search-icon" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
+          </span>
+          <input id="librarySearchSide" type="search" placeholder="Искать в медиатеке" aria-label="Искать в медиатеке">
+        </label>
+        <button id="librarySortButton" class="library-sort-button" aria-label="Сортировать медиатеку" aria-expanded="false">
+          <span id="librarySortLabel">Недавние</span>
+          <svg class="sort-lines-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h11M4 17h7"></path></svg>
+        </button>
+      </div>
+      <div id="librarySortMenu" class="library-sort-menu" hidden>
+        <b>Сортировка</b>
+        <button data-sort="recent">Недавние</button>
+        <button data-sort="added">Недавно добавленные</button>
+        <button data-sort="alpha">По алфавиту</button>
+        <button data-sort="creator">По автору</button>
+        <hr>
+        <b>Формат библиотеки</b>
+        <div class="library-view-options">
+          <button data-view="compact" aria-label="Компактный список" title="Компактный список"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 10h16M4 14h16M4 18h16"></path></svg></button>
+          <button class="selected" data-view="list" aria-label="Список" title="Список"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="3" height="3" rx=".7"></rect><path d="M10 6.5h10"></path><rect x="4" y="10.5" width="3" height="3" rx=".7"></rect><path d="M10 12h10"></path><rect x="4" y="16" width="3" height="3" rx=".7"></rect><path d="M10 17.5h10"></path></svg></button>
+          <button data-view="grid" aria-label="Сетка" title="Сетка"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.2"></rect><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.2"></rect><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.2"></rect><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2"></rect></svg></button>
+          <button data-view="compact-grid" aria-label="Компактная сетка" title="Компактная сетка"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="4.5" height="4.5" rx=".9"></rect><rect x="9.75" y="4.5" width="4.5" height="4.5" rx=".9"></rect><rect x="16" y="4.5" width="4.5" height="4.5" rx=".9"></rect><rect x="3.5" y="11" width="4.5" height="4.5" rx=".9"></rect><rect x="9.75" y="11" width="4.5" height="4.5" rx=".9"></rect><rect x="16" y="11" width="4.5" height="4.5" rx=".9"></rect></svg></button>
+        </div>
+      </div>
+      <nav id="playlistNav" class="playlist-nav" aria-label="Твои плейлисты"></nav>
+      <div id="libraryWelcome" class="library-welcome" hidden>
+        <section class="library-welcome-card">
+          <b>Создай первый плейлист</b>
+          <p>Собери треки под своё настроение.</p>
+          <button id="welcomeCreatePlaylist">＋ Создать плейлист</button>
+        </section>
+      </div>
+    </aside>
+    <div class="panel-resizer panel-resizer-left" id="resizeLibrary" role="separator" aria-orientation="vertical" aria-label="Изменить ширину медиатеки" tabindex="0"></div>
+
+    <main class="main-area">
+      <div class="ambient-backdrop" id="ambientBackdrop" aria-hidden="true"></div>
+
+      <section class="page active" id="page-home">
+        <section class="home-hero">
+          <img class="hero-logo" src="./assets/stevsmedia-logo.png" alt="StevsMedia">
+          <div class="home-hero-copy">
+            <p class="eyebrow">ТВОЙ ЗВУК · ТВОИ ПРАВИЛА</p>
+            <h1>Включай<br>свой ритм.</h1>
+            <p>Музыка, которая звучит именно как ты.</p>
+            <div class="hero-actions">
+              <button class="hero-listen" data-playlist="Для тебя на этой неделе"><span>▶</span> Слушать</button>
+              <button class="hero-mix" data-page="library"><span>♥</span> Моя музыка</button>
+              <button class="hero-mix" data-page="browse"><span>◎</span> Обзор</button>
+            </div>
+          </div>
+          <span class="hero-edition">STEVSMEDIA · EST. 2026</span>
+        </section>
+
+        <nav class="home-filter-pills" aria-label="Фильтр главной">
+          <button class="selected" data-home-filter="all">Все</button>
+          <button data-home-filter="music">Музыка</button>
+          <button data-home-filter="followed">Уже подписан</button>
+        </nav>
+
+        <section class="content-section quick-access-section" id="quickAccessSection">
+          <div class="section-heading">
+            <div><p class="eyebrow">БЫСТРЫЙ ДОСТУП</p><h2>Твоя музыка</h2></div>
+            <button class="text-button" data-page="new">Все треки <span>↗</span></button>
+          </div>
+          <div class="quick-access-grid" id="quickAccessGrid"></div>
+        </section>
+
+        <section class="content-section first-rail">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">ПЕРСОНАЛЬНЫЕ МИКСЫ И ПОДБОРКИ</p>
+              <h2 id="personalizedTitle">Только для тебя</h2>
+              <p class="home-rail-subtitle" id="personalizedSubtitle">Подборки из твоей музыки и каталога</p>
+            </div>
+            <button class="text-button" data-page="trending">Показать все <span>↗</span></button>
+          </div>
+          <div class="home-carousel">
+            <button class="carousel-arrow prev" data-carousel="quickGrid" aria-label="Прокрутить рекомендации влево">‹</button>
+            <div class="quick-grid home-carousel-track" id="quickGrid"></div>
+            <button class="carousel-arrow next" data-carousel="quickGrid" aria-label="Прокрутить рекомендации вправо">›</button>
+          </div>
+        </section>
+
+        <section class="content-section home-rail">
+          <div class="section-heading"><div><p class="eyebrow">НОВОЕ В ТВОЕЙ МУЗЫКЕ</p><h2>Новые релизы для тебя</h2></div><button class="text-button" data-page="new">Показать все <span>↗</span></button></div>
+          <div class="home-carousel"><button class="carousel-arrow prev" data-carousel="newReleaseRail" aria-label="Прокрутить релизы влево">‹</button><div class="home-carousel-track home-media-grid" id="newReleaseRail"></div><button class="carousel-arrow next" data-carousel="newReleaseRail" aria-label="Прокрутить релизы вправо">›</button></div>
+        </section>
+
+        <section class="content-section home-rail">
+          <div class="section-heading"><div><p class="eyebrow">ПОД ТВОЁ НАСТРОЕНИЕ</p><h2>Послушай сегодня</h2></div><button class="text-button" data-page="browse">Показать все <span>↗</span></button></div>
+          <div class="home-carousel"><button class="carousel-arrow prev" data-carousel="todayRail" aria-label="Прокрутить подборку влево">‹</button><div class="home-carousel-track home-media-grid" id="todayRail"></div><button class="carousel-arrow next" data-carousel="todayRail" aria-label="Прокрутить подборку вправо">›</button></div>
+        </section>
+
+        <section class="content-section home-rail">
+          <div class="section-heading"><div><p class="eyebrow">В ТВОЕЙ МЕДИАТЕКЕ</p><h2>Набирает популярность в StevsMedia</h2></div><button class="text-button" data-page="trending">Показать все <span>↗</span></button></div>
+          <div class="home-carousel"><button class="carousel-arrow prev" data-carousel="popularRail" aria-label="Прокрутить популярное влево">‹</button><div class="home-carousel-track home-media-grid" id="popularRail"></div><button class="carousel-arrow next" data-carousel="popularRail" aria-label="Прокрутить популярное вправо">›</button></div>
+        </section>
+
+        <section class="content-section home-rail">
+          <div class="section-heading"><div><p class="eyebrow">ТВОЯ ИСТОРИЯ</p><h2>Недавно прослушано</h2></div><button class="text-button" data-page="new">Показать все <span>↗</span></button></div>
+          <div class="home-carousel"><button class="carousel-arrow prev" data-carousel="recentRail" aria-label="Прокрутить историю влево">‹</button><div class="home-carousel-track home-media-grid" id="recentRail"></div><button class="carousel-arrow next" data-carousel="recentRail" aria-label="Прокрутить историю вправо">›</button></div>
+        </section>
+
+        <section class="content-section home-rail">
+          <div class="section-heading"><div><p class="eyebrow">ИСПОЛНИТЕЛИ ИЗ КАТАЛОГА</p><h2>Релизы и альбомы</h2></div><button class="text-button" data-page="new">Открыть каталог <span>↗</span></button></div>
+          <div class="home-carousel"><button class="carousel-arrow prev" data-carousel="discoveryAlbums" aria-label="Прокрутить альбомы влево">‹</button><div id="discoveryAlbums" class="discovery-albums home-carousel-track"></div><button class="carousel-arrow next" data-carousel="discoveryAlbums" aria-label="Прокрутить альбомы вправо">›</button></div>
+        </section>
+      </section>
+
+      <section class="page" id="page-browse">
+        <div class="page-title" id="browsePageTitle">
+          <p class="eyebrow">STEVSMEDIA · ОБЗОР</p>
+          <h1>Жанры и виниловые подборки</h1>
+          <p class="subtitle">Выбери категорию, чтобы открыть треки и релизы под настроение.</p>
+        </div>
+        <div class="browse-grid vinyl-browse-grid" id="browseGrid"></div>
+        <div class="browse-results" id="browseResults" hidden></div>
+      </section>
+
+      <section class="page" id="page-search">
+        <div class="page-title"><p class="eyebrow">ПОИСК</p><h1>Что включим?</h1></div>
+        <label class="search-box">
+          <span aria-hidden="true"><svg class="search-icon" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg></span>
+          <input id="searchInput" type="search" placeholder="Трек, артист (например, BONES), релиз, версия…" autocomplete="off">
+          <kbd>⌘ K</kbd>
+        </label>
+        <div class="search-hint" id="searchHint">
+          <div class="genre-grid">
+            <button class="genre-card genre-violet" data-query="BONES"><span>01 / АРТИСТ</span><b>BONES</b><i>☾</i></button>
+            <button class="genre-card genre-orange" data-query="Montagem"><span>02 / FUNK</span><b>Montagem</b><i>◒</i></button>
+            <button class="genre-card genre-blue" data-query="Slowed"><span>03 / ВЕРСИИ</span><b>Slowed &amp; Super Slowed</b><i>▥</i></button>
+            <button class="genre-card genre-green" data-query="Brazilian phonk"><span>04 / PHONK</span><b>Brazilian phonk</b><i>✳</i></button>
+          </div>
+        </div>
+        <div id="searchResults" class="result-list"></div>
+      </section>
+
+      <section class="page" id="page-new">
+        <div class="page-title"><p class="eyebrow">ТВОЯ МУЗЫКА</p><h1>Все треки</h1><p class="subtitle">Музыка из твоей медиатеки, релизы со всеми версиями и локальные аудиофайлы.</p></div>
+        <div class="track-table-head"><span>#</span><span>Название</span><span>Альбом</span><span>Длительность</span><span></span></div>
+        <div id="releaseGrid" class="library-content"></div>
+      </section>
+
+      <section class="page" id="page-trending">
+        <div class="page-title"><p class="eyebrow">ПЕРСОНАЛЬНАЯ ПОДБОРКА</p><h1>Открытия недели</h1><p class="subtitle">Новые треки из твоей локальной музыкальной коллекции. Подборка обновляется по недавним прослушиваниям.</p></div>
+        <div id="weeklyDiscoveriesCard"></div>
+        <button class="play-cta" id="openWeeklyDiscoveries">Открыть плейлист</button>
+      </section>
+
+      <section class="page" id="page-library">
+        <div class="favorite-hero">
+          <div class="favorite-cover">♥</div>
+          <div class="favorite-meta">
+            <span>ПЛЕЙЛИСТ</span>
+            <h2>Любимые треки</h2>
+            <p><b>Ты</b><span> · </span><span id="favoriteCount">0 треков</span><span> · </span><span>StevsMedia</span></p>
+          </div>
+        </div>
+        <div class="library-toolbar">
+          <button class="large-play" id="playFavorites" aria-label="Слушать любимое" title="Слушать выбранные треки">▶</button>
+          <button class="control-button" id="shuffleFavorites" aria-label="Перемешать" title="Перемешать выбранные треки"><svg class="shuffle-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"></path></svg></button>
+          <button class="control-button" id="downloadFavorites" aria-label="Сохранить офлайн" title="Сохранить выбранные треки для офлайн-прослушивания"><svg class="download-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 6.5v8.3m-3.2-3.2 3.2 3.2 3.2-3.2"></path></svg></button>
+          <span class="offline-progress-label" id="offlineProgressLabel" hidden></span>
+          <button class="control-button" id="rightsKeyButtonLibrary" aria-label="Обозначения прав" title="Обозначения прав">©</button>
+          <div class="library-toolbar-right">
+            <button class="library-track-sort" id="libraryTrackSort" aria-expanded="false"><span id="libraryTrackSortLabel">Недавно добавленные</span><span aria-hidden="true">↕</span></button>
+            <div class="library-track-menu" id="libraryTrackMenu" hidden>
+              <b>Сортировка треков</b>
+              <button data-track-sort="added">Недавно добавленные</button>
+              <button data-track-sort="alpha">По названию</button>
+              <button data-track-sort="creator">По исполнителю</button>
+              <button data-track-sort="duration">По длительности</button>
+              <hr>
+              <b>Вид</b>
+              <div class="library-track-view-options">
+                <button data-track-view="list">Список</button>
+                <button data-track-view="compact">Компактно</button>
+                <button data-track-view="grid">Плитки</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="library-tags-wrap" id="libraryTagsWrap" hidden><div class="library-tags" id="libraryTags"></div><button class="library-tags-next" id="libraryTagNext" aria-label="Показать следующие категории">›</button></div>
+        <div class="track-table-head"><span>#</span><span>Название</span><span>Альбом</span><span>Длительность</span><span></span></div>
+        <div id="libraryContent"></div>
+        <div id="libraryEmpty" class="empty-library"><div class="empty-icon">♫</div><h2>Здесь начинается твоя коллекция</h2><p>Сохраняй понравившиеся треки кнопкой лайка рядом с треком.</p></div>
+      </section>
+
+      <section class="page" id="page-playlist"><div id="playlistDetail"></div></section>
+      <section class="page" id="page-album"><div id="albumDetail"></div></section>
+      <section class="page" id="page-artist"><div id="artistDetail"></div></section>
+    </main>
+
+    <div class="panel-resizer panel-resizer-right" id="resizeNowPlaying" role="separator" aria-orientation="vertical" aria-label="Изменить ширину панели сейчас играет" tabindex="0"></div>
+    <aside class="now-playing-panel" id="nowPlayingPanel" aria-label="Сейчас играет"></aside>
+
+    <aside class="queue-drawer glass-popover" id="queueDrawer" aria-label="Очередь воспроизведения" aria-hidden="true" hidden>
+      <header>
+        <div><p class="eyebrow">ТВОЯ МУЗЫКА</p><h2>Очередь</h2></div>
+        <button class="queue-close" id="queueClose" aria-label="Закрыть очередь">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+        </button>
+      </header>
+      <nav class="queue-tabs" role="tablist">
+        <button class="selected" id="queueTab" role="tab" aria-selected="true">Очередь</button>
+        <button id="recentTab" role="tab" aria-selected="false">Недавно прослушано</button>
+      </nav>
+      <section id="queueTracks" class="queue-track-list"></section>
+      <section id="recentTracks" class="queue-track-list" hidden></section>
+    </aside>
+
+    <div id="connectPopover" class="connect-popover glass-popover" hidden>
+      <div class="connect-popover-head">
+        <div>
+          <p class="eyebrow">STEVSMEDIA CONNECT</p>
+          <h3>Подключиться к устройству</h3>
+        </div>
+        <span class="connect-live-pill" id="connectStatusPill">В сети</span>
+      </div>
+      <div id="connectDevices"></div>
+      <p class="connect-footnote">Переключай воспроизведение между MacBook, веб-плеером и iPhone с сохранением позиции трека.</p>
+    </div>
+
+    <footer class="player-bar">
+      <div class="now-playing">
+        <div class="mini-cover" id="playerCover"><span>∿</span></div>
+        <div class="track-meta">
+          <b id="playerTitle">Твоя музыка ждёт</b>
+          <span id="playerArtist">Выбери трек из медиатеки</span>
+          <small class="connect-remote-banner" id="connectRemoteBanner" hidden></small>
+        </div>
+        <button class="heart-button" id="playerFavorite" aria-label="В любимые треки" title="Добавить в любимые">
+          <svg class="player-heart-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 8.8c0 5.2-8.8 10.4-8.8 10.4S3.2 14 3.2 8.8a4.4 4.4 0 0 1 8.8-.2 4.4 4.4 0 0 1 8.8.2Z"></path></svg>
+        </button>
+      </div>
+
+      <div class="player-controls">
+        <div class="control-row">
+          <button class="control-button secondary" id="shuffleBtn" aria-label="Перемешать">
+            <svg class="shuffle-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"></path></svg>
+          </button>
+          <button class="control-button" id="prevBtn" aria-label="Предыдущий" title="Предыдущий">
+            <svg class="transport-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5h2.2v14H5.5zM19 5v14L8.5 12z"></path></svg>
+          </button>
+          <button class="main-play" id="playBtn" aria-label="Воспроизвести" title="Воспроизвести">▶</button>
+          <button class="control-button" id="nextBtn" aria-label="Следующий" title="Следующий">
+            <svg class="transport-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.3 5h2.2v14h-2.2zM5 5v14l10.5-7z"></path></svg>
+          </button>
+          <button class="control-button secondary" id="repeatBtn" aria-label="Повтор выключен" title="Повтор: выключен" aria-pressed="false">
+            <svg class="repeat-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2.8 21 6.5l-4 3.7M3 11V9a3 3 0 0 1 3-3h15M7 21.2 3 17.5l4-3.7M21 13v2a3 3 0 0 1-3 3H3"></path></svg>
+            <span class="repeat-one" aria-hidden="true" hidden>1</span>
+          </button>
+        </div>
+        <div class="progress-row">
+          <span id="currentTime">0:00</span>
+          <input type="range" id="seekBar" min="0" max="100" step="0.1" value="0" aria-label="Позиция трека">
+          <span id="duration">0:00</span>
+        </div>
+      </div>
+
+      <div class="player-extra">
+        <button type="button" class="control-button secondary player-tool" id="queueButton" title="Очередь" aria-label="Очередь">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h11M4 18h7"></path><path d="m17 14.5 3.5 2.5-3.5 2.5v-5Z"></path></svg>
+        </button>
+        <button type="button" class="control-button secondary player-tool" id="connectButton" title="Подключиться к устройству (StevsMedia Connect)" aria-label="Подключиться к устройству" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="13" height="10" rx="1.8"></rect><path d="M6 18h6M9 14v4"></path><rect x="15.5" y="9" width="6" height="11" rx="1.4"></rect><path d="M18.5 17.5h.01"></path></svg>
+        </button>
+        <div class="volume-cluster">
+          <button type="button" class="control-button secondary player-tool" id="volumeMuteBtn" title="Звук" aria-label="Включить или выключить звук">
+            <svg id="volumeIconSvg" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"></path><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.8a8.8 8.8 0 0 1 0 12.4"></path></svg>
+          </button>
+          <input id="volumeBar" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="Громкость">
+        </div>
+        <button type="button" class="control-button secondary player-tool" id="fullscreenButton" title="Полноэкранный режим" aria-label="Полноэкранный режим" aria-pressed="false">
+          <svg id="fullscreenIconSvg" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-6.5 6.5M10 20H4v-6M4 20l6.5-6.5"></path></svg>
+        </button>
+      </div>
+      <audio id="audioPlayer" crossorigin="anonymous"></audio>
+      <audio id="audioPlayerB" crossorigin="anonymous"></audio>
+    </footer>
+
+    <nav class="mobile-nav" aria-label="Навигация">
+      <button class="active" data-page="home"><span>⌂</span>Главная</button>
+      <button data-page="search"><span><svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg></span>Поиск</button>
+      <button data-page="browse"><span>◎</span>Обзор</button>
+      <button data-page="library"><span>♥</span>Медиатека</button>
+    </nav>
+  </div>
+
+  <!-- Fixed Glass Tooltip Portal for Collapsed Sidebar (never clipped by overflow:hidden) -->
+  <div id="sidebarTooltip" class="sidebar-glass-tooltip" role="tooltip" hidden></div>
+
+  <!-- True 100vw x 100vh Fullscreen Immersive Player Overlay -->
+  <section id="fullscreenPlayer" class="fullscreen-player" role="dialog" aria-modal="true" aria-label="Полноэкранный плеер StevsMedia" hidden>
+    <div class="fs-backdrop" id="fsBackdrop" aria-hidden="true"></div>
+    <header class="fs-header">
+      <div class="fs-brand-pill">
+        <span class="sm-monogram">SM</span>
+        <span>STEVSMEDIA · ПОЛНОЭКРАННЫЙ РЕЖИМ</span>
+      </div>
+      <button type="button" class="fs-exit-btn" id="fsExitBtn" title="Выйти из полноэкранного режима (Esc)" aria-label="Выйти из полноэкранного режима">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"></path></svg>
+        <span>Выход · Esc</span>
+      </button>
+    </header>
+    <div class="fs-stage">
+      <div class="fs-artwork-shell">
+        <div class="fs-cover" id="fsCover"><span>∿</span></div>
+      </div>
+      <div class="fs-info-column">
+        <p class="eyebrow" id="fsAlbumEyebrow">СЕЙЧАС ИГРАЕТ</p>
+        <h1 id="fsTitle">Выбери трек</h1>
+        <p class="fs-artist" id="fsArtist">StevsMedia</p>
+        <canvas class="fs-visualizer" id="fsVisualizer" aria-label="Аудиовизуализатор"></canvas>
+      </div>
+    </div>
+    <footer class="fs-dock">
+      <div class="fs-progress-row">
+        <span id="fsCurrentTime">0:00</span>
+        <input type="range" id="fsSeekBar" min="0" max="100" step="0.1" value="0" aria-label="Позиция трека">
+        <span id="fsDuration">0:00</span>
+      </div>
+      <div class="fs-controls-row">
+        <button type="button" class="control-button secondary" id="fsFavorite" aria-label="Добавить в любимые">
+          <svg class="player-heart-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 8.8c0 5.2-8.8 10.4-8.8 10.4S3.2 14 3.2 8.8a4.4 4.4 0 0 1 8.8-.2 4.4 4.4 0 0 1 8.8.2Z"></path></svg>
+        </button>
+        <div class="fs-transport-center">
+          <button type="button" class="control-button secondary" id="fsShuffle" aria-label="Перемешать"><svg class="shuffle-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"></path></svg></button>
+          <button type="button" class="control-button" id="fsPrev" aria-label="Предыдущий"><svg class="transport-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5h2.2v14H5.5zM19 5v14L8.5 12z"></path></svg></button>
+          <button type="button" class="main-play fs-main-play" id="fsPlay" aria-label="Воспроизвести">▶</button>
+          <button type="button" class="control-button" id="fsNext" aria-label="Следующий"><svg class="transport-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.3 5h2.2v14h-2.2zM5 5v14l10.5-7z"></path></svg></button>
+          <button type="button" class="control-button secondary" id="fsRepeat" aria-label="Повтор"><svg class="repeat-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2.8 21 6.5l-4 3.7M3 11V9a3 3 0 0 1 3-3h15M7 21.2 3 17.5l4-3.7M21 13v2a3 3 0 0 1-3 3H3"></path></svg></button>
+        </div>
+        <div class="fs-volume-box">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M11 5 6 9H3v6h3l5 4V5Z"></path><path d="M15.5 8.5a5 5 0 0 1 0 7"></path></svg>
+          <input type="range" id="fsVolume" min="0" max="1" step="0.01" value="0.8" aria-label="Громкость">
+        </div>
+      </div>
+    </footer>
+  </section>
+
+  <section id="snippetPlayer" class="snippet-player" role="dialog" aria-modal="true" aria-label="Просмотр фрагментов треков" hidden>
+    <div class="snippet-backdrop" id="snippetBackdrop"></div>
+    <header class="snippet-topbar"><span class="snippet-context" id="snippetContext">ОТКРЫТИЯ НЕДЕЛИ <i>·</i> ФРАГМЕНТЫ</span><div class="snippet-top-actions"><button id="snippetMute" class="snippet-glass-button" aria-label="Выключить звук" title="Выключить звук">◖))</button><input id="snippetVolume" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="Громкость фрагментов"><button id="snippetClose" class="snippet-glass-button" aria-label="Закрыть просмотр фрагментов" title="Закрыть">×</button></div></header>
+    <div class="snippet-stage" id="snippetStage">
+      <section class="snippet-copy"><p class="eyebrow">СЕЙЧАС ЗВУЧИТ</p><h1 id="snippetTitle">—</h1><div class="snippet-artist-line" id="snippetArtistLine"></div><div class="snippet-progress"><span id="snippetElapsed">0:00</span><div class="snippet-progress-track"><i id="snippetProgress"></i></div><span id="snippetDuration">0:24</span></div><article class="snippet-artist-card" id="snippetArtistCard"></article><div class="snippet-tags" id="snippetTags"></div></section>
+      <div class="snippet-artwork-wrap"><div class="snippet-wave snippet-wave-left" aria-hidden="true"></div><div class="snippet-artwork" id="snippetArtwork"></div><div class="snippet-wave snippet-wave-right" aria-hidden="true"></div><div class="snippet-artwork-caption"><span>STEVSMEDIA · WEEKLY DISCOVERIES</span><b id="snippetArtTitle">—</b></div></div>
+      <nav class="snippet-actions" aria-label="Действия с треком"><button class="snippet-glass-button" id="snippetMenu" aria-label="Другие действия" title="Другие действия">•••</button><button class="snippet-glass-button" id="snippetShare" aria-label="Поделиться" title="Поделиться">↗</button><button class="snippet-glass-button" id="snippetHide" aria-label="Скрыть трек" title="Скрыть в плейлисте">⊖</button><button class="snippet-glass-button" id="snippetFavorite" aria-label="Добавить в любимые" title="Добавить в любимые">＋</button></nav>
+    </div>
+    <footer class="snippet-footer"><button id="snippetPrevious" class="snippet-glass-button" aria-label="Предыдущий фрагмент">↑</button><button id="snippetPlay" class="snippet-play-button" aria-label="Пауза">Ⅱ</button><button id="snippetNext" class="snippet-next-button">Далее <span>↓</span></button><span class="snippet-key-hint">↑ ↓ переключить <i>·</i> пробел пауза <i>·</i> esc закрыть</span></footer>
+  </section>
+
+  <div id="trackActionMenu" class="track-action-menu" role="menu" hidden></div>
+  <div id="toast" class="toast" role="status"></div>
+
+  <dialog id="updatesDialog" class="glass-dialog">
+    <div class="dialog-card">
+      <button type="button" class="dialog-close" data-close-dialog="updatesDialog" aria-label="Закрыть">×</button>
+      <p class="eyebrow">STEVSMEDIA</p>
+      <h2>Что нового</h2>
+      <div class="dialog-tabs">
+        <button class="selected" data-update-tab="platform">Обновления приложения</button>
+        <button data-update-tab="releases">Новые релизы</button>
+      </div>
+      <div id="updatesContent" class="updates-content"></div>
+    </div>
+  </dialog>
+
+  <dialog id="friendsDialog" class="glass-dialog">
+    <div class="dialog-card">
+      <button type="button" class="dialog-close" data-close-dialog="friendsDialog" aria-label="Закрыть">×</button>
+      <p class="eyebrow">STEVSMEDIA · COMMUNITY</p>
+      <h2>Друзья и сообщество</h2>
+      <div class="community-empty">
+        <span>♙</span>
+        <b>Твоя музыкальная компания начинается здесь</b>
+        <p>Подключи аккаунт и пригласи друзей — здесь появятся их профили и музыка, которую они слушают.</p>
+        <button class="soft-button" id="inviteFriends">Пригласить друзей</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="playlistDialog">
+    <form method="dialog" class="dialog-card">
+      <button class="dialog-close" aria-label="Закрыть">×</button>
+      <p class="eyebrow">НОВАЯ КОЛЛЕКЦИЯ</p>
+      <h2>Создать плейлист</h2>
+      <label class="field-label" for="playlistName">Название</label>
+      <input id="playlistName" maxlength="40" placeholder="Например, Montagem или Ночная поездка" required>
+      <div class="dialog-actions">
+        <button class="soft-button">Отмена</button>
+        <button class="play-cta" id="savePlaylist">Создать</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="addTrackDialog">
+    <form method="dialog" class="dialog-card">
+      <button class="dialog-close" aria-label="Закрыть">×</button>
+      <p class="eyebrow">ТВОИ КОЛЛЕКЦИИ</p>
+      <h2>Добавить в плейлист</h2>
+      <label class="field-label" for="playlistSelect">Выбери плейлист</label>
+      <select id="playlistSelect"></select>
+      <p class="add-track-hint" id="addTrackHint" hidden></p>
+      <button type="button" class="soft-button add-track-create" id="addPlaylistFromTrack" hidden>＋ Создать новый плейлист</button>
+      <div class="dialog-actions">
+        <button type="button" class="soft-button">Отмена</button>
+        <button type="submit" class="play-cta" id="confirmAddTrack">Добавить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="rightsDialog">
+    <form method="dialog" class="dialog-card">
+      <button class="dialog-close" aria-label="Закрыть">×</button>
+      <p class="eyebrow">МУЗЫКАЛЬНЫЕ ПРАВА</p>
+      <h2>Что означают метки</h2>
+      <div class="rights-key-list">
+        <p><span class="rights-badge protected">© АВТОРСКИЕ ПРАВА</span><small>Трек можно слушать через лицензированный каталог. Скачивание и публикация зависят от условий каталога и правообладателя.</small></p>
+        <p><span class="rights-badge free">CC0 / CC BY</span><small>Свободная лицензия. Условия трека и требования к указанию автора показываются отдельно.</small></p>
+        <p><span class="rights-badge unknown">СТАТУС НЕ УКАЗАН</span><small>Для личного файла лицензия не проверена. Статус задаётся по информации от правообладателя.</small></p>
+      </div>
+      <div id="rightsEditor" class="rights-editor" hidden>
+        <label class="field-label" for="rightsTypeSelect">Статус этого личного файла</label>
+        <select id="rightsTypeSelect">
+          <option value="unknown">Статус не указан</option>
+          <option value="protected">Авторские права защищены</option>
+          <option value="cc0">CC0 · общественное достояние</option>
+          <option value="ccby">CC BY · требуется указать автора</option>
+        </select>
+        <button id="saveRights" class="play-cta">Сохранить метку</button>
+      </div>
+      <div class="dialog-actions"><button class="soft-button">Закрыть</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="profileDialog" class="glass-dialog">
+    <div class="dialog-card">
+      <button type="button" class="dialog-close" id="closeAccount" aria-label="Закрыть">×</button>
+      <p class="eyebrow" id="profileDialogEyebrow">STEVSMEDIA</p>
+      <div id="accountContent"></div>
+      <section class="appearance-settings" id="appearanceSettings" aria-labelledby="appearanceTitle">
+        <div class="appearance-heading">
+          <span class="settings-glyph" aria-hidden="true">◐</span>
+          <div><b id="appearanceTitle">Оттенок акцента</b><small>Фирменная монохромная палитра StevsMedia</small></div>
+        </div>
+        <div class="accent-swatches" role="group" aria-label="Оттенок акцента интерфейса">
+          <button type="button" data-accent="#e4e6eb" aria-label="Платиновый" title="Платиновый"><span></span></button>
+          <button type="button" data-accent="#ffffff" aria-label="Чистый белый" title="Чистый белый"><span></span></button>
+          <button type="button" data-accent="#c5ceda" aria-label="Холодная сталь" title="Холодная сталь"><span></span></button>
+          <button type="button" data-accent="#d8cfc4" aria-label="Тёплый титан" title="Тёплый титан"><span></span></button>
+          <button type="button" data-accent="#a6aab4" aria-label="Графит" title="Графит"><span></span></button>
+        </div>
+      </section>
+    </div>
+  </dialog>
+
+  <script src="./backend-config.js"></script>
+  <script src="./app.js?v=70"></script>
+  <script src="./playback-sync.js?v=70"></script>
+  <script src="./features.js?v=70"></script>
+</body>
+</html>

@@ -1,0 +1,69 @@
+name: Build StevsMedia for macOS
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Тег релиза для публикации в GitHub Releases (например, v1.0.0)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    name: Build Universal macOS (.dmg + .zip)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Prepare web bundle & macOS icon
+        run: npm run build
+
+      - name: Build macOS .dmg and .zip (Universal arm64 + x64)
+        run: |
+          npx electron-builder --mac
+          DMG_FILE="$(ls dist/StevsMedia-*-universal.dmg dist/StevsMedia-*.dmg 2>/dev/null | head -n 1)"
+          if [ -n "$DMG_FILE" ] && [ "$DMG_FILE" != "dist/StevsMedia.dmg" ]; then
+            cp "$DMG_FILE" dist/StevsMedia.dmg
+          fi
+
+      - name: Upload macOS Installer Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: StevsMedia-macOS-Installer
+          path: |
+            dist/*.dmg
+            dist/*.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish to GitHub Releases
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          TAG="$RELEASE_TAG"
+          if [ -z "$TAG" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" dist/*.dmg dist/*.zip --title "StevsMedia $TAG" --generate-notes
+          else
+            gh release upload "$TAG" dist/*.dmg dist/*.zip --clobber
+          fi

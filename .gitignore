@@ -1,0 +1,9 @@
+node_modules/
+mobile/node_modules/
+mobile/.env
+dist/
+release/
+.DS_Store
+*.log
+mobile/.expo/
+mobile/dist/
