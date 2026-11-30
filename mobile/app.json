@@ -6,12 +6,20 @@
     "description": "Музыка, которая звучит именно как ты.",
     "version": "1.0.0",
     "orientation": "portrait",
-    "assetBundlePatterns": ["assets/images/*"],
+    "assetBundlePatterns": [
+      "assets/**/*"
+    ],
     "icon": "./assets/images/icon.png",
     "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.stevsmedia.music"
+      "bundleIdentifier": "com.stevsmedia.music",
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "audio"
+        ],
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -23,8 +31,13 @@
     },
     "web": {
       "bundler": "metro",
-      "output": "server",
-      "favicon": "./assets/images/favicon.png"
+      "output": "single",
+      "favicon": "./assets/images/icon.png",
+      "name": "StevsMedia",
+      "shortName": "StevsMedia",
+      "backgroundColor": "#070809",
+      "themeColor": "#070809",
+      "display": "standalone"
     },
     "plugins": [
       "expo-router",
