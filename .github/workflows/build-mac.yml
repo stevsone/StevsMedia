@@ -36,7 +36,7 @@ jobs:
 
       - name: Build macOS .dmg and .zip (Universal arm64 + x64)
         run: |
-          npx electron-builder --mac
+          npx electron-builder --mac --publish never
           DMG_FILE="$(ls dist/StevsMedia-*-universal.dmg dist/StevsMedia-*.dmg 2>/dev/null | head -n 1)"
           if [ -n "$DMG_FILE" ] && [ "$DMG_FILE" != "dist/StevsMedia.dmg" ]; then
             cp "$DMG_FILE" dist/StevsMedia.dmg
@@ -49,6 +49,7 @@ jobs:
           path: |
             dist/*.dmg
             dist/*.zip
+            HOW_TO_INSTALL_MAC.txt
           if-no-files-found: error
           retention-days: 30
 
@@ -63,7 +64,7 @@ jobs:
             TAG="${GITHUB_REF_NAME}"
           fi
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" dist/*.dmg dist/*.zip --title "StevsMedia $TAG" --generate-notes
+            gh release create "$TAG" dist/*.dmg dist/*.zip HOW_TO_INSTALL_MAC.txt --title "StevsMedia $TAG" --generate-notes
           else
-            gh release upload "$TAG" dist/*.dmg dist/*.zip --clobber
+            gh release upload "$TAG" dist/*.dmg dist/*.zip HOW_TO_INSTALL_MAC.txt --clobber
           fi
