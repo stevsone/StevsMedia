@@ -1,0 +1,66 @@
+name: Deploy StevsMedia Mobile (iPhone & Android Web App)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/deploy-mobile-web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm ci
+
+      - name: Export StevsMedia Mobile PWA for GitHub Pages
+        working-directory: mobile
+        env:
+          GITHUB_PAGES: 'true'
+        run: |
+          npx expo export --platform web --output-dir dist
+          sed -i 's|\./apple-touch-icon\.png|/StevsMedia/apple-touch-icon.png|g' dist/index.html dist/manifest.json
+          sed -i 's|\./manifest\.json|/StevsMedia/manifest.json|g' dist/index.html
+          sed -i 's|"start_url": "\."|"start_url": "/StevsMedia/"|g' dist/manifest.json
+          cp dist/index.html dist/404.html
+          touch dist/.nojekyll
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: mobile/dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
