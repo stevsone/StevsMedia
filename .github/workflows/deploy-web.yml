@@ -72,4 +72,6 @@ jobs:
             exit 0
           fi
           git -C gh-pages commit -m "Deploy StevsMedia Web v1.1.0 (${GITHUB_SHA::7})"
+          git -C gh-pages fetch origin gh-pages
+          git -C gh-pages rebase origin/gh-pages
           git -C gh-pages push origin HEAD:gh-pages
