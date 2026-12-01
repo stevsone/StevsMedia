@@ -62,4 +62,4 @@ jobs:
             exit 0
           fi
           git -C gh-pages commit -m "Deploy StevsMedia Mobile PWA (${GITHUB_SHA::7})"
-          git -C gh-pages push origin gh-pages
+          git -C gh-pages push origin HEAD:gh-pages
