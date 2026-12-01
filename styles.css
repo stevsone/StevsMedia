@@ -8417,3 +8417,4 @@ html.platform-win32 #snippetPlayer .snippet-topbar {
   padding-left: 0 !important;
   padding-right: 140px !important;
 }
+.now-panel-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:12px 0 10px;padding:4px;border:1px solid #ffffff14;border-radius:12px;background:#ffffff08}.now-panel-tabs button{min-width:0;padding:9px 5px;border:0;border-radius:9px;background:transparent;color:#a8abb3;font-family:inherit;font-size:12px;font-weight:600;cursor:pointer}.now-panel-tabs button.selected{background:#ffffff18;color:#fff}.now-panel-tab-content{min-height:44px}.now-panel-tab-content[hidden]{display:none!important}.now-panel-tab-content .panel-section-title{margin:8px 0}.panel-track-facts{display:grid;gap:8px;padding:13px;border:1px solid #ffffff12;border-radius:12px;background:#ffffff06}.panel-track-facts b{font-size:13px}.panel-track-facts span{color:#a7a9b0;font-size:12px}

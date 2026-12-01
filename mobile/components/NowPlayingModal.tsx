@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -8,8 +8,12 @@ import { formatSec, theme } from '../src/theme';
 
 export function NowPlayingModal() {
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const {
     current,
+    allTracks,
+    queue,
+    queueIndex,
     playing,
     progress,
     duration,
@@ -24,6 +28,7 @@ export function NowPlayingModal() {
     setPlayerSheetOpen,
     setQueueSheetOpen,
     setConnectSheetOpen,
+    play,
     toggle,
     stop,
     seekTo,
@@ -37,6 +42,7 @@ export function NowPlayingModal() {
 
   const [barWidth, setBarWidth] = useState(280);
   const [pickPlOpen, setPickPlOpen] = useState(false);
+  const [detailTab, setDetailTab] = useState<'queue' | 'about' | 'similar'>('queue');
 
   if (!current) return null;
 
@@ -65,6 +71,7 @@ export function NowPlayingModal() {
           style={StyleSheet.absoluteFill}
         />
 
+        <ScrollView style={styles.playerScroll} contentContainerStyle={styles.playerContent} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <Pressable onPress={() => setPlayerSheetOpen(false)} style={styles.headBtn} hitSlop={12}>
             <Text style={styles.headIcon}>⌄</Text>
@@ -87,13 +94,20 @@ export function NowPlayingModal() {
         </View>
 
         <View style={styles.artContainer}>
-          <View style={[styles.artBox, { backgroundColor: current.color }]}>
+          <View style={[styles.artBox, { backgroundColor: current.color, maxWidth: Math.min(330, Math.max(190, windowHeight * 0.36)) }]}>
             {current.cover ? (
               <Image source={current.cover} style={styles.artImg} />
             ) : (
               <Text style={styles.artFallback}>SM</Text>
             )}
           </View>
+        </View>
+
+        <View style={styles.waveform} accessibilityLabel="Визуализация аудио">
+          {Array.from({ length: 42 }, (_, index) => {
+            const height = 4 + ((index * 17 + Math.floor(progress / 2)) % 22);
+            return <View key={index} style={[styles.waveBar, { height, opacity: index / 42 < pct / 100 ? 0.95 : playing ? 0.7 : 0.38 }]} />;
+          })}
         </View>
 
         <View style={styles.metaRow}>
@@ -161,6 +175,26 @@ export function NowPlayingModal() {
           </Pressable>
         </View>
 
+        <View style={styles.detailTabs}>
+          {(['queue', 'about', 'similar'] as const).map((tab) => (
+            <Pressable key={tab} onPress={() => setDetailTab(tab)} style={[styles.detailTab, detailTab === tab && styles.detailTabActive]}>
+              <Text style={[styles.detailTabText, detailTab === tab && styles.detailTabTextActive]}>{tab === 'queue' ? 'Очередь' : tab === 'about' ? 'О треке' : 'Похожие'}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <View style={styles.detailContent}>
+          {detailTab === 'queue' && (queue.slice(queueIndex + 1, queueIndex + 4).length ? queue.slice(queueIndex + 1, queueIndex + 4).map((item) => (
+            <Pressable key={item.id} onPress={() => play(item, queue)} style={styles.detailTrackRow}>
+              <Text numberOfLines={1} style={styles.detailTrackTitle}>{item.title}</Text><Text numberOfLines={1} style={styles.detailTrackArtist}>{item.artist}</Text>
+            </Pressable>
+          )) : <Text style={styles.detailEmpty}>Следующих треков пока нет.</Text>)}
+          {detailTab === 'about' && <View style={styles.detailInfo}><Text style={styles.detailInfoTitle}>{current.title}</Text><Text style={styles.detailInfoText}>{current.artist}</Text><Text style={styles.detailInfoText}>{current.releaseTitle}</Text></View>}
+          {detailTab === 'similar' && (() => {
+            const similar = allTracks.filter((item) => item.id !== current.id && (item.style === current.style || item.artist.split(/,\s*/).some((artist) => current.artist.split(/,\s*/).includes(artist)))).slice(0, 3);
+            return similar.length ? similar.map((item) => <Pressable key={item.id} onPress={() => play(item, similar)} style={styles.detailTrackRow}><Text numberOfLines={1} style={styles.detailTrackTitle}>{item.title}</Text><Text numberOfLines={1} style={styles.detailTrackArtist}>{item.artist}</Text></Pressable>) : <Text style={styles.detailEmpty}>Похожие треки не найдены.</Text>;
+          })()}
+        </View>
+
         {/* Bottom glass utility bar */}
         <View style={styles.utilityBar}>
           <Pressable onPress={() => setConnectSheetOpen(true)} style={styles.utilPill}>
@@ -181,6 +215,7 @@ export function NowPlayingModal() {
         {crossfadeEnabled && (
           <Text style={styles.cfHint}>Плавный переход Crossfade · {crossfadeSeconds} сек.</Text>
         )}
+        </ScrollView>
 
         {pickPlOpen && (
           <View style={styles.playlistPicker}>
@@ -219,6 +254,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 22,
     justifyContent: 'space-between',
   },
+  playerScroll: { flex: 1 },
+  playerContent: { flexGrow: 1, justifyContent: 'space-between', paddingBottom: 8, gap: 8 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -259,6 +296,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginVertical: 12,
   },
+  waveform: { height: 30, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 2, marginVertical: 2, paddingHorizontal: 2 },
+  waveBar: { flex: 1, minWidth: 2, borderRadius: 3, backgroundColor: theme.platinum },
   artBox: {
     width: '100%',
     maxWidth: 330,
@@ -374,6 +413,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     marginVertical: 6,
   },
+  detailTabs: { flexDirection: 'row', padding: 4, gap: 4, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)', backgroundColor: 'rgba(255,255,255,0.06)' },
+  detailTab: { flex: 1, minHeight: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 9 },
+  detailTabActive: { backgroundColor: 'rgba(255,255,255,0.16)' },
+  detailTabText: { color: theme.muted, fontSize: 12, fontWeight: '700' },
+  detailTabTextActive: { color: theme.white },
+  detailContent: { minHeight: 66, maxHeight: 118, overflow: 'hidden' },
+  detailTrackRow: { minHeight: 38, justifyContent: 'center', paddingHorizontal: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(255,255,255,0.1)' },
+  detailTrackTitle: { color: theme.white, fontSize: 12, fontWeight: '700' },
+  detailTrackArtist: { color: theme.muted, fontSize: 10, marginTop: 2 },
+  detailEmpty: { color: theme.muted, fontSize: 12, textAlign: 'center', paddingVertical: 18 },
+  detailInfo: { padding: 11, gap: 5, borderRadius: 11, backgroundColor: 'rgba(255,255,255,0.06)' },
+  detailInfoTitle: { color: theme.white, fontSize: 13, fontWeight: '800' },
+  detailInfoText: { color: theme.muted, fontSize: 11 },
   subCtrl: {
     width: 42,
     height: 42,

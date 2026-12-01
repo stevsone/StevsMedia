@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Image, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -34,6 +34,7 @@ export default function ArtistDetailScreen() {
 
   const [showAllTracks, setShowAllTracks] = useState(false);
   const [pickTrack, setPickTrack] = useState<MusicTrack | null>(null);
+  const [artistMenuOpen, setArtistMenuOpen] = useState(false);
 
   const artistTracks = useMemo(() => {
     const target = artistName.toLowerCase();
@@ -127,6 +128,9 @@ export default function ArtistDetailScreen() {
               <Text style={styles.followBtnText}>
                 {isFollowing ? '✓ Уже подписаны' : 'Подписаться'}
               </Text>
+            </Pressable>
+            <Pressable onPress={() => setArtistMenuOpen(true)} style={styles.artistMoreBtn} accessibilityLabel="Другие действия исполнителя">
+              <Text style={styles.artistMoreText}>•••</Text>
             </Pressable>
           </View>
         </LinearGradient>
@@ -232,6 +236,26 @@ export default function ArtistDetailScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+      <Modal visible={artistMenuOpen} transparent animationType="fade" onRequestClose={() => setArtistMenuOpen(false)}>
+        <Pressable style={styles.modalBackdrop} onPress={() => setArtistMenuOpen(false)}>
+          <Pressable style={styles.modalCard} onPress={() => {}}>
+            <Text style={styles.modalTitle}>{artistName}</Text>
+            <Text style={styles.modalSub}>Действия исполнителя</Text>
+            <Pressable style={styles.modalRow} onPress={() => { toggleFollowArtist(artistName); setArtistMenuOpen(false); }}>
+              <Text style={styles.modalRowText}>{isFollowing ? 'Отписаться' : 'Подписаться'}</Text>
+            </Pressable>
+            <Pressable style={styles.modalRow} onPress={() => { if (artistTracks.length) play(artistTracks[0], artistTracks); setArtistMenuOpen(false); }}>
+              <Text style={styles.modalRowText}>К радио по исполнителю</Text>
+            </Pressable>
+            <Pressable style={styles.modalRow} onPress={() => { setArtistMenuOpen(false); void Share.share({ message: `${artistName} — StevsMedia` }); }}>
+              <Text style={styles.modalRowText}>Поделиться</Text>
+            </Pressable>
+            <Pressable style={styles.modalRow} onPress={() => { setArtistMenuOpen(false); Alert.alert('Пожаловаться', 'Обращение не отправлено: в приложении пока нет подключённого сервиса поддержки.'); }}>
+              <Text style={styles.modalRowText}>Пожаловаться</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -325,6 +349,8 @@ const styles = StyleSheet.create({
     borderColor: theme.white,
   },
   followBtnText: { color: theme.white, fontSize: 12.5, fontWeight: '700' },
+  artistMoreBtn: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 21 },
+  artistMoreText: { color: theme.platinum, fontSize: 20, fontWeight: '800', letterSpacing: 2 },
   section: { paddingHorizontal: 12, marginTop: 14 },
   sectionHeader: {
     flexDirection: 'row',

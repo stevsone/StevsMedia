@@ -1,4 +1,5 @@
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Image, Modal, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { MusicTrack } from '../src/data/tracks';
 import { formattedMetric, theme } from '../src/theme';
 
@@ -32,7 +33,9 @@ export function TrackRow({
   onAddQueue,
   onToggleHide,
 }: TrackRowProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
   return (
+    <>
     <Pressable
       onPress={hidden ? undefined : onPlay}
       style={({ pressed }) => [
@@ -123,7 +126,7 @@ export function TrackRow({
             hitSlop={8}
             onPress={(e) => {
               e.stopPropagation();
-              onAddQueue();
+              setMenuOpen(true);
             }}
             style={styles.iconBtn}
           >
@@ -133,7 +136,25 @@ export function TrackRow({
         <Text style={styles.duration}>{track.duration}</Text>
       </View>
     </Pressable>
+    <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
+      <Pressable style={styles.menuBackdrop} onPress={() => setMenuOpen(false)}>
+        <Pressable style={styles.menuCard} onPress={() => {}}>
+          <Text style={styles.menuTitle} numberOfLines={1}>{track.title}</Text>
+          <Text style={styles.menuSubtitle} numberOfLines={1}>{track.artist}</Text>
+          {onAddQueue && <MenuAction label="Добавить в очередь" onPress={() => { onAddQueue(); setMenuOpen(false); }} />}
+          {onAddPlaylist && <MenuAction label="Добавить в плейлист" onPress={() => { onAddPlaylist(); setMenuOpen(false); }} />}
+          {onFavorite && <MenuAction label={favorite ? 'Убрать из любимых' : 'Добавить в любимые'} onPress={() => { onFavorite(); setMenuOpen(false); }} />}
+          <MenuAction label="Поделиться" onPress={() => { setMenuOpen(false); void Share.share({ message: `${track.title} — ${track.artist}` }); }} />
+          {onToggleHide && <MenuAction label={hidden ? 'Показать в плейлисте' : 'Скрыть в плейлисте'} onPress={() => { onToggleHide(); setMenuOpen(false); }} />}
+        </Pressable>
+      </Pressable>
+    </Modal>
+    </>
   );
+}
+
+function MenuAction({ label, onPress }: { label: string; onPress: () => void }) {
+  return <Pressable onPress={onPress} style={styles.menuAction}><Text style={styles.menuActionText}>{label}</Text></Pressable>;
 }
 
 const styles = StyleSheet.create({
@@ -262,4 +283,10 @@ const styles = StyleSheet.create({
     minWidth: 32,
     textAlign: 'right',
   },
+  menuBackdrop: { flex: 1, justifyContent: 'flex-end', padding: 14, backgroundColor: 'rgba(0,0,0,0.62)' },
+  menuCard: { padding: 14, borderRadius: 18, backgroundColor: '#202126', borderColor: 'rgba(255,255,255,0.12)', borderWidth: 1 },
+  menuTitle: { color: theme.white, fontSize: 16, fontWeight: '800', paddingHorizontal: 8 },
+  menuSubtitle: { color: theme.muted, fontSize: 12, paddingHorizontal: 8, paddingTop: 4, paddingBottom: 8 },
+  menuAction: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.1)' },
+  menuActionText: { color: theme.white, fontSize: 15, fontWeight: '600' },
 });
