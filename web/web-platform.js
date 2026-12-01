@@ -17,7 +17,7 @@
 
   const APPLE_ICON = `<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M16.37 1.97c0 1.14-.42 2.22-1.14 3.04-.75.85-1.96 1.51-3.15 1.42-.14-1.1.4-2.26 1.1-3.02.77-.84 2.04-1.46 3.19-1.44zm3.56 15.17c-.53 1.17-.78 1.69-1.47 2.72-.96 1.44-2.31 3.24-3.98 3.25-1.49.02-1.88-.96-3.9-.95-2.02.01-2.45.97-3.94.95-1.67-.01-2.95-1.63-3.91-3.07-2.68-4.08-2.96-8.87-1.31-11.41 1.18-1.81 3.04-2.87 4.79-2.87 1.78 0 2.9.98 4.37.98 1.43 0 2.3-.98 4.36-.98 1.56 0 3.21.85 4.38 2.31-3.85 2.11-3.23 7.62.61 9.07z"/></svg>`;
   const WINDOWS_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M3 5.55 10.95 4.4v7.15H3V5.55Zm8.95-1.29L21 3v8.55h-9.05V4.26ZM3 12.55h7.95v7.1L3 18.55v-6Zm8.95 0H21V21l-9.05-1.26v-7.19Z"/></svg>`;
-  const DL_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M4 19h16"></path></svg>`;
+  const DL_ICON = `<svg class="web-download-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M4 19h16"></path></svg>`;
 
   function detectOS() {
     const ua = `${navigator.userAgentData?.platform || ''} ${navigator.platform || ''} ${navigator.userAgent || ''}`.toLowerCase();
@@ -32,14 +32,6 @@
     if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(2)} ГБ`;
     return `${Math.round(n / (1024 * 1024))} МБ`;
   }
-
-  let deferredPwaPrompt = null;
-  window.addEventListener('beforeinstallprompt', e => {
-    e.preventDefault();
-    deferredPwaPrompt = e;
-    const pwaBtn = document.getElementById('webPwaInstallBtn');
-    if (pwaBtn) pwaBtn.hidden = false;
-  });
 
   // 1. Mount Web Brand Pill & Topbar "Скачать приложение" button
   const topbarLeft = document.querySelector('.topbar-left');
@@ -60,7 +52,6 @@
     dlBtn.type = 'button';
     dlBtn.id = 'webDownloadNavBtn';
     dlBtn.className = 'web-download-cta';
-    dlBtn.dataset.page = 'download';
     dlBtn.title = 'Скачать StevsMedia для macOS и Windows';
     dlBtn.innerHTML = `${DL_ICON}<span class="web-dl-label">Скачать приложение</span>`;
     dlBtn.onclick = () => openDownloadHub();
@@ -75,32 +66,75 @@
     item.type = 'button';
     item.dataset.profileAction = 'download-app';
     item.innerHTML = `<span>Скачать для Mac / Windows</span><span class="pm-trailing">↓</span>`;
-    item.onclick = () => {
-      profileMenu.hidden = true;
-      openDownloadHub();
-    };
     if (updatesBtn) updatesBtn.before(item);
     else profileMenu.prepend(item);
   }
 
-  // 2. Mount the download hub directly into the home feed.
-  const homePage = document.getElementById('page-home');
-  if (homePage && !document.getElementById('webDownloadSection')) {
-    const section = document.createElement('section');
-    section.className = 'web-dl-home-section';
-    section.id = 'webDownloadSection';
-    section.setAttribute('aria-labelledby', 'webDownloadHeading');
-    section.innerHTML = `
-      <div class="web-dl-section-heading">
+  // 2. Mount a separate download dialog above the player.
+  const downloadModal = document.createElement('div');
+  downloadModal.className = 'web-download-modal';
+  downloadModal.id = 'webDownloadModal';
+  downloadModal.hidden = true;
+  downloadModal.setAttribute('aria-hidden', 'true');
+  downloadModal.innerHTML = `
+    <button class="web-dl-backdrop" type="button" data-close-download aria-label="Закрыть окно загрузки"></button>
+    <section class="web-dl-dialog" role="dialog" aria-modal="true" aria-labelledby="webDownloadHeading">
+      <header class="web-dl-modal-heading">
         <div>
           <span class="web-dl-section-kicker">STEVSMEDIA DESKTOP</span>
-          <h2 id="webDownloadHeading">Установи StevsMedia</h2>
-          <p>Загрузи приложение для своего компьютера — музыка и плеер всегда под рукой.</p>
+          <h2 id="webDownloadHeading">Скачать приложение</h2>
+          <p>Выбери свою систему и скачай последнюю версию.</p>
         </div>
-        <span class="web-dl-live-badge"><i aria-hidden="true"></i> Последняя версия</span>
-      </div>
-      <div id="webDownloadRoot"></div>`;
-    homePage.appendChild(section);
+        <div class="web-dl-heading-actions">
+          <span class="web-dl-version-pill" id="webDownloadVersion">v1.1.0</span>
+          <button type="button" class="web-dl-close" data-close-download aria-label="Закрыть">×</button>
+        </div>
+      </header>
+      <div id="webDownloadRoot"></div>
+      <footer class="web-dl-modal-footer"><span><i aria-hidden="true"></i> Официальные установщики StevsMedia</span><a href="${GITHUB_RELEASES}" target="_blank" rel="noopener">Все версии на GitHub ↗</a></footer>
+    </section>`;
+  document.body.append(downloadModal);
+  let downloadTrigger = null;
+
+  function closeDownloadHub() {
+    downloadModal.hidden = true;
+    downloadModal.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('web-download-open');
+    document.getElementById('webDownloadNavBtn')?.classList.remove('active');
+    downloadTrigger?.focus?.();
+  }
+
+  downloadModal.querySelectorAll('[data-close-download]').forEach(button => {
+    button.addEventListener('click', closeDownloadHub);
+  });
+  document.addEventListener('keydown', event => {
+    if (downloadModal.hidden) return;
+    if (event.key === 'Escape') {
+      closeDownloadHub();
+      return;
+    }
+    if (event.key === 'Tab') {
+      const focusable = [...downloadModal.querySelectorAll('.web-dl-dialog a[href], .web-dl-dialog button:not([disabled])')];
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
+    }
+  });
+  downloadModal.addEventListener('click', event => {
+    if (event.target === downloadModal) closeDownloadHub();
+  });
+  const profileDownloadItem = profileMenu?.querySelector('[data-profile-action="download-app"]');
+  if (profileDownloadItem) {
+    profileDownloadItem.onclick = () => {
+      profileMenu.hidden = true;
+      openDownloadHub();
+    };
   }
 
   let releaseInfo = {
@@ -180,19 +214,6 @@
 
     root.innerHTML = `
       <div class="web-dl-wrap">
-        <section class="web-dl-hero">
-          <div class="web-dl-hero-brand">
-            <img src="./assets/sm-logo.svg" alt="SM">
-            <span class="web-dl-version-pill">StevsMedia Desktop · v${releaseInfo.version}</span>
-          </div>
-          <h1>Слушай в браузере или скачай StevsMedia на компьютер</h1>
-          <p>Нативное приложение для macOS и Windows с мгновенным откликом, глобальными медиа-клавишами, 6-полосным Web Audio эквалайзером, офлайн-кешем и мини-плеером в строке меню.</p>
-          <div class="web-dl-hero-actions">
-            <button type="button" class="web-os-btn primary" id="webBackToMusicBtn">▶ К музыкальному плееру</button>
-            <button type="button" class="web-os-btn secondary" id="webPwaInstallBtn" ${deferredPwaPrompt ? '' : 'hidden'}>Установить как веб-приложение (PWA)</button>
-          </div>
-        </section>
-
         <section class="web-dl-cards">
           <!-- macOS Card -->
           <article class="web-os-card ${os === 'macos' ? 'recommended' : ''}">
@@ -223,7 +244,7 @@
                 Архив .zip / Все релизы на GitHub ↗
               </a>
             </div>
-            <p class="web-os-meta-note">Открой <code>.dmg</code> и перетащи StevsMedia в папку <b>Программы</b>. Если macOS попросит подтверждение первого запуска: ПКМ → Открыть.</p>
+            <p class="web-os-meta-note">Открой .dmg и перетащи StevsMedia в «Программы». Требуется macOS 12 или новее.</p>
           </article>
 
           <!-- Windows Card -->
@@ -261,45 +282,22 @@
             </div>
             <p class="web-os-meta-note">Setup установит приложение на компьютер. Portable запускается без установки.</p>
           </article>
-        </section>
-
-        <section class="web-dl-footer-grid">
-          <article class="web-dl-mini-card">
-            <b>Вся библиотека уже в браузере</b>
-            <p>150+ треков BONES по альбомам, Открытия недели, Montagem, Фрагменты, Эквалайзер и настройки — всё работает прямо на сайте без установки.</p>
-          </article>
-          <article class="web-dl-mini-card">
-            <b>Единый аккаунт и настройки</b>
-            <p>Вход через Google, свой цвет акцента, масштаб интерфейса, приватный режим и плейлисты сохраняются прямо в твоём профиле.</p>
-          </article>
-          <article class="web-dl-mini-card">
-            <b>Высокое качество звука</b>
-            <p>Прямой поток с поддержкой мгновенной перемотки (HTTP Byte-Range), плавного кроссфейда и 6-полосного Web Audio эквалайзера.</p>
-          </article>
-        </section>
       </div>`;
 
-    root.querySelector('#webBackToMusicBtn')?.addEventListener('click', () => {
-      document.querySelector('.main-area')?.scrollTo({ top: 0, behavior: 'smooth' });
-    });
-
-    root.querySelector('#webPwaInstallBtn')?.addEventListener('click', async () => {
-      if (!deferredPwaPrompt) return;
-      deferredPwaPrompt.prompt();
-      await deferredPwaPrompt.userChoice;
-      deferredPwaPrompt = null;
-      renderDownloadHub();
-    });
+    const versionBadge = document.getElementById('webDownloadVersion');
+    if (versionBadge) versionBadge.textContent = `v${releaseInfo.version}`;
   }
 
   function openDownloadHub() {
-    const alreadyHome = document.getElementById('page-home')?.classList.contains('active');
-    if (!alreadyHome && typeof setPage === 'function') setPage('home');
-    const navBtn = document.getElementById('webDownloadNavBtn');
-    navBtn?.classList.add('active');
-    window.setTimeout(() => {
-      document.getElementById('webDownloadSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, alreadyHome ? 0 : 320);
+    downloadTrigger = profileMenu?.contains(document.activeElement)
+      ? document.getElementById('profileButton')
+      : document.activeElement;
+    renderDownloadHub();
+    downloadModal.hidden = false;
+    downloadModal.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('web-download-open');
+    document.getElementById('webDownloadNavBtn')?.classList.add('active');
+    downloadModal.querySelector('.web-dl-close')?.focus();
   }
   window.openDownloadHub = openDownloadHub;
 
@@ -317,12 +315,11 @@
     }
   });
 
-  // Keep old download deep links useful by scrolling to the home section.
+  // Keep old download deep links useful by opening the new dialog.
   const params = new URLSearchParams(window.location.search);
   if (params.get('page') === 'download') {
     setTimeout(openDownloadHub, 80);
   }
 
-  renderDownloadHub();
   probeDownloadSources();
 })();

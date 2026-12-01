@@ -103,63 +103,58 @@ body.web-platform #snippetPlayer .snippet-topbar {
   flex: none;
 }
 
-.web-dl-home-section {
-  margin: 48px 0 30px;
-  scroll-margin-top: 22px;
+.web-download-modal[hidden] { display: none !important; }
+.web-download-modal {
+  position: fixed;
+  z-index: 10000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: clamp(12px, 4vw, 36px);
 }
-
-.web-dl-section-heading {
+.web-dl-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: rgba(4, 5, 8, .72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  cursor: default;
+}
+.web-dl-dialog {
+  position: relative;
+  z-index: 1;
+  width: min(940px, 100%);
+  max-height: min(780px, calc(100dvh - 40px));
+  overflow: auto;
+  border: 1px solid rgba(255,255,255,.14);
+  border-radius: 24px;
+  background: radial-gradient(ellipse at 86% 0, color-mix(in srgb, var(--sm-accent) 15%, transparent), transparent 42%), linear-gradient(155deg, rgba(25,26,32,.98), rgba(10,11,15,.99));
+  box-shadow: 0 36px 100px rgba(0,0,0,.7), inset 0 1px rgba(255,255,255,.08);
+  animation: web-dl-appear .2s ease-out;
+}
+@keyframes web-dl-appear { from { opacity: 0; transform: translateY(8px) scale(.99); } to { opacity: 1; transform: none; } }
+body.web-download-open { overflow: hidden; }
+.web-dl-modal-heading {
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 20px;
-  max-width: 1080px;
-  margin: 0 auto 6px;
-  padding: 0 8px;
+  gap: 18px;
+  padding: clamp(22px, 4vw, 34px) clamp(20px, 4vw, 34px) 0;
 }
-
-.web-dl-section-kicker {
-  display: block;
-  margin-bottom: 8px;
-  color: #a4a8b4;
-  font: 10px var(--mono, ui-monospace, monospace);
-  letter-spacing: .14em;
-}
-
-.web-dl-section-heading h2 {
-  margin: 0;
-  color: #fff;
-  font-size: clamp(24px, 3vw, 34px);
-  letter-spacing: -.04em;
-}
-
-.web-dl-section-heading p {
-  margin: 8px 0 0;
-  color: #a5a9b5;
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.web-dl-live-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border: 1px solid rgba(255,255,255,.1);
-  border-radius: 999px;
-  background: rgba(255,255,255,.045);
-  color: #d7dbe5;
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.web-dl-live-badge i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #35d493;
-  box-shadow: 0 0 12px rgba(53,212,147,.6);
-}
+.web-dl-section-kicker { display:block; margin-bottom:8px; color:#a4a8b4; font:10px var(--mono,ui-monospace,monospace); letter-spacing:.14em; }
+.web-dl-modal-heading h2 { margin:0; color:#fff; font-size:clamp(24px,3vw,34px); letter-spacing:-.04em; }
+.web-dl-modal-heading p { margin:8px 0 0; color:#a5a9b5; font-size:13px; line-height:1.5; }
+.web-dl-heading-actions { display:flex; align-items:center; gap:10px; }
+.web-dl-close { display:grid; place-items:center; flex:none; width:38px; height:38px; border:1px solid rgba(255,255,255,.13); border-radius:50%; background:rgba(255,255,255,.06); color:#f2f3f6; font-size:24px; line-height:1; cursor:pointer; }
+.web-dl-close:hover { background:rgba(255,255,255,.14); }
+.web-dl-modal-footer { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:0 clamp(20px,4vw,34px) 24px; color:#9196a4; font-size:11px; }
+.web-dl-modal-footer span { display:flex; align-items:center; gap:8px; }
+.web-dl-modal-footer i { width:7px; height:7px; border-radius:50%; background:#35d493; box-shadow:0 0 12px rgba(53,212,147,.6); }
+.web-dl-modal-footer a { color:#c2c6d0; text-decoration:none; }
+.web-dl-modal-footer a:hover { color:#fff; }
 
 @media (max-width: 920px) {
   .web-brand-pill span,
@@ -174,12 +169,12 @@ body.web-platform #snippetPlayer .snippet-topbar {
 }
 
 /* ============================================================================
- * Home Feed Download Hub
+ * Download dialog cards
  * ============================================================================ */
 .web-dl-wrap {
-  max-width: 1080px;
-  margin: 0 auto;
-  padding: 12px 8px 64px;
+  max-width: none;
+  margin: 0;
+  padding: 20px clamp(20px, 4vw, 34px) 22px;
   display: grid;
   gap: 24px;
 }
@@ -249,8 +244,8 @@ body.web-platform #snippetPlayer .snippet-topbar {
 /* macOS & Windows Cards Grid */
 .web-dl-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
-  gap: 20px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
 }
 
 .web-os-card {
@@ -367,7 +362,8 @@ body.web-platform #snippetPlayer .snippet-topbar {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  height: 46px;
+  min-height: 46px;
+  height: auto;
   padding: 0 20px;
   border-radius: 999px;
   font-size: 14px;
@@ -377,6 +373,7 @@ body.web-platform #snippetPlayer .snippet-topbar {
   border: 0;
   transition: transform 0.15s ease, filter 0.15s ease, background 0.15s ease;
 }
+.web-os-btn svg.web-download-icon { display:block; width:16px !important; height:16px !important; min-width:16px; max-width:16px; flex:none; }
 
 .web-os-btn.primary {
   background: var(--sm-accent);
@@ -444,11 +441,14 @@ body.web-platform #snippetPlayer .snippet-topbar {
 }
 
 @media (max-width: 680px) {
-  .web-dl-home-section { margin: 34px 0 18px; }
-  .web-dl-section-heading { align-items: flex-start; flex-direction: column; gap: 12px; }
-  .web-dl-wrap { padding-inline: 0; }
-  .web-dl-hero { padding: 22px; border-radius: 18px; }
-  .web-os-card { padding: 20px; border-radius: 18px; }
+  .web-download-modal { padding: 8px; }
+  .web-dl-dialog { max-height: calc(100dvh - 16px); border-radius: 18px; }
+  .web-dl-cards { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .web-dl-wrap { padding: 16px 18px 18px; }
+  .web-dl-modal-footer { align-items:flex-start; flex-direction:column; padding-bottom:18px; }
+  .web-os-card { padding: 18px; border-radius: 18px; }
+  .web-os-head { align-items:flex-start; }
+  .web-rec-badge { font-size:10px; padding:4px 8px; }
   .web-os-title b { font-size: 18px; }
-  .web-os-btn { min-height: 46px; height: auto; padding: 12px 15px; text-align: center; }
+  .web-os-btn { min-height: 46px; padding: 11px 13px; text-align: center; font-size:13px; }
 }

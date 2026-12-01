@@ -2742,7 +2742,7 @@ body.sm-v2 .hero-listen {
   stroke-linejoin: round;
 }
 
-/* --- Right Panel Waveform, Controls & 3 Tabs (Image 1) --- */
+/* --- Right Panel Waveform & 3 Tabs (Image 1) --- */
 .rp-v2-wave-wrap {
   margin: 14px 0 12px;
   display: grid;

@@ -209,9 +209,63 @@
   }
 
   /* -------------------------------------------------------------------------
-   * 5. RIGHT PANEL ENHANCEMENT (Image 1: Waveform + Transport + 3 Tabs)
+   * 5. RIGHT PANEL: AUDIO WAVEFORM + 3 INFO TABS
    * ------------------------------------------------------------------------- */
+  let rpWavePhase = 0;
+  let rpWaveRunning = false;
   let rpTabMode = 'queue';
+
+  function drawRightPanelWaveform() {
+    const canvas = $('#rpWaveCanvas');
+    if (!canvas) {
+      rpWaveRunning = false;
+      return;
+    }
+    if (document.hidden || !canvas.clientWidth || $('#nowPlayingPanel')?.classList.contains('collapsed')) {
+      window.setTimeout(() => requestAnimationFrame(drawRightPanelWaveform), 250);
+      return;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cw = Math.max(1, canvas.clientWidth || 268);
+    const ch = Math.max(1, canvas.clientHeight || 44);
+    if (canvas.width !== Math.round(cw * dpr) || canvas.height !== Math.round(ch * dpr)) {
+      canvas.width = Math.round(cw * dpr);
+      canvas.height = Math.round(ch * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const audio = $('#audioPlayer');
+    const isPlaying = Boolean(audio && !audio.paused);
+    const graph = window.stevsAudioGraph;
+    const analyser = graph?.analyser;
+    const frequencies = analyser ? new Uint8Array(analyser.frequencyBinCount) : null;
+    if (frequencies && isPlaying && graph?.ctx?.state === 'running') analyser.getByteFrequencyData(frequencies);
+
+    ctx.clearRect(0, 0, cw, ch);
+    const bars = 46;
+    const step = cw / bars;
+    const mid = ch / 2;
+    for (let i = 0; i < bars; i++) {
+      const position = i / (bars - 1);
+      const envelope = Math.sin(position * Math.PI);
+      const live = frequencies ? frequencies[Math.floor((i * frequencies.length) / bars)] / 255 : 0;
+      const idle = isPlaying
+        ? 0.24 + 0.76 * Math.abs(Math.sin(rpWavePhase * 1.9 + i * 0.42) * Math.cos(rpWavePhase * 0.85 - i * 0.19))
+        : 0.16 + 0.3 * Math.abs(Math.sin(i * 0.72));
+      const energy = isPlaying && live > 0.02 ? live * 0.72 + idle * 0.28 : idle;
+      const amplitude = Math.max(2, envelope * energy * (mid - 3));
+      const x = i * step + 1;
+      ctx.fillStyle = isPlaying ? 'rgba(255,255,255,.82)' : 'rgba(255,255,255,.42)';
+      ctx.beginPath();
+      ctx.roundRect(x, mid - amplitude, Math.max(2, step - 2.6), amplitude * 2, 1.8);
+      ctx.fill();
+    }
+
+    rpWavePhase += isPlaying ? 0.068 : 0.01;
+    window.setTimeout(() => requestAnimationFrame(drawRightPanelWaveform), document.hidden ? 250 : 40);
+  }
 
   function applyRightPanelTab(panel, mode) {
     rpTabMode = mode;
@@ -263,6 +317,7 @@
     const waveWrap = document.createElement('div');
     waveWrap.className = 'rp-v2-wave-wrap';
     waveWrap.innerHTML = `
+      <canvas id="rpWaveCanvas" width="268" height="44" aria-hidden="true"></canvas>
       <div class="rp-v2-tabs" role="tablist">
         <button type="button" data-rp-tab="queue">Очередь</button>
         <button type="button" data-rp-tab="about">О треке</button>
@@ -274,11 +329,16 @@
       btn.addEventListener('click', () => applyRightPanelTab(panel, btn.dataset.rpTab));
     });
     applyRightPanelTab(panel, rpTabMode);
+    if (!rpWaveRunning) {
+      rpWaveRunning = true;
+      requestAnimationFrame(drawRightPanelWaveform);
+    }
   }
 
   const rpEl = $('#nowPlayingPanel');
   if (rpEl) {
     new MutationObserver(() => enhanceRightPanel()).observe(rpEl, { childList: true });
+    enhanceRightPanel();
   }
 
   const quickGridEl = $('#quickGrid');
