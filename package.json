@@ -50,6 +50,8 @@
       "manifest.webmanifest",
       "icon.svg",
       "assets/**/*",
+      "build/icon.png",
+      "build/icon.ico",
       "build/trayTemplate.png",
       "build/trayTemplate@2x.png",
       "electron/preload.js",
@@ -95,8 +97,7 @@
       ]
     },
     "win": {
-      "icon": "build/icon.png",
-      "artifactName": "StevsMedia-${version}-win-${arch}.${ext}",
+      "icon": "build/icon.ico",
       "target": [
         {
           "target": "nsis",
@@ -113,11 +114,15 @@
       ]
     },
     "nsis": {
+      "artifactName": "StevsMedia-${version}-win-${arch}-Setup.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "StevsMedia"
+    },
+    "portable": {
+      "artifactName": "StevsMedia-${version}-win-${arch}-Portable.${ext}"
     }
   },
   "author": "StevsMedia"

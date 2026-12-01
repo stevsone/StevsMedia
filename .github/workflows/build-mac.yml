@@ -20,6 +20,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-desktop
+  cancel-in-progress: true
+
 jobs:
   build-macos:
     name: Build Universal macOS (.dmg + .zip)

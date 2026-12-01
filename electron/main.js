@@ -178,13 +178,20 @@ function focusMainWindow() {
 }
 
 function loadTrayIcon() {
-  const templatePath = path.join(__dirname, '..', 'build', 'trayTemplate.png');
-  if (fs.existsSync(templatePath)) {
-    const img = nativeImage.createFromPath(templatePath);
-    if (!img.isEmpty()) {
-      img.setTemplateImage(true);
-      return img;
+  if (process.platform === 'darwin') {
+    const templatePath = path.join(__dirname, '..', 'build', 'trayTemplate.png');
+    if (fs.existsSync(templatePath)) {
+      const img = nativeImage.createFromPath(templatePath);
+      if (!img.isEmpty()) {
+        img.setTemplateImage(true);
+        return img;
+      }
     }
+  }
+  const winIco = path.join(__dirname, '..', 'build', 'icon.ico');
+  if (process.platform === 'win32' && fs.existsSync(winIco)) {
+    const ico = nativeImage.createFromPath(winIco);
+    if (!ico.isEmpty()) return ico.resize({ width: 16, height: 16 });
   }
   const fallback = nativeImage.createFromPath(path.join(__dirname, '..', 'build', 'icon.png'));
   if (!fallback.isEmpty()) {
@@ -359,16 +366,26 @@ function buildMacAppMenu() {
 }
 
 function createWindow() {
+  const isMac = process.platform === 'darwin';
+  const isWin = process.platform === 'win32';
+  const winIconPath = path.join(__dirname, '..', 'build', isWin ? 'icon.ico' : 'icon.png');
   mainWindow = new BrowserWindow({
     ...readGeometry(),
     minWidth: 960,
     minHeight: 620,
     title: 'StevsMedia',
-    titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 18, y: 26 },
-    vibrancy: 'under-window',
+    icon: fs.existsSync(winIconPath) ? winIconPath : undefined,
+    titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
+    ...(isMac ? { trafficLightPosition: { x: 18, y: 26 }, vibrancy: 'under-window', visualEffectState: 'active' } : {}),
+    ...(isWin ? {
+      autoHideMenuBar: true,
+      titleBarOverlay: {
+        color: '#0a0a0c',
+        symbolColor: '#e4e6eb',
+        height: 46
+      }
+    } : {}),
     backgroundColor: '#0a0a0c',
-    visualEffectState: 'active',
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -377,6 +394,7 @@ function createWindow() {
       sandbox: true
     }
   });
+  if (isWin) mainWindow.setMenuBarVisibility(false);
 
   mainWindow.once('ready-to-show', () => {
     mainWindow?.show();
@@ -621,10 +639,13 @@ ipcMain.handle('stevsmedia:check-for-updates', async () => {
     const release = await fetchGithubJson(GITHUB_RELEASES_API);
     const latestVersion = String(release.tag_name || release.name || currentVersion).replace(/^v/i, '').trim();
     const assets = Array.isArray(release.assets) ? release.assets : [];
-    const dmgAsset =
-      assets.find(a => /universal\.dmg$/i.test(a.name || '')) ||
-      assets.find(a => /\.dmg$/i.test(a.name || '')) ||
-      assets.find(a => /-mac\.zip$/i.test(a.name || '') || /\.zip$/i.test(a.name || ''));
+    const isWin = process.platform === 'win32';
+    const installerAsset = isWin
+      ? (assets.find(a => /win.*\.exe$/i.test(a.name || '') && !/portable/i.test(a.name || '')) ||
+         assets.find(a => /\.exe$/i.test(a.name || '')))
+      : (assets.find(a => /universal\.dmg$/i.test(a.name || '')) ||
+         assets.find(a => /\.dmg$/i.test(a.name || '')) ||
+         assets.find(a => /-mac\.zip$/i.test(a.name || '') || /\.zip$/i.test(a.name || '')));
     const updateAvailable = compareSemver(latestVersion, currentVersion) > 0;
     return {
       ok: true,
@@ -633,9 +654,9 @@ ipcMain.handle('stevsmedia:check-for-updates', async () => {
       updateAvailable,
       releaseName: release.name || `StevsMedia v${latestVersion}`,
       releaseUrl: release.html_url || GITHUB_RELEASES_PAGE,
-      downloadUrl: dmgAsset?.browser_download_url || release.html_url || GITHUB_RELEASES_PAGE,
-      assetName: dmgAsset?.name || 'StevsMedia.dmg',
-      assetSize: Number(dmgAsset?.size) || 0,
+      downloadUrl: installerAsset?.browser_download_url || release.html_url || GITHUB_RELEASES_PAGE,
+      assetName: installerAsset?.name || (isWin ? 'StevsMedia-Setup.exe' : 'StevsMedia.dmg'),
+      assetSize: Number(installerAsset?.size) || 0,
       releaseNotes: String(release.body || '').trim(),
       publishedAt: release.published_at || ''
     };

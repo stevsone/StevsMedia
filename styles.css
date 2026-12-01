@@ -8401,3 +8401,19 @@ dialog.glass-dialog {
   max-height: calc(100vh - 36px) !important;
   overflow-y: auto !important;
 }
+
+
+/* Native Windows 10/11 Electron titleBarOverlay spacing (right minimize/max/close controls) */
+html.platform-win32 .topbar {
+  padding-left: 16px !important;
+  padding-right: 148px !important;
+}
+
+html.platform-win32 .history-controls {
+  margin-left: 0 !important;
+}
+
+html.platform-win32 #snippetPlayer .snippet-topbar {
+  padding-left: 0 !important;
+  padding-right: 140px !important;
+}

@@ -1,7 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 window.addEventListener('DOMContentLoaded', () => {
-  document.documentElement.classList.add('electron-app');
+  document.documentElement.classList.add('electron-app', `platform-${process.platform}`);
 }, { once: true });
 
 contextBridge.exposeInMainWorld('stevsmediaDesktop', {
