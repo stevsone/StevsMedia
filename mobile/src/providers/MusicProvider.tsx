@@ -113,16 +113,7 @@ type MusicContextValue = {
 
 const STORAGE_KEY = 'stevsmedia-mobile-v2';
 
-const DEFAULT_MONTAGEM_IDS = [
-  'import-montagem-diosa',
-  'import-montagem-lunaye',
-  'import-montagem-ninay-speed',
-  'import-montagem-ninay-speed--slowed',
-  'import-montagem-rosae',
-  'import-mtg-diabolica-slowed',
-  'import-mtg-diabolica-slowed--super-slowed',
-  'import-tiki-tiki-slowed--ultra-slowed',
-];
+const isRemovedBuiltinId = (id: string) => /^(?:import-|bones-|emin-nilsen-bastilla)/.test(id);
 
 const MusicContext = createContext<MusicContextValue | null>(null);
 
@@ -212,22 +203,20 @@ export function MusicProvider({ children }: PropsWithChildren) {
       .then((raw) => {
         if (raw) {
           const saved = JSON.parse(raw) as Partial<PersistedState>;
-          setFavorites(Array.isArray(saved.favorites) ? saved.favorites : []);
-          if (Array.isArray(saved.playlists) && saved.seededMontagem) {
-            setPlaylists(saved.playlists);
-          } else {
-            const existing = Array.isArray(saved.playlists) ? saved.playlists : [];
-            const hasMontagem = existing.some((p) => p.name.toLowerCase() === 'montagem');
-            setPlaylists(
-              hasMontagem
-                ? existing
-                : [{ id: 'playlist-montagem-curated', name: 'Montagem', trackIds: DEFAULT_MONTAGEM_IDS }, ...existing]
-            );
-          }
-          setSavedReleaseKeys(Array.isArray(saved.savedReleaseKeys) ? saved.savedReleaseKeys : []);
+          setFavorites(Array.isArray(saved.favorites) ? saved.favorites.filter((id) => !isRemovedBuiltinId(id)) : []);
+          const existing = Array.isArray(saved.playlists) ? saved.playlists : [];
+          setPlaylists(
+            existing
+              .filter((p) => p && p.id !== 'playlist-montagem-curated')
+              .map((p) => ({
+                ...p,
+                trackIds: (Array.isArray(p.trackIds) ? p.trackIds : []).filter((id) => !isRemovedBuiltinId(id)),
+              }))
+          );
+          setSavedReleaseKeys([]);
           setFollowedArtists(Array.isArray(saved.followedArtists) ? saved.followedArtists : []);
           setHiddenTracks(saved.hiddenTracks && typeof saved.hiddenTracks === 'object' ? saved.hiddenTracks : {});
-          setRecentIds(Array.isArray(saved.recentIds) ? saved.recentIds : []);
+          setRecentIds(Array.isArray(saved.recentIds) ? saved.recentIds.filter((id) => !isRemovedBuiltinId(id)) : []);
           setLocalTracks(Array.isArray(saved.localTracks) ? saved.localTracks : []);
           setArtistListenerDeltas(saved.artistListenerDeltas ?? {});
           setTrackPlayDeltas(saved.trackPlayDeltas ?? {});
@@ -237,7 +226,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
           if (saved.repeatMode === 0 || saved.repeatMode === 1 || saved.repeatMode === 2) setRepeatMode(saved.repeatMode);
           if (saved.localProfile !== undefined) setLocalProfile(saved.localProfile);
         } else {
-          setPlaylists([{ id: 'playlist-montagem-curated', name: 'Montagem', trackIds: DEFAULT_MONTAGEM_IDS }]);
+          setPlaylists([]);
         }
       })
       .catch(() => {

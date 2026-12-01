@@ -8,11 +8,14 @@
       color-scheme: dark;
       --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", sans-serif;
       --mono: ui-monospace, "SF Mono", Menlo, monospace;
+      --accent: #e11d48;
     }
     * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    button:focus, input:focus { outline: none; }
+    button:focus-visible { outline: 1.5px solid rgba(255, 255, 255, 0.55); outline-offset: 2px; }
     html, body {
       margin: 0;
-      width: 336px;
+      width: 400px;
       height: 224px;
       overflow: hidden;
       background: transparent;
@@ -23,28 +26,52 @@
       position: relative;
       width: 100%;
       height: 100%;
-      padding: 14px 15px 13px;
-      border-radius: 16px;
+      padding: 13px 16px 13px;
+      border-radius: 18px;
       border: 1px solid rgba(255, 255, 255, 0.14);
-      background: linear-gradient(155deg, rgba(22, 23, 28, 0.88), rgba(10, 11, 14, 0.94));
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      background: linear-gradient(155deg, rgba(16, 17, 22, 0.76), rgba(8, 9, 13, 0.86));
+      backdrop-filter: blur(36px) saturate(140%);
+      -webkit-backdrop-filter: blur(36px) saturate(140%);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.16),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.05),
+        0 20px 44px rgba(0, 0, 0, 0.62);
       display: flex;
       flex-direction: column;
       justify-content: space-between;
       overflow: hidden;
       isolation: isolate;
     }
+    .car-backdrop {
+      position: absolute;
+      inset: 0;
+      z-index: -3;
+      background: url("../assets/weekly-discoveries-cover.jpg") right 46% / 64% auto no-repeat;
+      filter: grayscale(100%) contrast(1.18) brightness(0.72);
+      opacity: 0.34;
+      pointer-events: none;
+    }
     .ambient-glow {
       position: absolute;
       inset: -20%;
-      z-index: -1;
+      z-index: -2;
       background-size: cover;
       background-position: center;
-      filter: blur(36px) saturate(135%);
-      opacity: 0.28;
+      filter: blur(44px) grayscale(70%) brightness(0.65);
+      opacity: 0;
       pointer-events: none;
       transition: background-image 0.35s ease, opacity 0.35s ease;
     }
+    .glass-scrim {
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        linear-gradient(95deg, rgba(9, 10, 14, 0.92) 0%, rgba(10, 11, 15, 0.78) 54%, rgba(10, 11, 15, 0.36) 100%),
+        radial-gradient(ellipse 75% 45% at 15% 0%, rgba(255, 255, 255, 0.07), transparent 65%);
+    }
+
     .top-strip {
       display: flex;
       align-items: center;
@@ -54,161 +81,172 @@
     .brand-pill {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 8px;
       font-size: 10px;
       font-weight: 700;
-      letter-spacing: 0.06em;
-      color: #c5c8d1;
+      letter-spacing: 0.13em;
+      color: rgba(236, 238, 245, 0.68);
     }
     .sm-chip {
-      width: 20px;
-      height: 20px;
-      border-radius: 6px;
+      width: 32px;
+      height: 22px;
+      border-radius: 7px;
       display: grid;
       place-items: center;
-      background: linear-gradient(145deg, #2a2c33, #0e0f13);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      font-size: 9px;
-      font-weight: 900;
-      font-style: italic;
-      letter-spacing: -0.6px;
-      color: #ffffff;
+      padding: 2px 4px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+    }
+    .sm-chip img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
     }
     .eq-mini {
       display: inline-flex;
-      align-items: flex-end;
-      gap: 1.5px;
-      height: 9px;
+      align-items: center;
+      gap: 2.5px;
+      height: 10px;
     }
     .eq-mini i {
-      width: 2px;
-      height: 100%;
-      border-radius: 2px;
-      background: #f0f2f6;
-      animation: eqBounce 0.65s ease-in-out infinite alternate;
+      width: 2.5px;
+      height: 3px;
+      border-radius: 99px;
+      background: #ffffff;
+      animation: eqPulse 0.65s ease-in-out infinite alternate;
     }
-    .eq-mini i:nth-child(2) { animation-delay: -0.35s; }
-    .eq-mini i:nth-child(3) { animation-delay: -0.18s; }
-    .eq-mini.paused i { animation: none; height: 3px; opacity: 0.45; }
-    @keyframes eqBounce { from { height: 28%; } to { height: 100%; } }
+    .eq-mini i:nth-child(2) { animation-delay: -0.32s; }
+    .eq-mini i:nth-child(3) { animation-delay: -0.16s; }
+    .eq-mini.paused i { animation: none; height: 3px; opacity: 0.38; }
+    @keyframes eqPulse { from { height: 3px; opacity: 0.45; } to { height: 10px; opacity: 1; } }
 
-    .open-app-btn {
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      background: rgba(255, 255, 255, 0.07);
-      color: #e6e8ee;
-      font-size: 10px;
-      font-weight: 600;
-      padding: 4px 9px;
-      border-radius: 999px;
-      cursor: pointer;
-      transition: background 0.16s ease, color 0.16s ease;
-    }
-    .open-app-btn:hover { background: rgba(255, 255, 255, 0.16); color: #ffffff; }
-
-    .track-row {
+    .top-actions {
       display: flex;
       align-items: center;
-      gap: 12px;
-      min-width: 0;
+      gap: 7px;
     }
-    .cover {
-      width: 62px;
-      height: 62px;
-      flex: 0 0 62px;
-      border-radius: 10px;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      background: linear-gradient(145deg, #272930, #111216);
-      background-size: cover;
-      background-position: center;
-      display: grid;
-      place-items: center;
-      color: rgba(255, 255, 255, 0.6);
-      font-size: 24px;
-      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
-      cursor: pointer;
-      transition: transform 0.18s ease;
-    }
-    .cover:hover { transform: scale(1.03); }
-    .meta {
-      flex: 1;
-      min-width: 0;
-      display: grid;
-      gap: 3px;
-    }
-    .meta b {
-      font-size: 14px;
-      font-weight: 700;
-      color: #ffffff;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .meta span {
-      font-size: 11.5px;
-      color: #a7aab3;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .meta small {
-      font-size: 9.5px;
-      color: #7d808b;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .icon-btn {
-      width: 30px;
-      height: 30px;
+    .glass-circle-btn {
+      width: 28px;
+      height: 28px;
       padding: 0;
-      border: 0;
       border-radius: 50%;
-      background: transparent;
-      color: #c2c5ce;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.07);
+      color: rgba(244, 246, 250, 0.85);
       display: grid;
       place-items: center;
       cursor: pointer;
-      transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
     }
-    .icon-btn:hover { background: rgba(255, 255, 255, 0.11); color: #ffffff; transform: scale(1.06); }
-    .icon-btn:active { transform: scale(0.94); }
-    .icon-btn svg {
-      width: 17px;
-      height: 17px;
+    .glass-circle-btn:hover {
+      background: rgba(255, 255, 255, 0.16);
+      border-color: rgba(255, 255, 255, 0.28);
+      color: #ffffff;
+      transform: scale(1.05);
+    }
+    .glass-circle-btn:active { transform: scale(0.94); }
+    .glass-circle-btn svg {
+      width: 14px;
+      height: 14px;
       fill: none;
       stroke: currentColor;
       stroke-width: 1.9;
       stroke-linecap: round;
       stroke-linejoin: round;
     }
-    .icon-btn.liked { color: #ffffff; }
-    .icon-btn.liked svg path { fill: currentColor; }
+    .glass-circle-btn.liked {
+      color: var(--accent);
+      border-color: color-mix(in srgb, var(--accent) 55%, rgba(255, 255, 255, 0.2));
+      background: color-mix(in srgb, var(--accent) 16%, rgba(255, 255, 255, 0.06));
+    }
+    .glass-circle-btn.liked svg path { fill: currentColor; }
+
+    .track-row {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      min-width: 0;
+    }
+    .cover {
+      width: 62px;
+      height: 62px;
+      flex: 0 0 62px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: linear-gradient(145deg, rgba(255, 255, 255, 0.09), rgba(14, 15, 19, 0.82));
+      background-size: cover;
+      background-position: center;
+      display: grid;
+      place-items: center;
+      color: rgba(255, 255, 255, 0.62);
+      font-size: 22px;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
+      cursor: pointer;
+      transition: transform 0.18s ease;
+    }
+    .cover:hover { transform: scale(1.03); }
+    .meta-col {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .meta-col b {
+      font-size: 14.5px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .meta-col span {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: rgba(215, 219, 229, 0.72);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .mini-wave-canvas {
+      display: block;
+      width: 100%;
+      height: 24px;
+      margin-top: 3px;
+    }
 
     .progress-wrap {
       display: flex;
       align-items: center;
-      gap: 8px;
-      font: 9.5px var(--mono);
-      color: #9ea1aa;
+      gap: 9px;
+      font: 10px var(--mono);
+      color: rgba(220, 224, 234, 0.68);
     }
     input[type="range"] {
       appearance: none;
       -webkit-appearance: none;
-      height: 4px;
+      height: 3.5px;
       border-radius: 99px;
-      background: linear-gradient(to right, #eef0f5 0 var(--p, 0%), rgba(255, 255, 255, 0.2) var(--p, 0%) 100%);
+      background: linear-gradient(
+        to right,
+        #ffffff 0 var(--p, 0%),
+        rgba(255, 255, 255, 0.2) var(--p, 0%) 100%
+      );
       cursor: pointer;
       outline: none;
     }
     input[type="range"]::-webkit-slider-thumb {
       -webkit-appearance: none;
-      width: 11px;
-      height: 11px;
+      width: 10px;
+      height: 10px;
       border-radius: 50%;
       background: #ffffff;
-      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+      box-shadow: 0 0 8px rgba(255, 255, 255, 0.45), 0 2px 5px rgba(0, 0, 0, 0.6);
     }
     #mbSeekBar { flex: 1; }
+    #mbVolume { width: 78px; }
 
     .controls-row {
       display: flex;
@@ -221,6 +259,31 @@
       align-items: center;
       gap: 6px;
     }
+    .icon-btn {
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: transparent;
+      color: rgba(226, 229, 238, 0.76);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+    }
+    .icon-btn:hover { background: rgba(255, 255, 255, 0.11); color: #ffffff; transform: scale(1.06); }
+    .icon-btn:active { transform: scale(0.94); }
+    .icon-btn.active { color: var(--accent); }
+    .icon-btn svg {
+      width: 15.5px;
+      height: 15.5px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
     .transport .icon-btn svg.fill-svg {
       fill: currentColor;
       stroke: none;
@@ -230,49 +293,59 @@
       height: 34px;
       border: 0;
       border-radius: 50%;
-      background: #f5f6f9;
-      color: #0b0c0f;
+      background: #ffffff;
+      color: #08090c;
       display: grid;
       place-items: center;
       cursor: pointer;
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
-      transition: transform 0.16s ease, background 0.16s ease;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5), 0 0 14px rgba(255, 255, 255, 0.18);
+      transition: transform 0.15s ease, filter 0.15s ease;
     }
-    .play-main:hover { transform: scale(1.07); background: #ffffff; }
+    .play-main:hover { transform: scale(1.07); filter: brightness(1.04); }
     .play-main:active { transform: scale(0.95); }
-    .play-main svg { width: 16px; height: 16px; fill: currentColor; }
+    .play-main svg { width: 15px; height: 15px; fill: currentColor; }
 
+    .ctrl-divider {
+      width: 1px;
+      height: 18px;
+      background: rgba(255, 255, 255, 0.14);
+    }
     .volume-row {
       display: flex;
       align-items: center;
-      gap: 5px;
+      gap: 6px;
     }
-    #mbVolume { width: 72px; }
   </style>
 </head>
 <body>
   <div class="popover-card">
-    <div class="ambient-glow" id="mbGlow"></div>
+    <div class="car-backdrop" aria-hidden="true"></div>
+    <div class="ambient-glow" id="mbGlow" aria-hidden="true"></div>
+    <div class="glass-scrim" aria-hidden="true"></div>
 
     <div class="top-strip">
       <div class="brand-pill">
-        <span class="sm-chip">SM</span>
+        <span class="sm-chip"><img src="../assets/sm-logo-monochrome.png" alt="SM"></span>
         <span class="eq-mini paused" id="mbEq" aria-hidden="true"><i></i><i></i><i></i></span>
         <span id="mbStatus">STEVSMEDIA</span>
       </div>
-      <button type="button" class="open-app-btn" id="mbOpenApp">Открыть ↗</button>
+      <div class="top-actions">
+        <button type="button" class="glass-circle-btn" id="mbFavorite" title="Любимый трек" aria-label="Любимый трек">
+          <svg viewBox="0 0 24 24"><path d="M20.8 8.8c0 5.2-8.8 10.4-8.8 10.4S3.2 14 3.2 8.8a4.4 4.4 0 0 1 8.8-.2 4.4 4.4 0 0 1 8.8.2Z"></path></svg>
+        </button>
+        <button type="button" class="glass-circle-btn" id="mbOpenApp" title="Открыть StevsMedia" aria-label="Открыть StevsMedia">
+          <svg viewBox="0 0 24 24"><path d="M14 5h5v5M19 5l-9 9M10 19H5v-5"></path></svg>
+        </button>
+      </div>
     </div>
 
     <div class="track-row">
       <div class="cover" id="mbCover" title="Открыть StevsMedia">∿</div>
-      <div class="meta">
+      <div class="meta-col">
         <b id="mbTitle">Твоя музыка ждёт</b>
         <span id="mbArtist">StevsMedia</span>
-        <small id="mbAlbum">Выбери трек в приложении</small>
+        <canvas class="mini-wave-canvas" id="mbWave" width="280" height="24" aria-hidden="true"></canvas>
       </div>
-      <button type="button" class="icon-btn" id="mbFavorite" title="Любимый трек" aria-label="Любимый трек">
-        <svg viewBox="0 0 24 24"><path d="M20.8 8.8c0 5.2-8.8 10.4-8.8 10.4S3.2 14 3.2 8.8a4.4 4.4 0 0 1 8.8-.2 4.4 4.4 0 0 1 8.8.2Z"></path></svg>
-      </button>
     </div>
 
     <div class="progress-wrap">
@@ -283,19 +356,23 @@
 
     <div class="controls-row">
       <div class="transport">
+        <button type="button" class="icon-btn" id="mbShuffle" title="Перемешать" aria-label="Перемешать">
+          <svg viewBox="0 0 24 24"><path d="M3 7h2.4c2.1 0 3.7 1.1 5 3.1l.4.6M13.2 13.3l.4.6c1.3 2 2.9 3.1 5 3.1H21M18 14l3 3-3 3M3 17h2.4c2.1 0 3.7-1.1 5-3.1l3.2-4.8C14.9 7.1 16.5 6 18.6 6H21M18 3l3 3-3 3"></path></svg>
+        </button>
         <button type="button" class="icon-btn" id="mbPrev" title="Предыдущий" aria-label="Предыдущий">
           <svg class="fill-svg" viewBox="0 0 24 24"><path d="M5.5 5h2.2v14H5.5zM19 5v14L8.5 12z"></path></svg>
         </button>
         <button type="button" class="play-main" id="mbPlay" title="Пауза / Плей" aria-label="Пауза / Плей">
-          <svg viewBox="0 0 24 24"><path d="M7.5 5.2v13.6L19 12 7.5 5.2Z"></path></svg>
-        </button>
-        <button type="button" class="icon-btn" id="mbStop" title="Стоп" aria-label="Стоп">
-          <svg class="fill-svg" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg>
+          <svg viewBox="0 0 24 24" style="transform:translateX(1px)"><path d="M7.5 5.2v13.6L19 12 7.5 5.2Z"></path></svg>
         </button>
         <button type="button" class="icon-btn" id="mbNext" title="Следующий" aria-label="Следующий">
           <svg class="fill-svg" viewBox="0 0 24 24"><path d="M16.3 5h2.2v14h-2.2zM5 5v14l10.5-7z"></path></svg>
         </button>
+        <button type="button" class="icon-btn" id="mbRepeat" title="Повтор" aria-label="Повтор">
+          <svg viewBox="0 0 24 24"><path d="M17 2.8 21 6.5l-4 3.7M3 11V9a3 3 0 0 1 3-3h15M7 21.2 3 17.5l4-3.7M21 13v2a3 3 0 0 1-3 3H3"></path></svg>
+        </button>
       </div>
+      <div class="ctrl-divider" aria-hidden="true"></div>
       <div class="volume-row">
         <button type="button" class="icon-btn" id="mbMute" title="Звук" aria-label="Звук">
           <svg id="mbVolSvg" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4V5Z"></path><path d="M15.5 8.5a5 5 0 0 1 0 7"></path></svg>
@@ -311,6 +388,8 @@
     const playSvg = '<svg viewBox="0 0 24 24" style="transform:translateX(1px)"><path d="M7.5 5.2v13.6L19 12 7.5 5.2Z"></path></svg>';
     const pauseSvg = '<svg viewBox="0 0 24 24"><rect x="6.5" y="5" width="3.8" height="14" rx="1"></rect><rect x="13.7" y="5" width="3.8" height="14" rx="1"></rect></svg>';
     let draggingSeek = false;
+    let isPlayingNow = false;
+    let currentProgress = 0;
 
     function fmt(sec) {
       if (!Number.isFinite(sec) || sec < 0) return '0:00';
@@ -319,13 +398,18 @@
 
     function applyState(st) {
       if (!st) return;
+      if (st.accent && typeof st.accent === 'string') {
+        document.documentElement.style.setProperty('--accent', st.accent);
+      }
+      isPlayingNow = Boolean(st.isPlaying);
       $('mbTitle').textContent = st.title || 'Твоя музыка ждёт';
       $('mbArtist').textContent = st.artist || 'StevsMedia';
-      $('mbAlbum').textContent = st.album || (st.hasTrack ? 'StevsMedia' : 'Выбери трек в приложении');
       $('mbStatus').textContent = st.isPlaying ? 'ИГРАЕТ' : (st.hasTrack ? 'ПАУЗА' : 'STEVSMEDIA');
       $('mbEq').classList.toggle('paused', !st.isPlaying);
       $('mbPlay').innerHTML = st.isPlaying ? pauseSvg : playSvg;
       $('mbFavorite').classList.toggle('liked', Boolean(st.isFavorite));
+      $('mbShuffle').classList.toggle('active', Boolean(st.shuffle));
+      $('mbRepeat').classList.toggle('active', Boolean(st.repeat));
 
       const coverEl = $('mbCover');
       const glowEl = $('mbGlow');
@@ -334,7 +418,7 @@
         coverEl.textContent = '';
         coverEl.style.backgroundImage = `url("${resolved}")`;
         glowEl.style.backgroundImage = `url("${resolved}")`;
-        glowEl.style.opacity = '0.32';
+        glowEl.style.opacity = '0.28';
       } else {
         coverEl.textContent = '∿';
         coverEl.style.backgroundImage = '';
@@ -348,6 +432,7 @@
       if (!draggingSeek) {
         $('mbCur').textContent = fmt(cur);
         const pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
+        currentProgress = pct / 100;
         $('mbSeekBar').value = String(pct);
         $('mbSeekBar').style.setProperty('--p', `${pct}%`);
       }
@@ -360,18 +445,57 @@
         : '<path d="M11 5 6 9H3v6h3l5 4V5Z"></path><path d="M15.5 8.5a5 5 0 0 1 0 7"></path>';
     }
 
+    // Crisp monochrome symmetric waveform (pure white played + translucent silver remaining)
+    const canvas = $('mbWave');
+    const ctx = canvas.getContext('2d');
+    const barCount = 42;
+    let phase = 0;
+    function drawWave() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cw = Math.max(1, canvas.clientWidth || 280);
+      const ch = Math.max(1, canvas.clientHeight || 24);
+      if (canvas.width !== Math.round(cw * dpr) || canvas.height !== Math.round(ch * dpr)) {
+        canvas.width = Math.round(cw * dpr);
+        canvas.height = Math.round(ch * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, cw, ch);
+      const step = cw / barCount;
+      const midY = ch / 2;
+      for (let i = 0; i < barCount; i++) {
+        const norm = i / (barCount - 1);
+        const env = Math.sin(norm * Math.PI);
+        const energy = isPlayingNow
+          ? 0.28 + 0.72 * Math.abs(Math.sin(phase * 1.85 + i * 0.44) * Math.cos(phase * 0.9 - i * 0.21))
+          : 0.16 + 0.34 * Math.abs(Math.sin(i * 0.68));
+        const amp = Math.max(1.4, env * energy * (midY - 1.5));
+        const x = i * step + 0.8;
+        const bw = Math.max(1.8, step - 2.6);
+        const played = currentProgress > 0 && norm <= currentProgress;
+        ctx.fillStyle = played ? 'rgba(255, 255, 255, 0.96)' : 'rgba(255, 255, 255, 0.32)';
+        ctx.beginPath();
+        ctx.roundRect(x, midY - amp, bw, amp * 2, 1.5);
+        ctx.fill();
+      }
+      phase += isPlayingNow ? 0.068 : 0.01;
+      requestAnimationFrame(drawWave);
+    }
+    drawWave();
+
     $('mbOpenApp').onclick = () => api?.focusApp();
     $('mbCover').onclick = () => api?.focusApp();
     $('mbPlay').onclick = () => api?.sendCommand({ type: 'toggle' });
-    $('mbStop').onclick = () => api?.sendCommand({ type: 'stop' });
     $('mbPrev').onclick = () => api?.sendCommand({ type: 'previous' });
     $('mbNext').onclick = () => api?.sendCommand({ type: 'next' });
     $('mbFavorite').onclick = () => api?.sendCommand({ type: 'favorite' });
+    $('mbShuffle').onclick = () => api?.sendCommand({ type: 'shuffle' });
+    $('mbRepeat').onclick = () => api?.sendCommand({ type: 'repeat' });
     $('mbMute').onclick = () => api?.sendCommand({ type: 'mute' });
 
     $('mbSeekBar').addEventListener('pointerdown', () => { draggingSeek = true; });
     $('mbSeekBar').addEventListener('input', e => {
       const pct = Number(e.currentTarget.value);
+      currentProgress = pct / 100;
       e.currentTarget.style.setProperty('--p', `${pct}%`);
       api?.sendCommand({ type: 'seek', ratio: pct / 100 });
     });
@@ -383,6 +507,13 @@
       const val = Number(e.currentTarget.value);
       e.currentTarget.style.setProperty('--p', `${Math.round(val * 100)}%`);
       api?.sendCommand({ type: 'volume', value: val });
+    });
+
+    window.addEventListener('focus', () => {
+      if (document.activeElement && document.activeElement !== document.body) {
+        document.activeElement.blur();
+      }
+      api?.sendCommand({ type: 'request-state' });
     });
 
     api?.onState(applyState);

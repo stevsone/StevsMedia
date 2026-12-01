@@ -239,6 +239,7 @@
     }
     return `<svg class="generated-qr-svg" width="${sizePx}" height="${sizePx}" viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges" role="img" aria-label="QR-код"><rect width="${total}" height="${total}" rx="2" fill="#ffffff"/><path d="${path}" fill="#0a0b0e"/></svg>`;
   }
+  window.stevsGenerateQrSvg = generateQrSvg;
 
   /* =========================================================================
    * 2. RFC 6238 TOTP (Google Authenticator / Authy compatible via Web Crypto)
@@ -318,37 +319,42 @@
   }
 
   /* =========================================================================
-   * 3. STARTER 'Montagem' PLAYLIST SEEDING (Strict Favorites Separation)
+   * 3. AUTHENTIC CATALOG CLEANUP & CURATED MONTAGEM PLAYLIST SEEDING
    * ========================================================================= */
-  const playlistSeedKey = 'stevsmedia-seeded-montagem-v2';
-  if (!localStorage.getItem(playlistSeedKey)) {
-    const hasMontagem = state.playlists.some(p => String(p.name || '').toLowerCase() === 'montagem');
-    if (!hasMontagem) {
-      const montagemIds = [
-        'import-montagem-diosa',
-        'import-montagem-lunaye',
-        'import-montagem-ninay-speed',
-        'import-montagem-ninay-speed--slowed',
-        'import-montagem-rosae',
-        'import-mtg-diabolica-slowed',
-        'import-mtg-diabolica-slowed--super-slowed',
-        'import-tiki-tiki-slowed--ultra-slowed'
-      ].filter(id => trackById(id));
+  try {
+    const followed = safeStoredArray(followedArtistsKey).filter(name => String(name || '').toUpperCase() !== 'BONES');
+    localStorage.setItem(followedArtistsKey, JSON.stringify(followed));
+  } catch {}
+  const montagemSeedKey = 'stevsmedia-seeded-montagem-v3';
+  if (!localStorage.getItem(montagemSeedKey)) {
+    const curatedIds = [
+      'import-montagem-diosa',
+      'import-montagem-lunaye',
+      'import-montagem-ninay-speed',
+      'import-montagem-ninay-speed--slowed',
+      'import-montagem-rosae',
+      'import-mtg-diabolica-slowed',
+      'import-mtg-diabolica-slowed--super-slowed',
+      'import-tiki-tiki-slowed--ultra-slowed'
+    ].filter(id => Boolean(trackById(id)));
+    if (curatedIds.length && !state.playlists.some(p => p.id === 'playlist-montagem-curated')) {
       const nowMs = Date.now();
       const addedMap = {};
-      montagemIds.forEach((id, idx) => {
-        addedMap[id] = new Date(nowMs - (montagemIds.length - idx) * 86400000).toISOString();
+      curatedIds.forEach((id, idx) => {
+        addedMap[id] = new Date(nowMs - (curatedIds.length - idx) * 86400000).toISOString();
       });
       state.playlists.push({
         id: 'playlist-montagem-curated',
+        kind: 'playlist',
         name: 'Montagem',
-        trackIds: montagemIds,
+        trackIds: curatedIds,
         trackAddedAt: addedMap
       });
       save();
     }
-    localStorage.setItem(playlistSeedKey, 'true');
+    localStorage.setItem(montagemSeedKey, 'true');
   }
+  renderPlaylistNav();
 
   /* =========================================================================
    * 4. LISTENING COUNTS (Realistic Seed + Local Increment)
@@ -445,10 +451,10 @@
       : '';
 
     const weekly = buildWeeklyDiscoveriesPlaylist();
-    const weeklyTrack = weekly.trackIds.map(trackById).find(Boolean);
+    const weeklyCover = weekly.cover || weekly.trackIds.map(trackById).find(Boolean)?.cover || '';
     const weeklyCard = `<article class="quick-access-card user-playlist-access">
       <button class="quick-access-main" data-open-user-playlist="${weeklyDiscoveriesId}">
-        <span class="quick-access-cover" style="${weeklyTrack?.cover ? `background-image:url('${esc(weeklyTrack.cover)}')` : ''}">${weeklyTrack?.cover ? '' : '✳'}</span>
+        <span class="quick-access-cover" style="${weeklyCover ? `background-image:url('${esc(weeklyCover)}')` : ''}">${weeklyCover ? '' : '✳'}</span>
         <span class="quick-access-copy">
           <b>Открытия недели</b>
           <small>${trackCountLabel(weekly.trackIds.length)}</small>
@@ -589,6 +595,20 @@
     localStorage.setItem(crossfadeStorageKey, JSON.stringify(crossfadeSettings));
     syncCrossfadeUI();
   }
+  window.stevsCrossfadeApi = {
+    get: () => ({ ...crossfadeSettings }),
+    set: (patch = {}) => {
+      if (typeof patch.enabled === 'boolean') {
+        crossfadeSettings.enabled = patch.enabled;
+        if (!patch.enabled) cancelCrossfade();
+      }
+      if (Number.isFinite(Number(patch.seconds))) {
+        crossfadeSettings.seconds = Math.max(1, Math.min(12, Number(patch.seconds)));
+      }
+      saveCrossfadeSettings();
+      return { ...crossfadeSettings };
+    }
+  };
 
   function cancelCrossfade() {
     if (!crossfadeState) return;
@@ -815,13 +835,19 @@
   function syncSidebarExpandButton() {
     const expanded = document.body.classList.contains('sidebar-expanded');
     const btn = $('#sidebarExpandBtn');
+    const sortIcon = $('#librarySortIcon');
+    if (sortIcon) {
+      sortIcon.innerHTML = expanded
+        ? '<rect x="3.5" y="4" width="6.5" height="6.5" rx="1.2"></rect><rect x="14" y="4" width="6.5" height="6.5" rx="1.2"></rect><rect x="3.5" y="13.5" width="6.5" height="6.5" rx="1.2"></rect><rect x="14" y="13.5" width="6.5" height="6.5" rx="1.2"></rect>'
+        : '<path d="M4 7h16M4 12h11M4 17h7"></path>';
+    }
     if (!btn) return;
     btn.setAttribute('aria-pressed', String(expanded));
-    btn.title = expanded ? 'Уменьшить медиатеку' : 'Увеличить медиатеку';
+    btn.title = expanded ? 'Свернуть сетку медиатеки' : 'Развернуть медиатеку';
     btn.setAttribute('aria-label', btn.title);
     btn.innerHTML = expanded
-      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg>'
-      : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>';
+      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"></path></svg>'
+      : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-6.5 6.5M10 20H4v-6M4 20l6.5-6.5"></path></svg>';
   }
 
   function setSidebarExpanded(expanded) {
@@ -833,6 +859,7 @@
     syncSidebarExpandButton();
     renderPlaylistNav();
   }
+  window.setSidebarExpanded = setSidebarExpanded;
 
   const origSetSidebarCollapsed = setSidebarCollapsed;
   setSidebarCollapsed = function (collapsed, persist = true) {
@@ -881,17 +908,20 @@
     playlistNavEl.addEventListener('scroll', () => { sidebarTooltip.hidden = true; });
   }
 
-  // True 100vw x 100vh Fullscreen Immersive Overlay (#fullscreenPlayer)
+  /* =========================================================================
+   * 7C. TRUE 100vw x 100vh FULLSCREEN IMMERSIVE PLAYER
+   * ========================================================================= */
   let fsVisualizerFrame = 0;
+  let fsEnteredOsFullscreen = false;
 
   function drawFsVisualizer() {
-    const canvas = $('#fsVisualizer');
     const overlay = $('#fullscreenPlayer');
-    cancelAnimationFrame(fsVisualizerFrame);
-    if (!canvas || !overlay || overlay.hidden) return;
+    const canvas = $('#fsVisualizer');
+    if (!overlay || overlay.hidden || !canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    const loop = () => {
+    cancelAnimationFrame(fsVisualizerFrame);
+    const render = () => {
       if (overlay.hidden || !canvas.isConnected) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = Math.max(1, canvas.clientWidth);
@@ -909,17 +939,17 @@
       if (analyser && audioContext?.state === 'running' && !audio.paused) {
         analyser.getByteFrequencyData(bins);
       }
-      ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#e4e6eb';
+      ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--sm-accent').trim() || '#e4e6eb';
       for (let i = 0; i < bars; i++) {
-        const level = (analyser && !audio.paused) ? (bins[Math.floor((i * bins.length) / bars)] / 255) : 0.08;
-        const bh = Math.max(3, level * (h - 4));
-        ctx.globalAlpha = (analyser && !audio.paused) ? 0.88 : 0.25;
+        const level = analyser && !audio.paused ? bins[Math.floor((i * bins.length) / bars)] / 255 : 0.08;
+        const bh = Math.max(3, level * (h - 2));
+        ctx.globalAlpha = analyser && !audio.paused ? 0.92 : 0.28;
         ctx.fillRect(i * (bw + gap), h - bh, bw, bh);
       }
       ctx.globalAlpha = 1;
-      fsVisualizerFrame = requestAnimationFrame(loop);
+      fsVisualizerFrame = requestAnimationFrame(render);
     };
-    loop();
+    render();
   }
 
   function syncFullscreenPlayerUI() {
@@ -927,7 +957,7 @@
     if (!overlay || overlay.hidden) return;
     const track = activeTrackId ? trackById(activeTrackId) : allTracks()[0];
     if (track) {
-      const palette = art[(track.art || 0) % art.length];
+      const palette = art[(track.art || 0) % art.length] || art[0];
       $('#fsTitle').textContent = track.title;
       $('#fsArtist').textContent = track.artist || 'StevsMedia';
       $('#fsAlbumEyebrow').textContent = `${(track.releaseTitle || track.album || 'STEVSMEDIA').toUpperCase()} · ${track.versionLabel || 'ORIGINAL'}`;
@@ -961,15 +991,18 @@
     if (!btn || !svg) return;
     btn.classList.toggle('selected', Boolean(isFs));
     btn.setAttribute('aria-pressed', String(Boolean(isFs)));
-    btn.title = isFs ? 'Выйти из полноэкранного режима' : 'Полноэкранный режим';
+    btn.title = isFs ? 'Выйти из полноэкранного режима' : 'Открыть полноэкранный режим';
+    btn.setAttribute('aria-label', btn.title);
     svg.innerHTML = isFs
-      ? '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"></path>'
-      : '<path d="M14 4h6v6M20 4l-6.5 6.5M10 20H4v-6M4 20l6.5-6.5"></path>';
+      ? '<path d="M9 4v3.5A1.5 1.5 0 0 1 7.5 9H4M15 4v3.5A1.5 1.5 0 0 0 16.5 9H20M20 15h-3.5a1.5 1.5 0 0 0-1.5 1.5V20M9 20v-3.5A1.5 1.5 0 0 0 7.5 15H4"></path>'
+      : '<path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"></path>';
   }
 
   async function openFullscreenPlayer() {
     const overlay = $('#fullscreenPlayer');
     if (!overlay) return;
+    const alreadyOsFs = window.innerWidth >= (window.screen?.width || 0) - 2 && window.innerHeight >= (window.screen?.height || 0) - 2;
+    fsEnteredOsFullscreen = !alreadyOsFs;
     overlay.hidden = false;
     requestAnimationFrame(() => overlay.classList.add('open'));
     syncFullscreenBtn(true);
@@ -991,21 +1024,31 @@
       if (!overlay.classList.contains('open')) overlay.hidden = true;
     }, 200);
     syncFullscreenBtn(false);
-    // Keep the macOS app window in fullscreen when closing the fullscreen player overlay!
+    if (fsEnteredOsFullscreen) {
+      fsEnteredOsFullscreen = false;
+      if (window.stevsmediaDesktop?.setFullscreen) {
+        window.stevsmediaDesktop.setFullscreen(false).catch(() => {});
+      } else if (document.fullscreenElement) {
+        document.exitFullscreen?.().catch(() => {});
+      }
+    }
   }
 
-  $('#fullscreenButton').onclick = () => {
-    const overlay = $('#fullscreenPlayer');
-    if (overlay && overlay.hidden) openFullscreenPlayer();
-    else closeFullscreenPlayer();
-  };
+  const fsBtn = $('#fullscreenButton');
+  if (fsBtn) {
+    fsBtn.onclick = () => {
+      const overlay = $('#fullscreenPlayer');
+      if (overlay && overlay.hidden) openFullscreenPlayer();
+      else closeFullscreenPlayer();
+    };
+  }
   $('#fsExitBtn')?.addEventListener('click', closeFullscreenPlayer);
-  $('#fsPlay')?.addEventListener('click', () => $('#playBtn').click());
-  $('#fsPrev')?.addEventListener('click', () => $('#prevBtn').click());
-  $('#fsNext')?.addEventListener('click', () => $('#nextBtn').click());
-  $('#fsShuffle')?.addEventListener('click', () => { $('#shuffleBtn').click(); syncFullscreenPlayerUI(); });
-  $('#fsRepeat')?.addEventListener('click', () => { $('#repeatBtn').click(); syncFullscreenPlayerUI(); });
-  $('#fsFavorite')?.addEventListener('click', () => { $('#playerFavorite').click(); syncFullscreenPlayerUI(); });
+  $('#fsPlay')?.addEventListener('click', () => $('#playBtn')?.click());
+  $('#fsPrev')?.addEventListener('click', () => $('#prevBtn')?.click());
+  $('#fsNext')?.addEventListener('click', () => $('#nextBtn')?.click());
+  $('#fsShuffle')?.addEventListener('click', () => { $('#shuffleBtn')?.click(); syncFullscreenPlayerUI(); });
+  $('#fsRepeat')?.addEventListener('click', () => { $('#repeatBtn')?.click(); syncFullscreenPlayerUI(); });
+  $('#fsFavorite')?.addEventListener('click', () => { $('#playerFavorite')?.click(); syncFullscreenPlayerUI(); });
   $('#fsVolume')?.addEventListener('input', event => {
     $('#volumeBar').value = event.currentTarget.value;
     $('#volumeBar').dispatchEvent(new Event('input'));
@@ -1018,46 +1061,23 @@
     $('#fsCurrentTime').textContent = formatTime(dur * (pct / 100));
     try { audio.currentTime = Math.max(0, Math.min(dur - 0.05, dur * (pct / 100)) * rate); } catch {}
   });
-
-  window.addEventListener('stevsmedia:timeupdate', () => {
-    const overlay = $('#fullscreenPlayer');
-    if (overlay && !overlay.hidden) syncFullscreenPlayerUI();
-    pushMenuBarPlaybackState();
-  });
-
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape') {
-      const overlay = $('#fullscreenPlayer');
-      if (overlay && !overlay.hidden) {
-        event.preventDefault();
-        closeFullscreenPlayer();
-        return;
-      }
-      if (document.body.classList.contains('now-playing-theater')) {
-        setNowPanelTheater(false);
-      }
+    const overlay = $('#fullscreenPlayer');
+    if (event.key === 'Escape' && overlay && !overlay.hidden) {
+      event.preventDefault();
+      closeFullscreenPlayer();
     }
   });
-
-  document.addEventListener('fullscreenchange', () => {
-    document.body.classList.toggle('os-fullscreen', Boolean(document.fullscreenElement));
-  });
-  window.stevsmediaDesktop?.onFullscreenChange?.(isFs => {
-    document.body.classList.toggle('os-fullscreen', Boolean(isFs));
-  });
-
-  /* =========================================================================
-   * 7C. MACOS MENU BAR MINI-PLAYER BRIDGE (IPC <-> Tray Popover)
-   * ========================================================================= */
   let lastMenuBarPush = 0;
   function pushMenuBarPlaybackState(force = false) {
     if (!window.stevsmediaDesktop?.updateMenuBarState) return;
     const now = Date.now();
-    if (!force && now - lastMenuBarPush < 450) return;
+    if (!force && now - lastMenuBarPush < 350) return;
     lastMenuBarPush = now;
     const track = activeTrackId ? trackById(activeTrackId) : null;
     const dur = effectiveDuration(audio, track);
     const cur = effectiveCurrentTime(audio, track);
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--sm-accent').trim() || '#e11d48';
     window.stevsmediaDesktop.updateMenuBarState({
       hasTrack: Boolean(track),
       id: track?.id || '',
@@ -1070,16 +1090,29 @@
       duration: Number.isFinite(dur) ? dur : 0,
       volume: Number($('#volumeBar')?.value ?? 0.8),
       muted: Boolean(audio.muted),
-      isFavorite: Boolean(track && state.favorites.includes(track.id))
+      isFavorite: Boolean(track && state.favorites.includes(track.id)),
+      shuffle: shuffleMode > 0,
+      repeat: repeatMode > 0,
+      accent
     });
   }
 
   window.addEventListener('stevsmedia:playback-ui', () => pushMenuBarPlaybackState(true));
+  window.addEventListener('stevsmedia:timeupdate', () => {
+    const overlay = $('#fullscreenPlayer');
+    if (overlay && !overlay.hidden) syncFullscreenPlayerUI();
+    pushMenuBarPlaybackState(false);
+  });
+
   if (window.stevsmediaDesktop?.onMenuBarCommand) {
     window.stevsmediaDesktop.onMenuBarCommand(cmd => {
       if (!cmd || !cmd.type) return;
+      if (cmd.type === 'request-state') {
+        pushMenuBarPlaybackState(true);
+        return;
+      }
       if (cmd.type === 'toggle') {
-        $('#playBtn').click();
+        $('#playBtn')?.click();
       } else if (cmd.type === 'stop') {
         cancelCrossfade();
         audio.pause();
@@ -1090,11 +1123,17 @@
         $('#seekBar').style.setProperty('--seek-progress', '0%');
         window.dispatchEvent(new CustomEvent('stevsmedia:playback-ui'));
       } else if (cmd.type === 'next') {
-        $('#nextBtn').click();
+        $('#nextBtn')?.click();
       } else if (cmd.type === 'previous') {
-        $('#prevBtn').click();
+        $('#prevBtn')?.click();
       } else if (cmd.type === 'favorite') {
-        $('#playerFavorite').click();
+        $('#playerFavorite')?.click();
+      } else if (cmd.type === 'shuffle') {
+        $('#shuffleBtn')?.click();
+      } else if (cmd.type === 'repeat') {
+        $('#repeatBtn')?.click();
+      } else if (cmd.type === 'mute') {
+        $('#volumeMuteBtn')?.click();
       } else if (cmd.type === 'seek' && Number.isFinite(cmd.ratio)) {
         const dur = effectiveDuration(audio);
         const rate = Number(audio.playbackRate) || 1;
@@ -1106,1233 +1145,36 @@
           $('#currentTime').textContent = formatTime(effectiveCurrentTime(audio));
         }
       } else if (cmd.type === 'volume' && Number.isFinite(cmd.value)) {
-        const v = Math.max(0, Math.min(1, Number(cmd.value)));
-        $('#volumeBar').value = String(v);
-        $('#volumeBar').dispatchEvent(new Event('input'));
-      } else if (cmd.type === 'mute') {
-        $('#volumeMuteBtn').click();
-      } else if (cmd.type === 'request-state') {
-        pushMenuBarPlaybackState(true);
-      }
-      setTimeout(() => pushMenuBarPlaybackState(true), 60);
-    });
-    setTimeout(() => pushMenuBarPlaybackState(true), 250);
-  }
-
-  /* =========================================================================
-   * 8. QUEUE DRAWER ('Очередь': Current + Up Next w/ Drag/Delete, 'Недавно')
-   * ========================================================================= */
-  let queueView = 'queue';
-  let draggedQueueIndex = null;
-
-  const dragGripSvg = '<svg class="queue-grip-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.3"></circle><circle cx="15" cy="6" r="1.3"></circle><circle cx="9" cy="12" r="1.3"></circle><circle cx="15" cy="12" r="1.3"></circle><circle cx="9" cy="18" r="1.3"></circle><circle cx="15" cy="18" r="1.3"></circle></svg>';
-
-  function renderQueueRow(track, qIndex, isCurrent = false) {
-    const palette = art[(track.art || 0) % art.length];
-    const coverStyle = track.cover
-      ? `background-image:url('${esc(track.cover)}')`
-      : `background:radial-gradient(circle at 68% 25%,${palette[1]}aa,transparent 45%),linear-gradient(145deg,${palette[0]},#15161a)`;
-    const live = isCurrent && !audio.paused;
-    const versionNote = track.versionLabel && track.versionLabel !== 'Original'
-      ? ` <i class="queue-version-chip">${esc(track.versionLabel)}</i>`
-      : '';
-    return `<article class="queue-drawer-row ${isCurrent ? 'current' : ''}" ${!isCurrent ? `draggable="true" data-queue-index="${qIndex}"` : ''} data-queue-item="${esc(track.id)}">
-      ${!isCurrent ? `<span class="queue-drag-handle" title="Перетащить">${dragGripSvg}</span>` : ''}
-      <button class="queue-drawer-play" data-queue-play-index="${qIndex}" aria-label="${live ? 'Пауза' : 'Включить'} ${esc(track.title)}">
-        ${live ? pauseIconSvg : playIconSvg}
-      </button>
-      <span class="queue-drawer-cover" style="${coverStyle}">${track.cover ? '' : palette[2]}</span>
-      <span class="queue-drawer-meta">
-        <b>${esc(track.title)}${versionNote}</b>
-        <small>${esc(track.artist || 'StevsMedia')} · ${formatTime(track.duration || 0)}</small>
-      </span>
-      ${!isCurrent ? `<button class="queue-remove" data-queue-remove-index="${qIndex}" title="Удалить из очереди" aria-label="Удалить ${esc(track.title)} из очереди">×</button>` : ''}
-    </article>`;
-  }
-
-  function drawQueueDrawer() {
-    const queueBox = $('#queueTracks');
-    const recentBox = $('#recentTracks');
-    if (!queueBox || !recentBox) return;
-
-    const curIdx = queueIndex >= 0 && queueIndex < queue.length ? queueIndex : queue.indexOf(activeTrackId);
-    const currentTrack = curIdx >= 0 ? trackById(queue[curIdx]) : (activeTrackId ? trackById(activeTrackId) : null);
-    const upcomingEntries = curIdx >= 0
-      ? queue.slice(curIdx + 1).map((id, offset) => ({ track: trackById(id), qIndex: curIdx + 1 + offset })).filter(x => x.track)
-      : [];
-
-    if (!currentTrack && !upcomingEntries.length) {
-      queueBox.innerHTML = '<div class="empty-note">Очередь пуста. Включи любой трек, релиз или плейлист.</div>';
-    } else {
-      const currentHtml = currentTrack
-        ? `<div class="queue-section-head"><span>Сейчас играет</span></div>${renderQueueRow(currentTrack, Math.max(0, curIdx), true)}`
-        : '';
-      const upNextHtml = upcomingEntries.length
-        ? `<div class="queue-section-head queue-upnext-head"><span>Далее в очереди · ${upcomingEntries.length}</span><button type="button" class="queue-clear-btn" id="clearUpcomingQueue">Очистить</button></div>${upcomingEntries.map(({ track, qIndex }) => renderQueueRow(track, qIndex, false)).join('')}`
-        : '<div class="queue-section-head queue-upnext-head"><span>Далее в очереди</span></div><div class="empty-note">Добавляй треки через меню «•••» → «Добавить в очередь» или включи плейлист.</div>';
-      queueBox.innerHTML = currentHtml + upNextHtml;
-      $('#clearUpcomingQueue')?.addEventListener('click', () => {
-        if (curIdx >= 0) queue.splice(curIdx + 1);
-        else queue = [];
-        queueBase = [...queue];
-        drawQueueDrawer();
-        renderNowPlaying();
-        syncPlaybackState(true);
-        toast('Очередь очищена');
-      });
-    }
-
-    const recentIds = safeStoredArray('stevsmedia-recently-played-v1');
-    const recent = recentIds.map(trackById).filter(Boolean);
-    recentBox.innerHTML = recent.length
-      ? recent.map((track, idx) => {
-          const palette = art[(track.art || 0) % art.length];
-          const coverStyle = track.cover ? `background-image:url('${esc(track.cover)}')` : '';
-          return `<article class="queue-drawer-row" data-recent-track="${esc(track.id)}">
-            <button class="queue-drawer-play" data-recent-play="${esc(track.id)}" aria-label="Включить ${esc(track.title)}">${playIconSvg}</button>
-            <span class="queue-drawer-cover" style="${coverStyle}">${track.cover ? '' : palette[2]}</span>
-            <span class="queue-drawer-meta">
-              <b>${esc(track.title)}</b>
-              <small>${esc(track.artist || 'StevsMedia')} · ${formatTime(track.duration || 0)}</small>
-            </span>
-            <small class="recent-index">${idx === 0 ? 'Только что' : ''}</small>
-          </article>`;
-        }).join('')
-      : '<div class="empty-note">История появится сразу после прослушивания первых треков.</div>';
-
-    queueBox.hidden = queueView !== 'queue';
-    recentBox.hidden = queueView !== 'recent';
-    $('#queueTab').classList.toggle('selected', queueView === 'queue');
-    $('#recentTab').classList.toggle('selected', queueView === 'recent');
-    $('#queueTab').setAttribute('aria-selected', String(queueView === 'queue'));
-    $('#recentTab').setAttribute('aria-selected', String(queueView === 'recent'));
-  }
-
-  function openQueueDrawer() {
-    const drawer = $('#queueDrawer');
-    drawer.hidden = false;
-    requestAnimationFrame(() => drawer.classList.add('open'));
-    drawer.setAttribute('aria-hidden', 'false');
-    drawQueueDrawer();
-    $('#queueButton').classList.add('selected');
-  }
-
-  function closeQueueDrawer() {
-    const drawer = $('#queueDrawer');
-    drawer.classList.remove('open');
-    drawer.setAttribute('aria-hidden', 'true');
-    setTimeout(() => {
-      if (!drawer.classList.contains('open')) drawer.hidden = true;
-    }, 180);
-    $('#queueButton').classList.remove('selected');
-  }
-
-  $('#queueButton').onclick = () => ($('#queueDrawer').classList.contains('open') ? closeQueueDrawer() : openQueueDrawer());
-  $('#queueClose').onclick = closeQueueDrawer;
-  $('#queueTab').onclick = () => { queueView = 'queue'; drawQueueDrawer(); };
-  $('#recentTab').onclick = () => { queueView = 'recent'; drawQueueDrawer(); };
-
-  $('#queueDrawer').addEventListener('click', event => {
-    const remove = event.target.closest('[data-queue-remove-index]');
-    if (remove) {
-      const idx = Number(remove.dataset.queueRemoveIndex);
-      if (Number.isFinite(idx) && idx >= 0 && idx < queue.length) {
-        queue.splice(idx, 1);
-        if (idx < queueIndex) queueIndex--;
-        queueBase = [...queue];
-        drawQueueDrawer();
-        renderNowPlaying();
-        syncPlaybackState(true);
-      }
-      return;
-    }
-    const play = event.target.closest('[data-queue-play-index]');
-    if (play) {
-      const idx = Number(play.dataset.queuePlayIndex);
-      if (Number.isFinite(idx) && idx >= 0 && idx < queue.length) {
-        if (idx === queueIndex && activeTrackId === queue[idx] && audio.src) {
-          if (audio.paused) audio.play();
-          else audio.pause();
-        } else {
-          queueIndex = idx;
-          playTrack(queue[idx], queue.map(trackById).filter(Boolean), true);
+        const vol = Math.max(0, Math.min(1, Number(cmd.value)));
+        const bar = $('#volumeBar');
+        if (bar) {
+          bar.value = String(vol);
+          bar.dispatchEvent(new Event('input'));
         }
-        setTimeout(drawQueueDrawer, 80);
       }
-      return;
-    }
-    const recent = event.target.closest('[data-recent-play]');
-    if (recent) {
-      playTrack(recent.dataset.recentPlay, allTracks());
-      setTimeout(drawQueueDrawer, 80);
-    }
-  });
-
-  $('#queueDrawer').addEventListener('dragstart', event => {
-    const rowEl = event.target.closest('[data-queue-index]');
-    if (!rowEl) return;
-    draggedQueueIndex = Number(rowEl.dataset.queueIndex);
-    rowEl.classList.add('dragging');
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', String(draggedQueueIndex));
-  });
-  $('#queueDrawer').addEventListener('dragend', event => {
-    event.target.closest('[data-queue-index]')?.classList.remove('dragging');
-    $$('.queue-drawer-row.drop-target').forEach(el => el.classList.remove('drop-target'));
-    draggedQueueIndex = null;
-  });
-  $('#queueDrawer').addEventListener('dragover', event => {
-    const target = event.target.closest('[data-queue-index]');
-    if (!target || draggedQueueIndex === null) return;
-    event.preventDefault();
-    $$('.queue-drawer-row.drop-target').forEach(el => el.classList.remove('drop-target'));
-    target.classList.add('drop-target');
-  });
-  $('#queueDrawer').addEventListener('drop', event => {
-    const target = event.target.closest('[data-queue-index]');
-    if (!target || draggedQueueIndex === null) return;
-    event.preventDefault();
-    const from = draggedQueueIndex;
-    const to = Number(target.dataset.queueIndex);
-    draggedQueueIndex = null;
-    if (!Number.isFinite(from) || !Number.isFinite(to) || from === to || from <= queueIndex || to <= queueIndex) return;
-    const [moved] = queue.splice(from, 1);
-    queue.splice(to, 0, moved);
-    queueBase = [...queue];
-    drawQueueDrawer();
-    renderNowPlaying();
-    syncPlaybackState(true);
-  });
-  document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && $('#queueDrawer').classList.contains('open')) closeQueueDrawer();
-  });
-
-  /* =========================================================================
-   * 9. STEVSMEDIA CONNECT INTEGRATION (PlaybackSyncService)
-   * ========================================================================= */
-  const syncService = window.playbackSyncService;
-  syncService.setStateProvider(() => ({
-    currentTrack: activeTrackId,
-    positionSec: effectiveCurrentTime(audio),
-    isPlaying: !audio.paused,
-    queue: [...queue],
-    volume: Number($('#volumeBar')?.value ?? 0.8),
-    activeDeviceId: syncService.activeDeviceId
-  }));
-
-  function syncPlaybackState(force = false) {
-    syncService.syncState(force);
-  }
-
-  function deviceSvgIcon(kind) {
-    if (kind === 'mac') {
-      return '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M1.5 19h21"></path></svg>';
-    }
-    if (kind === 'mobile') {
-      return '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.4"></rect><path d="M11 18.5h2"></path></svg>';
-    }
-    return '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2.2"></rect><path d="M3 8.5h18"></path></svg>';
-  }
-
-  function updateConnectBanner() {
-    const banner = $('#connectRemoteBanner');
-    const btn = $('#connectButton');
-    if (!banner || !btn) return;
-    const devices = syncService.getDevices();
-    const activeDev = devices.find(d => d.isActive);
-    const isRemote = activeDev && !activeDev.isLocal;
-    btn.classList.toggle('selected', Boolean(isRemote));
-    if (isRemote) {
-      banner.hidden = false;
-      banner.textContent = `StevsMedia Connect · Играет на «${activeDev.label}» (${formatTime(activeDev.positionSec || 0)})`;
-    } else {
-      banner.hidden = true;
-    }
-  }
-
-  function renderConnectDevices() {
-    const box = $('#connectDevices');
-    if (!box) return;
-    const devices = syncService.getDevices();
-    box.innerHTML = devices.map(dev => {
-      const track = dev.currentTrack ? trackById(dev.currentTrack) : null;
-      const posLabel = dev.isActive && track ? ` · ${formatTime(dev.positionSec || 0)}` : '';
-      return `<button type="button" class="connect-device ${dev.isActive ? 'active-device' : ''}" data-device-id="${esc(dev.id)}">
-        <span class="device-icon">${deviceSvgIcon(dev.kind)}</span>
-        <span>
-          <b>${esc(dev.label)}</b>
-          <small>${esc(dev.subtitle)}${posLabel}</small>
-        </span>
-        <i class="connect-device-indicator">${dev.isActive ? (dev.isPlaying ? '<span class="mini-eq"><i></i><i></i><i></i></span>' : '✓') : ''}</i>
-      </button>`;
-    }).join('');
-
-    box.querySelectorAll('[data-device-id]').forEach(btn => {
-      btn.onclick = () => {
-        const targetId = btn.dataset.deviceId;
-        if (targetId === syncService.activeDeviceId) return;
-        const wasPlaying = syncService.activeDeviceId === syncService.deviceId ? !audio.paused : true;
-        const curPos = syncService.activeDeviceId === syncService.deviceId
-          ? effectiveCurrentTime(audio)
-          : (syncService.getSnapshot().positionSec || 0);
-        syncService.transferTo(
-          targetId,
-          {
-            currentTrack: activeTrackId || allTracks()[0]?.id,
-            positionSec: curPos,
-            isPlaying: Boolean(activeTrackId ? wasPlaying : false),
-            queue: queue.length ? [...queue] : allTracks().map(t => t.id),
-            volume: Number($('#volumeBar').value)
-          },
-          trackId => trackById(trackId)?.duration || 120
-        );
-      };
-    });
-    updateConnectBanner();
-  }
-
-  syncService.addEventListener('devices-updated', () => {
-    updateConnectBanner();
-    if (!$('#connectPopover').hidden) renderConnectDevices();
-  });
-
-  syncService.addEventListener('handoff-virtual', event => {
-    const { label, positionSec } = event.detail;
-    audio.pause();
-    updateConnectBanner();
-    renderConnectDevices();
-    toast(`Воспроизведение переключено на «${label}» с ${formatTime(positionSec || 0)}`);
-  });
-
-  syncService.addEventListener('virtual-tick', event => {
-    const { positionSec, currentTrack } = event.detail;
-    const tr = trackById(currentTrack);
-    const dur = tr?.duration || effectiveDuration(audio);
-    if (dur > 0 && !isSeeking) {
-      $('#currentTime').textContent = formatTime(positionSec);
-      $('#duration').textContent = formatTime(dur);
-      const pct = Math.min(100, (positionSec / dur) * 100);
-      $('#seekBar').value = String(pct);
-      $('#seekBar').style.setProperty('--seek-progress', `${pct}%`);
-    }
-    updateConnectBanner();
-    if (!$('#connectPopover').hidden) renderConnectDevices();
-  });
-
-  syncService.addEventListener('handoff-local', event => {
-    const { currentTrack, positionSec, isPlaying, queue: nextQueue, volume } = event.detail;
-    const track = trackById(currentTrack || activeTrackId);
-    updateConnectBanner();
-    if (!track) {
-      toast(`Воспроизведение возвращено на ${syncService.label}`);
-      return;
-    }
-    if (Array.isArray(nextQueue) && nextQueue.length) {
-      queue = nextQueue.filter(id => trackById(id));
-      queueBase = [...queue];
-    }
-    if (Number.isFinite(volume)) {
-      $('#volumeBar').value = String(volume);
-      setChannelGain(audio, volume);
-      syncVolumeIcon();
-    }
-    playTrack(track.id, queue.map(trackById).filter(Boolean), true, {
-      startAt: Math.max(0, Number(positionSec) || 0),
-      autoplay: Boolean(isPlaying)
-    });
-    toast(`Продолжаем на «${syncService.label}» с ${formatTime(positionSec || 0)}`);
-  });
-
-  syncService.addEventListener('handoff-incoming', event => {
-    const { fromDeviceId, currentTrack, positionSec, isPlaying, queue: incomingQueue, volume } = event.detail;
-    const track = trackById(currentTrack);
-    if (!track || (!track.src && !track.objectUrl)) {
-      syncService.publish({ type: 'handoff-failed', to: fromDeviceId, deviceId: syncService.deviceId });
-      return;
-    }
-    queue = Array.isArray(incomingQueue) && incomingQueue.length
-      ? incomingQueue.filter(id => trackById(id))
-      : allTracks().map(t => t.id);
-    if (!queue.includes(track.id)) queue.unshift(track.id);
-    queueBase = [...queue];
-    queueIndex = queue.indexOf(track.id);
-    $('#volumeBar').value = String(volume);
-    setChannelGain(audio, volume);
-    syncVolumeIcon();
-
-    playTrack(track.id, queue.map(trackById).filter(Boolean), true, {
-      startAt: Math.max(0, Number(positionSec) || 0),
-      autoplay: Boolean(isPlaying),
-      onReady: () => {
-        syncService.publish({ type: 'handoff-ack', to: fromDeviceId, deviceId: syncService.deviceId });
-        syncPlaybackState(true);
-      }
-    });
-    updateConnectBanner();
-    toast(`Принято воспроизведение с ${formatTime(positionSec || 0)}`);
-  });
-
-  syncService.addEventListener('handoff-confirmed', () => {
-    audio.pause();
-    updateConnectBanner();
-    if (!$('#connectPopover').hidden) renderConnectDevices();
-    toast('Воспроизведение передано на другое устройство.');
-  });
-
-  $('#connectButton').onclick = () => {
-    const pop = $('#connectPopover');
-    const willOpen = pop.hidden;
-    pop.hidden = !willOpen;
-    $('#connectButton').setAttribute('aria-expanded', String(willOpen));
-    if (willOpen) renderConnectDevices();
-  };
-  document.addEventListener('click', event => {
-    if (!event.target.closest('#connectPopover') && !event.target.closest('#connectButton')) {
-      $('#connectPopover').hidden = true;
-      $('#connectButton').setAttribute('aria-expanded', 'false');
-    }
-  });
-
-  /* =========================================================================
-   * 10. PLAYLISTS (6-column table + strict Like separation) & RELEASE PAGES
-   * ========================================================================= */
-  const origSetCurrentTrack = setCurrentTrack;
-  setCurrentTrack = function (track) {
-    origSetCurrentTrack(track);
-    const counts = getPlayCounts();
-    counts[track.id] = (Number(counts[track.id]) || 0) + 1;
-    localStorage.setItem(playCountsKey, JSON.stringify(counts));
-    syncLargePlayIcons();
-    if (!$('#queueDrawer').hidden) drawQueueDrawer();
-    pushMenuBarPlaybackState(true);
-  };
-
-  // Enhance Now Playing ••• menu with quick Crossfade toggle too
-  const origRenderNowPlaying = renderNowPlaying;
-  renderNowPlaying = function (t = activeTrackId ? trackById(activeTrackId) : null) {
-    origRenderNowPlaying(t);
-    const menu = $('#nowPanelMenu');
-    if (menu && !menu.querySelector('#nowMenuCrossfade')) {
-      const btn = document.createElement('button');
-      btn.id = 'nowMenuCrossfade';
-      btn.textContent = `Crossfade (${crossfadeSettings.seconds}с): ${crossfadeSettings.enabled ? 'Вкл' : 'Выкл'}`;
-      btn.onclick = () => {
-        toggleCrossfadeQuick();
-        btn.textContent = `Crossfade (${crossfadeSettings.seconds}с): ${crossfadeSettings.enabled ? 'Вкл' : 'Выкл'}`;
-        menu.hidden = true;
-      };
-      menu.append(btn);
-    }
-  };
-
-  const baseTrackRow = row;
-  row = function (track, index, options = {}) {
-    let markup = baseTrackRow(track, index, options);
-    const listenCount = getTrackListenCount(track.id);
-    if (options.playlistId) {
-      const date = playlistById(options.playlistId)?.trackAddedAt?.[track.id];
-      const dateLabel = date
-        ? new Date(date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' })
-        : 'Недавно';
-      markup = markup.replace(
-        /<span class="row-album([^"]*)">([\s\S]*?)<\/span>/,
-        `<button type="button" class="row-album release-link$1" data-open-release="${esc(track.id)}">$2</button><span class="row-added-date" title="Дата добавления">${esc(dateLabel)}</span><span class="row-listen-count" title="Прослушивания">${formattedMetric(listenCount)}</span>`
-      );
-    } else if (options.releaseView) {
-      markup = markup.replace(
-        /<span class="row-album([^"]*)">([\s\S]*?)<\/span>/,
-        `<span class="row-album row-play-count">${formattedMetric(listenCount)}</span>`
-      );
-    } else if (options.plays === undefined) {
-      markup = markup.replace(
-        /<span class="row-album([^"]*)">([\s\S]*?)<\/span>/,
-        `<button type="button" class="row-album release-link$1" data-open-release="${esc(track.id)}">$2</button>`
-      );
-    }
-    return markup;
-  };
-
-  document.addEventListener('click', event => {
-    const release = event.target.closest('[data-open-release]');
-    if (!release) return;
-    event.preventDefault();
-    event.stopPropagation();
-    openAlbumTrackId = release.dataset.openRelease;
-    setPage('album');
-  });
-
-  const baseRenderPlaylistDetail = renderPlaylistDetail;
-  renderPlaylistDetail = function () {
-    baseRenderPlaylistDetail();
-    syncLargePlayIcons();
-    const head = $('#playlistDetail .track-table-head');
-    if (!head || $('#playlistDetail .spotify-playlist-embed')) return;
-    head.classList.add('playlist-table-head');
-    head.innerHTML = '<span>#</span><span>Название</span><span>Альбом</span><span>Дата добавления</span><span>Прослушивания</span><span>Длительность</span><span></span>';
-  };
-
-  const baseRenderAlbumDetail = renderAlbumDetail;
-  renderAlbumDetail = function () {
-    baseRenderAlbumDetail();
-    syncLargePlayIcons();
-  };
-
-  // Allow removing track from user playlist in trackActionMenu without affecting Favorites
-  let activeMenuPlaylistContext = '';
-  document.addEventListener('click', event => {
-    const opener = event.target.closest('[data-track-menu-open]');
-    if (opener) {
-      activeMenuPlaylistContext = opener.dataset.trackPlaylistId || '';
-      requestAnimationFrame(() => {
-        const menu = $('#trackActionMenu');
-        const userPl = state.playlists.find(p => p.id === activeMenuPlaylistContext);
-        if (menu && !menu.hidden && userPl && !menu.querySelector('[data-remove-from-playlist]')) {
-          const removeBtn = document.createElement('button');
-          removeBtn.type = 'button';
-          removeBtn.setAttribute('role', 'menuitem');
-          removeBtn.dataset.removeFromPlaylist = userPl.id;
-          removeBtn.innerHTML = `<svg class="action-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"></path></svg><span>Удалить из «${esc(userPl.name)}»</span>`;
-          removeBtn.onclick = () => {
-            const id = trackMenuTrackId;
-            userPl.trackIds = (userPl.trackIds || []).filter(tid => tid !== id);
-            if (userPl.trackAddedAt) delete userPl.trackAddedAt[id];
-            save();
-            closeTrackActionMenu();
-            renderPlaylistNav();
-            renderQuickAccess();
-            if ($('#page-playlist').classList.contains('active')) renderPlaylistDetail();
-            toast(`Удалено из плейлиста «${userPl.name}»`);
-          };
-          menu.prepend(removeBtn);
-        }
-      });
-    }
-  }, true);
-
-  // Refresh Catalog & Home Rails now that row() & versions are upgraded
-  renderCatalog();
-  renderQuickAccess();
-  renderHomeRails();
-  renderDiscoveryAlbums();
-  renderPlaylistNav();
-
-  /* =========================================================================
-   * 11. FULL IN-APP ACCOUNT, AUTH SCREEN, QR SIGN-IN & TOTP 2FA
-   * ========================================================================= */
-  const localUsersKey = 'stevsmedia-local-users-v1';
-  const localSessionKey = 'stevsmedia-local-session-v1';
-  const firstAuthShownKey = 'stevsmedia-auth-initialized-v1';
-
-  function loadLocalUsers() {
-    try {
-      const list = JSON.parse(localStorage.getItem(localUsersKey) || '[]');
-      return Array.isArray(list) ? list : [];
-    } catch {
-      return [];
-    }
-  }
-
-  function saveLocalUsers(users) {
-    localStorage.setItem(localUsersKey, JSON.stringify(users));
-  }
-
-  function getLocalSession() {
-    try {
-      return JSON.parse(localStorage.getItem(localSessionKey) || 'null');
-    } catch {
-      return null;
-    }
-  }
-
-  function setLocalSession(user) {
-    if (user) {
-      const clean = {
-        id: user.id,
-        username: user.username,
-        email: user.email,
-        totpEnabled: Boolean(user.totpEnabled),
-        signedInAt: new Date().toISOString()
-      };
-      localStorage.setItem(localSessionKey, JSON.stringify(clean));
-    } else {
-      localStorage.removeItem(localSessionKey);
-    }
-  }
-
-  function currentActiveUser() {
-    if (cloudUser) {
-      const uname = cloudUser.user_metadata?.username || cloudUser.email?.split('@')[0] || 'StevsUser';
-      return {
-        id: cloudUser.id,
-        username: uname,
-        email: cloudUser.email || '',
-        isCloud: true
-      };
-    }
-    const local = getLocalSession();
-    if (local) {
-      const dbUser = loadLocalUsers().find(u => u.id === local.id) || local;
-      return {
-        id: dbUser.id,
-        username: dbUser.username || dbUser.email?.split('@')[0] || 'StevsUser',
-        email: dbUser.email || '',
-        totpSecret: dbUser.totpSecret || null,
-        totpEnabled: Boolean(dbUser.totpEnabled),
-        isCloud: false
-      };
-    }
-    return null;
-  }
-
-  function applyUsernameGreeting() {
-    const user = currentActiveUser();
-    const titleEl = $('#personalizedTitle');
-    const subEl = $('#personalizedSubtitle');
-    const avatarBtn = $('#profileButton');
-    if (user?.username) {
-      if (titleEl) titleEl.textContent = `Только для тебя, ${user.username}`;
-      if (subEl) subEl.textContent = 'Персональные миксы, версии релизов и твои подборки';
-      if (avatarBtn) {
-        avatarBtn.textContent = String(user.username).trim().slice(0, 1).toUpperCase();
-        avatarBtn.title = `${user.username} · Профиль`;
-      }
-    } else {
-      if (titleEl) titleEl.textContent = 'Только для тебя';
-      if (subEl) subEl.textContent = 'Подборки из твоей музыки и каталога';
-      if (avatarBtn) {
-        avatarBtn.textContent = 'S';
-        avatarBtn.title = 'Войти в аккаунт';
-      }
-    }
-  }
-
-  let profileViewMode = 'account'; // 'account' | 'profile' | 'premium' | 'settings' | 'help' | 'signin' | 'signup'
-  let authErrorMsg = '';
-  let authInfoMsg = '';
-  let pendingTotpLoginUser = null;
-  let pendingTotpEnrollSecret = null;
-  let qrLoginToken = '';
-  let qrLoginExpiresAt = 0;
-  let qrCountdownTimer = null;
-
-  function stopQrCountdown() {
-    if (qrCountdownTimer) {
-      clearInterval(qrCountdownTimer);
-      qrCountdownTimer = null;
-    }
-  }
-
-  function issueNewQrSession() {
-    const bytes = new Uint8Array(6);
-    crypto.getRandomValues(bytes);
-    const code = [...bytes].map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
-    qrLoginToken = `${code.slice(0, 4)}-${code.slice(4, 8)}-${code.slice(8, 12)}`;
-    qrLoginExpiresAt = Date.now() + 120000;
-  }
-
-  function attachCrossfadeSettings() {
-    const box = $('#profileDialog .dialog-card');
-    if (!box || $('#playbackSettings')) return;
-    const section = document.createElement('section');
-    section.id = 'playbackSettings';
-    section.className = 'playback-settings';
-    section.innerHTML = `
-      <div class="appearance-heading">
-        <span class="settings-glyph" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 17c4.5 0 6.5-10 11-10h7"></path><path d="M3 7c4.5 0 6.5 10 11 10h7"></path></svg>
-        </span>
-        <div><b>Плавный переход (Crossfade)</b><small>Бесшовное сведение треков на базе Web Audio API</small></div>
-      </div>
-      <label class="crossfade-toggle-row">
-        <span><b>Включить Crossfade</b><small>Следующий трек плавно нарастает до окончания текущего</small></span>
-        <input id="crossfadeEnabled" type="checkbox" role="switch">
-      </label>
-      <label class="crossfade-duration-row" for="crossfadeDuration">
-        <span>Длительность перехода <b id="crossfadeDurationLabel">5 сек.</b></span>
-        <input id="crossfadeDuration" type="range" min="1" max="12" step="1" value="5">
-        <div class="crossfade-scale-ticks"><i>1 с</i><i>6 с</i><i>12 с</i></div>
-      </label>`;
-    box.append(section);
-    $('#crossfadeEnabled').onchange = event => {
-      crossfadeSettings.enabled = event.target.checked;
-      if (!crossfadeSettings.enabled) cancelCrossfade();
-      saveCrossfadeSettings();
-    };
-    $('#crossfadeDuration').oninput = event => {
-      crossfadeSettings.seconds = Number(event.target.value);
-      saveCrossfadeSettings();
-    };
-    syncCrossfadeUI();
-  }
-  attachCrossfadeSettings();
-
-  function openAccountDialog(mode = 'account') {
-    authErrorMsg = '';
-    authInfoMsg = '';
-    pendingTotpEnrollSecret = null;
-    const user = currentActiveUser();
-    if (!user && !['settings', 'help', 'signup', 'signin'].includes(mode)) {
-      profileViewMode = 'signin';
-    } else {
-      profileViewMode = mode;
-    }
-    renderAccount();
-    const dlg = $('#profileDialog');
-    if (!dlg.open) dlg.showModal();
-    $('#profileMenu').hidden = true;
-    $('#profileButton').setAttribute('aria-expanded', 'false');
-  }
-
-  function completeSignIn(userRecord, welcomeText) {
-    setLocalSession(userRecord);
-    localStorage.setItem(firstAuthShownKey, 'true');
-    pendingTotpLoginUser = null;
-    stopQrCountdown();
-    applyUsernameGreeting();
-    renderHomeRails();
-    const dlg = $('#profileDialog');
-    dlg.classList.remove('auth-screen');
-    if (dlg.open) dlg.close();
-    toast(welcomeText || `Добро пожаловать, ${userRecord.username}!`);
-  }
-
-  function renderAuthScreen() {
-    const dlg = $('#profileDialog');
-    const box = $('#accountContent');
-    dlg.classList.add('auth-screen');
-    $('#appearanceSettings').hidden = true;
-    if ($('#playbackSettings')) $('#playbackSettings').hidden = true;
-    $('#profileDialogEyebrow').hidden = true;
-
-    // Step 2: 6-digit TOTP Verification during sign-in
-    if (pendingTotpLoginUser) {
-      stopQrCountdown();
-      box.innerHTML = `
-        <div class="auth-shell-grid single-col">
-          <div class="auth-card-glass">
-            <div class="auth-brand">
-              <span class="brand-monogram">SM</span>
-              <div><b>StevsMedia</b><small>Двухфакторная защита (2FA)</small></div>
-            </div>
-            <h2>Подтверди вход</h2>
-            <p class="subtitle">Введи 6-значный код из <b>Google Authenticator</b> или <b>Authy</b> для аккаунта <b>${esc(pendingTotpLoginUser.username)}</b>.</p>
-            <form id="totpSigninForm" class="auth-form">
-              <label class="field-label" for="totpSigninCode">6-значный код TOTP</label>
-              <input id="totpSigninCode" class="totp-code-input" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required autofocus>
-              ${authErrorMsg ? `<p class="auth-feedback error">${esc(authErrorMsg)}</p>` : ''}
-              <button class="play-cta auth-submit" type="submit">Подтвердить и войти</button>
-              <button type="button" class="soft-button auth-back-btn" id="cancelTotpSignin">← Назад ко входу</button>
-            </form>
-          </div>
-        </div>`;
-      $('#cancelTotpSignin').onclick = () => {
-        pendingTotpLoginUser = null;
-        authErrorMsg = '';
-        renderAccount();
-      };
-      $('#totpSigninForm').onsubmit = async event => {
-        event.preventDefault();
-        const code = $('#totpSigninCode').value.trim();
-        const ok = await verifyTotpToken(pendingTotpLoginUser.totpSecret, code);
-        if (!ok) {
-          authErrorMsg = 'Неверный или истёкший код 2FA. Проверь время на телефоне и попробуй снова.';
-          renderAuthScreen();
-          return;
-        }
-        completeSignIn(pendingTotpLoginUser, `Вход с 2FA выполнен · Привет, ${pendingTotpLoginUser.username}!`);
-      };
-      return;
-    }
-
-    const isSignup = profileViewMode === 'signup';
-    if (!qrLoginToken || Date.now() >= qrLoginExpiresAt) issueNewQrSession();
-    const qrUri = `stevsmedia://auth/qr?code=${encodeURIComponent(qrLoginToken)}&app=StevsMedia-macOS`;
-    const qrSvg = generateQrSvg(qrUri, 168);
-
-    box.innerHTML = `
-      <div class="auth-shell-grid">
-        <div class="auth-card-glass">
-          <div class="auth-brand">
-            <span class="brand-monogram">SM</span>
-            <div><b>StevsMedia</b><small>Твоя музыкальная экосистема</small></div>
-          </div>
-          <h2>${isSignup ? 'Создай аккаунт StevsMedia' : 'С возвращением'}</h2>
-          <p class="subtitle">${isSignup ? 'Выбери никнейм для персональных подборок и синхронизации.' : 'Войди по e-mail или логину без перехода в браузер.'}</p>
-
-          <div class="account-switch" role="tablist">
-            <button type="button" data-auth-tab="signin" class="${!isSignup ? 'active' : ''}">Вход</button>
-            <button type="button" data-auth-tab="signup" class="${isSignup ? 'active' : ''}">Регистрация</button>
-          </div>
-
-          <form id="inAppAuthForm" class="auth-form">
-            ${isSignup ? `
-              <label class="field-label" for="authUsername">Никнейм (отображается на Главной)</label>
-              <input id="authUsername" type="text" minlength="2" maxlength="24" autocomplete="nickname" placeholder="Например, StevsOne" required>
-              <label class="field-label" for="authEmail">E-mail</label>
-              <input id="authEmail" type="email" autocomplete="email" placeholder="you@stevsmedia.app" required>
-            ` : `
-              <label class="field-label" for="authIdentity">E-mail или логин</label>
-              <input id="authIdentity" type="text" autocomplete="username" placeholder="E-mail или никнейм" required>
-            `}
-            <label class="field-label" for="authPassword">Пароль</label>
-            <input id="authPassword" type="password" minlength="6" autocomplete="${isSignup ? 'new-password' : 'current-password'}" placeholder="Минимум 6 символов" required>
-
-            ${authErrorMsg ? `<p class="auth-feedback error">${esc(authErrorMsg)}</p>` : ''}
-            ${authInfoMsg ? `<p class="auth-feedback info">${esc(authInfoMsg)}</p>` : ''}
-
-            <button class="play-cta auth-submit" type="submit">${isSignup ? 'Зарегистрироваться и войти' : 'Войти в StevsMedia'}</button>
-          </form>
-
-          <div class="auth-bottom-bar">
-            <button type="button" class="auth-util-btn" id="authOpenSettings">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3.2"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.82-.33 1.7 1.7 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.51 1.7 1.7 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.51 1.7 1.7 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z"></path></svg>
-              <span>Настройки</span>
-            </button>
-            <button type="button" class="soft-button auth-guest-cta" id="authGuestContinue">Войти как гость →</button>
-          </div>
-        </div>
-
-        <aside class="auth-qr-card">
-          <p class="eyebrow">БЫСТРЫЙ ВХОД С ТЕЛЕФОНА</p>
-          <h3>Войти по QR-коду</h3>
-          <div class="qr-frame" id="authQrFrame">${qrSvg}</div>
-          <div class="qr-code-meta">
-            <span class="qr-token-pill" id="qrTokenDisplay">${esc(qrLoginToken)}</span>
-            <small id="qrTimerLabel">Код активен: 2:00</small>
-          </div>
-          <p class="qr-help-copy">Открой <b>StevsMedia</b> на iPhone → Настройки → Сканировать QR, чтобы мгновенно войти на этом MacBook.</p>
-          <div class="qr-actions-row">
-            <button type="button" class="soft-button" id="refreshLoginQr">Обновить QR</button>
-            <button type="button" class="soft-button qr-simulate-btn" id="simulatePhoneQr">Подтвердить с iPhone</button>
-          </div>
-        </aside>
-      </div>`;
-
-    $$('[data-auth-tab]').forEach(btn => {
-      btn.onclick = () => {
-        profileViewMode = btn.dataset.authTab;
-        authErrorMsg = '';
-        authInfoMsg = '';
-        renderAuthScreen();
-      };
-    });
-
-    $('#authOpenSettings').onclick = () => {
-      stopQrCountdown();
-      profileViewMode = 'settings';
-      renderAccount();
-    };
-
-    $('#authGuestContinue').onclick = () => {
-      stopQrCountdown();
-      localStorage.setItem(firstAuthShownKey, 'true');
-      dlg.classList.remove('auth-screen');
-      dlg.close();
-    };
-
-    $('#refreshLoginQr').onclick = () => {
-      issueNewQrSession();
-      renderAuthScreen();
-    };
-
-    $('#simulatePhoneQr').onclick = () => {
-      const users = loadLocalUsers();
-      let mobileUser = users[0];
-      if (!mobileUser) {
-        mobileUser = {
-          id: crypto.randomUUID(),
-          username: 'StevsOne',
-          email: 'stevsone@stevsmedia.app',
-          passwordHash: '',
-          totpEnabled: false,
-          totpSecret: null
-        };
-        users.push(mobileUser);
-        saveLocalUsers(users);
-      }
-      completeSignIn(mobileUser, `Вход по QR с iPhone подтверждён · Привет, ${mobileUser.username}!`);
-    };
-
-    stopQrCountdown();
-    qrCountdownTimer = setInterval(() => {
-      const lbl = $('#qrTimerLabel');
-      if (!lbl || !dlg.open) {
-        stopQrCountdown();
-        return;
-      }
-      const leftSec = Math.max(0, Math.ceil((qrLoginExpiresAt - Date.now()) / 1000));
-      if (leftSec <= 0) {
-        issueNewQrSession();
-        renderAuthScreen();
-        return;
-      }
-      lbl.textContent = `Код активен: ${Math.floor(leftSec / 60)}:${String(leftSec % 60).padStart(2, '0')}`;
-    }, 1000);
-
-    $('#inAppAuthForm').onsubmit = async event => {
-      event.preventDefault();
-      authErrorMsg = '';
-      const password = $('#authPassword').value;
-      const passHash = await sha256Hex(password);
-      const users = loadLocalUsers();
-
-      if (isSignup) {
-        const username = $('#authUsername').value.trim();
-        const email = $('#authEmail').value.trim().toLowerCase();
-        if (users.some(u => u.email.toLowerCase() === email || u.username.toLowerCase() === username.toLowerCase())) {
-          authErrorMsg = 'Пользователь с таким e-mail или никнеймом уже зарегистрирован.';
-          renderAuthScreen();
-          return;
-        }
-        if (cloudConfigured) {
-          try {
-            const res = await cloudAuth('signup', { email, password, data: { username } });
-            if (res.access_token) storeCloudSession(res);
-          } catch {}
-        }
-        const newUser = {
-          id: crypto.randomUUID(),
-          username,
-          email,
-          passwordHash: passHash,
-          totpSecret: null,
-          totpEnabled: false,
-          createdAt: new Date().toISOString()
-        };
-        users.push(newUser);
-        saveLocalUsers(users);
-        completeSignIn(newUser, `Аккаунт создан · Добро пожаловать, ${username}!`);
-      } else {
-        const identity = $('#authIdentity').value.trim();
-        const needle = identity.toLowerCase();
-        const found = users.find(
-          u => u.email.toLowerCase() === needle || u.username.toLowerCase() === needle
-        );
-        if (found) {
-          if (found.passwordHash && found.passwordHash !== passHash) {
-            authErrorMsg = 'Неверный пароль. Проверь раскладку и попробуй ещё раз.';
-            renderAuthScreen();
-            return;
-          }
-          if (found.totpEnabled && found.totpSecret) {
-            pendingTotpLoginUser = found;
-            renderAuthScreen();
-            return;
-          }
-          completeSignIn(found, `С возвращением, ${found.username}!`);
-          return;
-        }
-        if (cloudConfigured && identity.includes('@')) {
-          try {
-            const res = await cloudAuth('token?grant_type=password', { email: identity, password });
-            storeCloudSession(res);
-            await loadCloudLibrary();
-            applyUsernameGreeting();
-            dlg.classList.remove('auth-screen');
-            dlg.close();
-            toast('Вход выполнен.');
-            return;
-          } catch (err) {
-            authErrorMsg = err.message;
-            renderAuthScreen();
-            return;
-          }
-        }
-        authErrorMsg = 'Аккаунт не найден. Переключись на вкладку «Регистрация», чтобы создать профиль за пару секунд.';
-        renderAuthScreen();
-      }
-    };
-  }
-
-  renderAccount = function () {
-    const dlg = $('#profileDialog');
-    const box = $('#accountContent');
-    if (!box) return;
-    stopQrCountdown();
-
-    const user = currentActiveUser();
-    if (!user && (profileViewMode === 'signin' || profileViewMode === 'signup')) {
-      renderAuthScreen();
-      return;
-    }
-
-    dlg.classList.remove('auth-screen');
-    $('#profileDialogEyebrow').hidden = false;
-
-    const showSettingsPanels = profileViewMode === 'settings';
-    $('#appearanceSettings').hidden = !showSettingsPanels;
-    if ($('#playbackSettings')) $('#playbackSettings').hidden = !showSettingsPanels;
-
-    if (profileViewMode === 'settings') {
-      $('#profileDialogEyebrow').textContent = 'STEVSMEDIA · НАСТРОЙКИ';
-      box.innerHTML = `
-        <div class="account-panel settings-header-panel">
-          <h2>Настройки приложения</h2>
-          <p class="subtitle">Звук, плавный переход Crossfade и визуальный акцент тёмного стекла.</p>
-          ${!user ? '<button type="button" class="soft-button" id="backToAuthBtn">← Вернуться на экран входа</button>' : ''}
-        </div>`;
-      $('#backToAuthBtn')?.addEventListener('click', () => {
-        profileViewMode = 'signin';
-        renderAccount();
-      });
-      syncCrossfadeUI();
-      return;
-    }
-
-    if (profileViewMode === 'premium') {
-      $('#profileDialogEyebrow').textContent = 'STEVSMEDIA · PREMIUM';
-      box.innerHTML = `
-        <div class="account-panel">
-          <h2>StevsMedia Premium</h2>
-          <p class="subtitle">Максимальное качество звука, синхронизация StevsMedia Connect и все версии треков без ограничений.</p>
-          <div class="premium-perks-card">
-            <div><b>✦ Lossless &amp; Web Audio Crossfade</b><small>Бесшовные переходы от 1 до 12 секунд и студийная чёткость</small></div>
-            <div><b>✦ Все версии релизов</b><small>Original, Sped Up, Slowed, Super Slowed и Ultra Slowed</small></div>
-            <div><b>✦ StevsMedia Connect</b><small>Мгновенное переключение между MacBook, Веб-плеером и iPhone</small></div>
-          </div>
-          <div class="dialog-actions"><button type="button" class="play-cta" id="activateDemoPremium">Активно в StevsMedia Desktop ✓</button></div>
-        </div>`;
-      $('#activateDemoPremium').onclick = () => dlg.close();
-      return;
-    }
-
-    if (profileViewMode === 'help') {
-      $('#profileDialogEyebrow').textContent = 'STEVSMEDIA · СПРАВКА';
-      box.innerHTML = `
-        <div class="account-panel">
-          <h2>Справка и горячие клавиши</h2>
-          <div class="help-shortcuts-list">
-            <div><kbd>⌘ K</kbd><span>Быстрый глобальный поиск треков и версий</span></div>
-            <div><kbd>Space</kbd><span>Пауза / Воспроизведение</span></div>
-            <div><kbd>Media Keys</kbd><span>Управление с клавиатуры MacBook и Control Center</span></div>
-          </div>
-          <p class="subtitle">Версия StevsMedia Desktop 1.0.0 (macOS Dark Frosted Glass).</p>
-        </div>`;
-      return;
-    }
-
-    if (!user) {
-      profileViewMode = 'signin';
-      renderAuthScreen();
-      return;
-    }
-
-    if (profileViewMode === 'profile') {
-      $('#profileDialogEyebrow').textContent = 'ПУБЛИЧНЫЙ ПРОФИЛЬ';
-      box.innerHTML = `
-        <div class="account-panel">
-          <div class="profile-hero-inline">
-            <span class="profile-avatar-xl">${esc(user.username.slice(0, 1).toUpperCase())}</span>
-            <div>
-              <h2>${esc(user.username)}</h2>
-              <p class="subtitle">${esc(user.email)} · ${trackCountLabel(state.favorites.length)} в Любимых · ${state.playlists.length} плейлистов</p>
-            </div>
-          </div>
-          <label class="field-label" for="profileNicknameEdit">Изменить отображаемое имя</label>
-          <div class="inline-edit-row">
-            <input id="profileNicknameEdit" type="text" maxlength="24" value="${esc(user.username)}">
-            <button type="button" class="play-cta" id="saveProfileNickname">Сохранить</button>
-          </div>
-        </div>`;
-      $('#saveProfileNickname').onclick = () => {
-        const nextName = $('#profileNicknameEdit').value.trim();
-        if (nextName.length < 2) return;
-        const users = loadLocalUsers();
-        const found = users.find(u => u.id === user.id);
-        if (found) {
-          found.username = nextName;
-          saveLocalUsers(users);
-          setLocalSession(found);
-        }
-        applyUsernameGreeting();
-        renderAccount();
-        toast(`Имя профиля обновлено: ${nextName}`);
-      };
-      return;
-    }
-
-    // Default: 'account' & Security (with 2FA TOTP configuration!)
-    $('#profileDialogEyebrow').textContent = 'АККАУНТ И БЕЗОПАСНОСТЬ';
-    const totpActive = Boolean(user.totpEnabled && user.totpSecret);
-
-    let enrollMarkup = '';
-    if (pendingTotpEnrollSecret) {
-      const otpUri = `otpauth://totp/StevsMedia:${encodeURIComponent(user.email || user.username)}?secret=${pendingTotpEnrollSecret}&issuer=StevsMedia&algorithm=SHA1&digits=6&period=30`;
-      const qrSvg = generateQrSvg(otpUri, 168);
-      enrollMarkup = `
-        <div class="mfa-enroll-box">
-          <p class="mfa-enroll-step">1. Отсканируй QR-код в <b>Google Authenticator</b> или <b>Authy</b>:</p>
-          <div class="qr-frame mfa-qr-frame">${qrSvg}</div>
-          <div class="mfa-secret-row">
-            <small>Секретный ключ TOTP:</small>
-            <code id="totpSecretText">${esc(pendingTotpEnrollSecret)}</code>
-            <button type="button" class="soft-button compact-btn" id="copyTotpSecret">Копировать</button>
-          </div>
-          <form id="verifyTotpSetupForm" class="mfa-verify-inline">
-            <label class="field-label" for="totpSetupCode">2. Введи 6-значный код из приложения для активации:</label>
-            <div class="inline-edit-row">
-              <input id="totpSetupCode" class="totp-code-input" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
-              <button type="submit" class="play-cta">Подтвердить 2FA</button>
-            </div>
-            ${authErrorMsg ? `<p class="auth-feedback error">${esc(authErrorMsg)}</p>` : ''}
-          </form>
-        </div>`;
-    }
-
-    box.innerHTML = `
-      <div class="account-panel">
-        <div class="profile-hero-inline">
-          <span class="profile-avatar-xl">${esc(user.username.slice(0, 1).toUpperCase())}</span>
-          <div>
-            <h2>${esc(user.username)}</h2>
-            <p class="subtitle">${esc(user.email || 'Локальный аккаунт StevsMedia')}</p>
-          </div>
-        </div>
-
-        <div class="security-card">
-          <div>
-            <b>Двухфакторная аутентификация (2FA)</b>
-            <small>${totpActive ? 'Включена · При входе запрашивается 6-значный TOTP-код' : 'Защити вход кодами Google Authenticator или Authy'}</small>
-          </div>
-          ${totpActive
-            ? '<button type="button" class="soft-button danger-outline" id="disableTotpBtn">Отключить 2FA</button>'
-            : `<button type="button" class="play-cta" id="startTotpBtn">${pendingTotpEnrollSecret ? 'Сбросить ключ' : 'Настроить 2FA'}</button>`}
-        </div>
-
-        ${enrollMarkup}
-        ${authInfoMsg ? `<p class="auth-feedback info">${esc(authInfoMsg)}</p>` : ''}
-
-        <div class="account-quick-links">
-          <button type="button" class="soft-button" id="goSettingsFromAccount">Настройки Crossfade и темы</button>
-          <button type="button" class="soft-button profile-signout-btn" id="signOutFromAccount">Выйти из аккаунта</button>
-        </div>
-      </div>`;
-
-    $('#startTotpBtn')?.addEventListener('click', () => {
-      authErrorMsg = '';
-      authInfoMsg = '';
-      pendingTotpEnrollSecret = generateBase32Secret(20);
-      renderAccount();
-    });
-
-    $('#copyTotpSecret')?.addEventListener('click', () => {
-      navigator.clipboard?.writeText(pendingTotpEnrollSecret || '').then(() => toast('Секретный ключ 2FA скопирован'));
-    });
-
-    $('#verifyTotpSetupForm')?.addEventListener('submit', async event => {
-      event.preventDefault();
-      const code = $('#totpSetupCode').value.trim();
-      const valid = await verifyTotpToken(pendingTotpEnrollSecret, code);
-      if (!valid) {
-        authErrorMsg = 'Код не подошёл. Убедись, что вводишь актуальный 6-значный код из приложения.';
-        renderAccount();
-        return;
-      }
-      const users = loadLocalUsers();
-      let record = users.find(u => u.id === user.id);
-      if (!record) {
-        record = { id: user.id, username: user.username, email: user.email, passwordHash: '' };
-        users.push(record);
-      }
-      record.totpSecret = pendingTotpEnrollSecret;
-      record.totpEnabled = true;
-      saveLocalUsers(users);
-      setLocalSession(record);
-      pendingTotpEnrollSecret = null;
-      authErrorMsg = '';
-      authInfoMsg = 'Двухфакторная аутентификация (2FA) успешно включена!';
-      renderAccount();
-      toast('Защита 2FA включена');
-    });
-
-    $('#disableTotpBtn')?.addEventListener('click', () => {
-      const users = loadLocalUsers();
-      const record = users.find(u => u.id === user.id);
-      if (record) {
-        record.totpEnabled = false;
-        record.totpSecret = null;
-        saveLocalUsers(users);
-        setLocalSession(record);
-      }
-      authInfoMsg = 'Двухфакторная аутентификация отключена.';
-      renderAccount();
-      toast('2FA отключена');
-    });
-
-    $('#goSettingsFromAccount')?.addEventListener('click', () => {
-      profileViewMode = 'settings';
-      renderAccount();
-    });
-
-    $('#signOutFromAccount')?.addEventListener('click', () => {
-      performSignOut();
-    });
-  };
-
-  function performSignOut() {
-    if (cloudSession && cloudConfigured) {
-      fetch(`${cloudBase}/auth/v1/logout`, { method: 'POST', headers: cloudHeaders() }).catch(() => {});
-    }
-    storeCloudSession(null);
-    setLocalSession(null);
-    pendingTotpLoginUser = null;
-    pendingTotpEnrollSecret = null;
-    applyUsernameGreeting();
-    openAccountDialog('signin');
-    toast('Ты вышел из аккаунта');
-  }
-
-  $('#profileButton').onclick = event => {
-    event.stopPropagation();
-    const menu = $('#profileMenu');
-    menu.hidden = !menu.hidden;
-    $('#profileButton').setAttribute('aria-expanded', String(!menu.hidden));
-  };
-
-  $('#profileMenu').addEventListener('click', event => {
-    const button = event.target.closest('[data-profile-action]');
-    if (!button) return;
-    const action = button.dataset.profileAction;
-    $('#profileMenu').hidden = true;
-    $('#profileButton').setAttribute('aria-expanded', 'false');
-    if (action === 'signout') {
-      performSignOut();
-    } else {
-      openAccountDialog(action);
-    }
-  });
-
-  document.addEventListener('click', event => {
-    if (!event.target.closest('#profileMenu') && !event.target.closest('#profileButton')) {
-      $('#profileMenu').hidden = true;
-      $('#profileButton').setAttribute('aria-expanded', 'false');
-    }
-  });
-
-  $('#closeAccount').onclick = () => {
-    stopQrCountdown();
-    localStorage.setItem(firstAuthShownKey, 'true');
-    $('#profileDialog').classList.remove('auth-screen');
-    $('#profileDialog').close();
-  };
-
-  syncCrossfadeUI();
-  applyUsernameGreeting();
-  syncLargePlayIcons();
-
-  // Open stylish in-app login screen on very first launch when no session exists
-  if (!currentActiveUser() && !localStorage.getItem(firstAuthShownKey)) {
-    setTimeout(() => {
-      if (!currentActiveUser()) openAccountDialog('signin');
-    }, 180);
-  }
-
-  // macOS Hardware Media Keys bridge via Electron preload
-  if (window.stevsmediaDesktop?.onMediaKey) {
-    window.stevsmediaDesktop.onMediaKey(action => {
-      if (action === 'toggle') $('#playBtn').click();
-      if (action === 'next') $('#nextBtn').click();
-      if (action === 'previous') $('#prevBtn').click();
+      setTimeout(() => pushMenuBarPlaybackState(true), 40);
     });
   }
+
+  setTimeout(() => pushMenuBarPlaybackState(true), 250);
+  setTimeout(() => pushMenuBarPlaybackState(true), 1200);
+
+  window.stevsmediaDesktop?.onUpdateProgress?.(progress => {
+    const progWrap = $('#appUpdateProgressWrap');
+    const progFill = $('#appUpdateProgressFill');
+    const progLabel = $('#appUpdateProgressLabel');
+    if (progWrap) progWrap.hidden = false;
+    const pct = Math.max(0, Math.min(100, Number(progress?.percent) || 0));
+    if (progFill) progFill.style.width = `${pct}%`;
+    if (progLabel) {
+      const done = formatMb(progress?.receivedBytes);
+      const total = formatMb(progress?.totalBytes);
+      progLabel.textContent = total ? `${pct}% · ${done} / ${total}` : `${pct}%`;
+    }
+  });
+
+  window.stevsmediaDesktop?.onMenuCheckUpdates?.(() => {
+    setPage('settings');
+    setTimeout(() => window.stevsTriggerUpdateCheck?.(), 120);
+  });
 })();

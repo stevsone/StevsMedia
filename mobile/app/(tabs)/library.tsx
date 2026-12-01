@@ -53,7 +53,7 @@ export default function LibraryScreen() {
   }, [allTracks, savedReleaseKeys]);
 
   const libraryArtists = useMemo(() => {
-    const set = new Set<string>(['BONES', ...followedArtists]);
+    const set = new Set<string>([...followedArtists]);
     for (const name of artistNames.slice(0, 6)) set.add(name);
     return [...set].filter((n) => n.toLowerCase().includes(query.trim().toLowerCase()));
   }, [followedArtists, query]);

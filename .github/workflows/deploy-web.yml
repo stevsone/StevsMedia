@@ -1,0 +1,49 @@
+name: Deploy StevsMedia Website (GitHub Pages)
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'mobile/**'
+      - 'electron/**'
+      - 'README.md'
+      - 'CREDITS.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pages-web
+  cancel-in-progress: true
+
+jobs:
+  deploy-web:
+    name: Build & Deploy StevsMedia Web Platform
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Assemble standalone web/ site
+        run: |
+          node web/sync-web.mjs
+          rm -rf web/downloads web/server.py web/sync-web.mjs
+          cp web/index.html web/404.html
+          touch web/.nojekyll
+
+      - name: Publish web/ to gh-pages branch
+        working-directory: web
+        run: |
+          git init -q -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Deploy StevsMedia Web v1.1.0 (${GITHUB_SHA::7})"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" gh-pages

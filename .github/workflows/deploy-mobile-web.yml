@@ -1,12 +1,6 @@
 name: Deploy StevsMedia Mobile (iPhone & Android Web App)
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'mobile/**'
-      - '.github/workflows/deploy-mobile-web.yml'
   workflow_dispatch:
 
 permissions:

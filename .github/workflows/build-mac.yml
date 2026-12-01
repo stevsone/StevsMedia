@@ -1,13 +1,19 @@
-name: Build StevsMedia for macOS
+name: Build & Release StevsMedia (macOS & Windows)
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
+    paths-ignore:
+      - 'README.md'
+      - 'CREDITS.md'
+      - 'mobile/**'
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Тег релиза для публикации в GitHub Releases (например, v1.0.0)'
+        description: 'Тег релиза для публикации в GitHub Releases (например, v1.1.0)'
         required: false
         type: string
 
@@ -29,14 +35,14 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci || npm install
 
-      - name: Prepare web bundle & macOS icon
+      - name: Prepare macOS icon & Menu Bar templates
         run: npm run build
 
       - name: Build macOS .dmg and .zip (Universal arm64 + x64)
         run: |
-          npx electron-builder --mac --publish never
+          npx electron-builder --mac dmg zip --universal --publish never
           DMG_FILE="$(ls dist/StevsMedia-*-universal.dmg dist/StevsMedia-*.dmg 2>/dev/null | head -n 1)"
           if [ -n "$DMG_FILE" ] && [ "$DMG_FILE" != "dist/StevsMedia.dmg" ]; then
             cp "$DMG_FILE" dist/StevsMedia.dmg
@@ -49,22 +55,92 @@ jobs:
           path: |
             dist/*.dmg
             dist/*.zip
-            HOW_TO_INSTALL_MAC.txt
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish to GitHub Releases
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+      - name: Clean old beta releases & Publish v1.1.0 to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           TAG="$RELEASE_TAG"
-          if [ -z "$TAG" ]; then
+          if [ -z "$TAG" ] && [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             TAG="${GITHUB_REF_NAME}"
           fi
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" dist/*.dmg dist/*.zip HOW_TO_INSTALL_MAC.txt --title "StevsMedia $TAG" --generate-notes
-          else
-            gh release upload "$TAG" dist/*.dmg dist/*.zip HOW_TO_INSTALL_MAC.txt --clobber
+          if [ -z "$TAG" ]; then
+            TAG="v$(node -p "require('./package.json').version")"
           fi
+
+          # Remove obsolete beta releases so only the clean latest release remains
+          for OLD_TAG in v1.0.0-beta.1 v1.0.0-beta.2; do
+            if [ "$OLD_TAG" != "$TAG" ] && gh release view "$OLD_TAG" >/dev/null 2>&1; then
+              gh release delete "$OLD_TAG" --yes --cleanup-tag || true
+            fi
+          done
+
+          cat <<'NOTES' > /tmp/release-notes.md
+          ## StevsMedia v1.1.0 — Полное обновление платформы
+
+          - **Каталог BONES (150 треков и 63 альбома)**: сортировка дискографии по альбомам и годам, ночной готический баннер с живым туманом, анимированный портрет TeamSESH и стеклянные модалки «Значки исполнителя» и «Об исполнителе».
+          - **Новая обложка «Открытия недели» (Porsche GT3RS)**: 30 треков, анимация ночного дождя и хромовый блик.
+          - **Векторный SVG-логотип SM** со следом протектора шины на главном экране.
+          - **Полноценные Настройки и Профиль**: живой индикатор и выбор любого цвета акцента, 6-полосный Web Audio эквалайзер с плавной кривой, масштаб интерфейса (70%–130%), монозвук, приватный режим, управление закреплениями и загрузка аватарки.
+          - **Регистрация и вход через Google**: 3-шаговая регистрация с постоянным запоминанием аккаунтов, QR-вход и новая стеклянная плашка «Друзья и сообщество».
+          - **Универсальные Фрагменты**: работают во всех плейлистах, альбомах, у исполнителей и в любимых с кликабельной перемоткой и кнопкой «Слушать целиком».
+          - **Адаптация под все экраны (13" / 14" / 15" / 16"+)** и обновлённый мини-плеер в Menu Bar macOS.
+          - **Веб-версия**: [Открыть StevsMedia в браузере](https://stevsone.github.io/StevsMedia/)
+          NOTES
+
+          ASSETS=(dist/*.dmg dist/*.zip)
+          if [ -f HOW_TO_INSTALL_MAC.txt ]; then
+            ASSETS+=(HOW_TO_INSTALL_MAC.txt)
+          fi
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" "${ASSETS[@]}" --target "${{ github.sha }}" --title "StevsMedia $TAG" --notes-file /tmp/release-notes.md --latest
+          else
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
+            gh release edit "$TAG" --title "StevsMedia $TAG" --notes-file /tmp/release-notes.md --latest
+          fi
+
+  build-windows:
+    name: Build Windows x64 (.exe Setup + Portable)
+    runs-on: windows-latest
+    needs: build-macos
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci || npm install
+
+      - name: Build Windows Installer (.exe)
+        run: npx electron-builder --win nsis portable --x64 --publish never
+
+      - name: Upload Windows Installer Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: StevsMedia-Windows-Installer
+          path: dist/*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach Windows Installer to GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          TAG="$RELEASE_TAG"
+          if [ -z "$TAG" ] && [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          if [ -z "$TAG" ]; then
+            TAG="v$(node -p "require('./package.json').version")"
+          fi
+          gh release upload "$TAG" dist/*.exe --clobber

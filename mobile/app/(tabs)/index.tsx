@@ -129,7 +129,13 @@ export default function HomeScreen() {
       {/* Hero Banner */}
       {filter === 'all' && (
         <Pressable
-          onPress={() => play(tracks[2], tracks)}
+          onPress={() => {
+            if (allTracks.length) {
+              play(allTracks[0], allTracks);
+            } else {
+              router.navigate('/(tabs)/library');
+            }
+          }}
           style={({ pressed }) => [styles.hero, pressed && styles.pressed]}
         >
           <Image source={require('../../assets/stevsmedia-hero.png')} style={styles.heroBg} />

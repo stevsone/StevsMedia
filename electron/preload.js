@@ -32,5 +32,38 @@ contextBridge.exposeInMainWorld('stevsmediaDesktop', {
     const handler = (_event, cmd) => callback(cmd);
     ipcRenderer.on('stevsmedia:menubar-command-to-main', handler);
     return () => ipcRenderer.removeListener('stevsmedia:menubar-command-to-main', handler);
+  },
+  getAppVersion() {
+    return ipcRenderer.invoke('stevsmedia:get-app-version');
+  },
+  checkForUpdates() {
+    return ipcRenderer.invoke('stevsmedia:check-for-updates');
+  },
+  downloadAndOpenUpdate(payload) {
+    return ipcRenderer.invoke('stevsmedia:download-and-open-update', payload);
+  },
+  onUpdateProgress(callback) {
+    if (typeof callback !== 'function') return () => {};
+    const handler = (_event, progress) => callback(progress);
+    ipcRenderer.on('stevsmedia:update-progress', handler);
+    return () => ipcRenderer.removeListener('stevsmedia:update-progress', handler);
+  },
+  onMenuCheckUpdates(callback) {
+    if (typeof callback !== 'function') return () => {};
+    const handler = () => callback();
+    ipcRenderer.on('stevsmedia:menu-check-updates', handler);
+    return () => ipcRenderer.removeListener('stevsmedia:menu-check-updates', handler);
+  },
+  openExternal(url) {
+    return ipcRenderer.invoke('stevsmedia:open-external', url);
+  },
+  readAuthStore() {
+    return ipcRenderer.invoke('stevsmedia:auth-store-read');
+  },
+  writeAuthStore(data) {
+    return ipcRenderer.invoke('stevsmedia:auth-store-write', data);
+  },
+  startGoogleOAuth(options) {
+    return ipcRenderer.invoke('stevsmedia:google-oauth', options);
   }
 });

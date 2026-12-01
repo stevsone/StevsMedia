@@ -1,17 +1,20 @@
 {
   "name": "stevsmedia",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "StevsMedia — нативный десктопный музыкальный плеер для macOS",
   "main": "electron/main.js",
   "scripts": {
     "dev": "electron .",
     "start": "electron .",
+    "web:sync": "node web/sync-web.mjs",
+    "web": "node web/sync-web.mjs && python3 web/server.py",
     "icons:mac": "node electron/create-icons.js",
     "build": "npm run icons:mac",
     "build:mac": "npm run icons:mac && electron-builder --mac dmg zip --universal",
     "build:mac:arm64": "npm run icons:mac && electron-builder --mac dmg zip --arm64",
-    "build:mac:x64": "npm run icons:mac && electron-builder --mac dmg zip --x64"
+    "build:mac:x64": "npm run icons:mac && electron-builder --mac dmg zip --x64",
+    "build:win": "npm run icons:mac && electron-builder --win nsis portable --x64"
   },
   "devDependencies": {
     "electron": "^45.5.0",
@@ -24,15 +27,25 @@
   "build": {
     "appId": "com.stevsmedia.app",
     "productName": "StevsMedia",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "stevsone",
+        "repo": "StevsMedia"
+      }
+    ],
     "directories": {
       "output": "dist"
     },
     "files": [
       "index.html",
       "styles.css",
+      "bones-catalog.js",
       "app.js",
       "playback-sync.js",
       "features.js",
+      "redesign.js",
+      "account-settings.js",
       "backend-config.js",
       "manifest.webmanifest",
       "icon.svg",
@@ -80,6 +93,31 @@
           "path": "/Applications"
         }
       ]
+    },
+    "win": {
+      "icon": "build/icon.png",
+      "artifactName": "StevsMedia-${version}-win-${arch}.${ext}",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "StevsMedia"
     }
   },
   "author": "StevsMedia"
