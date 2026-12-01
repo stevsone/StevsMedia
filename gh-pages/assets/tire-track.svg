@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 150" fill="none">
+  <defs>
+    <linearGradient id="treadFade" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="22%" stop-color="#FFFFFF" stop-opacity="0.24"/>
+      <stop offset="56%" stop-color="#FFFFFF" stop-opacity="0.32"/>
+      <stop offset="86%" stop-color="#FFFFFF" stop-opacity="0.1"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="treadMask">
+      <rect width="560" height="150" fill="url(#treadFade)"/>
+    </mask>
+    <pattern id="sportTread" width="44" height="150" patternUnits="userSpaceOnUse">
+      <!-- Outer shoulder blocks -->
+      <path d="M4 14 L26 14 L34 32 L12 32 Z" fill="#FFFFFF"/>
+      <path d="M8 118 L30 118 L22 136 L0 136 Z" fill="#FFFFFF"/>
+      <!-- Inner angled directional sport ribs (left & right chevron) -->
+      <path d="M10 42 L34 42 L40 62 L18 62 Z" fill="#FFFFFF" opacity="0.92"/>
+      <path d="M18 88 L40 88 L34 108 L10 108 Z" fill="#FFFFFF" opacity="0.92"/>
+      <!-- Center performance slick rib -->
+      <rect x="0" y="71" width="32" height="8" rx="2" fill="#FFFFFF" opacity="0.65"/>
+      <!-- Micro rubber scuff lines -->
+      <rect x="2" y="36" width="38" height="2" fill="#FFFFFF" opacity="0.35"/>
+      <rect x="2" y="112" width="38" height="2" fill="#FFFFFF" opacity="0.35"/>
+    </pattern>
+  </defs>
+  <g mask="url(#treadMask)">
+    <rect x="0" y="0" width="560" height="150" fill="url(#sportTread)"/>
+    <!-- Subtle burnout rubber smear behind tread -->
+    <rect x="30" y="18" width="480" height="114" rx="22" fill="#FFFFFF" opacity="0.06"/>
+  </g>
+</svg>
