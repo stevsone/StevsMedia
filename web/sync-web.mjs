@@ -70,13 +70,13 @@ let html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
 if (!html.includes('web-platform.css')) {
   html = html.replace(
     '</head>',
-    '  <link rel="stylesheet" href="./web-platform.css?v=85">\n</head>'
+    '  <link rel="stylesheet" href="./web-platform.css?v=86">\n</head>'
   );
 }
 if (!html.includes('web-platform.js')) {
   html = html.replace(
     '</body>',
-    '  <script src="./web-platform.js?v=85"></script>\n</body>'
+    '  <script src="./web-platform.js?v=86"></script>\n</body>'
   );
 }
 fs.writeFileSync(path.join(webDir, 'index.html'), html, 'utf8');
