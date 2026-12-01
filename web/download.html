@@ -94,20 +94,23 @@
 
       const info = {
         version: '1.1.0',
-        macDmgUrl: './downloads/StevsMedia-macOS.dmg',
+        macDmgUrl: GITHUB_RELEASES,
         macDmgLocal: false,
         macSize: 0,
         macZipUrl: GITHUB_RELEASES,
         winExeUrl: GITHUB_RELEASES,
+        winPortableUrl: GITHUB_RELEASES,
         winExeLocal: false,
         winSize: 0,
+        releaseAvailable: false,
         releaseUrl: GITHUB_RELEASES
       };
 
       function render() {
         const root = document.getElementById('standaloneDlRoot');
-        const macDirect = info.macDmgLocal || /\.dmg$/i.test(info.macDmgUrl);
-        const winDirect = info.winExeLocal || /\.exe$/i.test(info.winExeUrl);
+        const macDirect = info.macDmgLocal || (info.releaseAvailable && /\.dmg$/i.test(info.macDmgUrl));
+        const winDirect = info.winExeLocal || (info.releaseAvailable && /\.exe$/i.test(info.winExeUrl));
+        const winPortableDirect = info.releaseAvailable && /\.exe$/i.test(info.winPortableUrl);
         root.innerHTML = `
           <div class="web-dl-wrap" style="padding:0;">
             <section class="web-dl-hero">
@@ -138,10 +141,10 @@
                 <ul class="web-os-specs">
                   <li>Мини-плеер в строке меню macOS и эффект матового стекла</li>
                   <li>Глобальные медиа-клавиши и полноэкранный плеер</li>
-                  <li>Установщик .dmg (${fmtSize(info.macSize) || '~286 МБ'}) · macOS 12+</li>
+                  <li>Установщик .dmg (${fmtSize(info.macSize) || 'ожидает публикации'}) · macOS 12+</li>
                 </ul>
                 <div class="web-os-actions">
-                  <a class="web-os-btn primary" href="${info.macDmgUrl}" ${macDirect ? 'download="StevsMedia-macOS.dmg"' : 'target="_blank" rel="noopener"'}>${DL_ICON}<span>Скачать для macOS (.dmg)</span></a>
+                  <a class="web-os-btn primary" href="${info.macDmgUrl}" ${macDirect ? 'download="StevsMedia-macOS.dmg"' : 'target="_blank" rel="noopener"'}>${DL_ICON}<span>${macDirect ? 'Скачать для macOS (.dmg)' : 'Проверить сборку macOS на GitHub ↗'}</span></a>
                   <a class="web-os-btn secondary" href="${info.macZipUrl}" target="_blank" rel="noopener">Архив .zip / Все релизы ↗</a>
                 </div>
               </article>
@@ -160,10 +163,11 @@
                 <ul class="web-os-specs">
                   <li>Установщик Setup (.exe) + Portable версия без установки</li>
                   <li>6-полосный Web Audio эквалайзер, кроссфейд и офлайн</li>
-                  <li>Сборка Windows x64 (${fmtSize(info.winSize) || '.exe'})</li>
+                  <li>Установщик и Portable для Windows x64</li>
                 </ul>
                 <div class="web-os-actions">
-                  <a class="web-os-btn ${os === 'windows' ? 'primary' : 'secondary'}" href="${info.winExeUrl}" ${winDirect ? 'download="StevsMedia-Setup-win.exe"' : 'target="_blank" rel="noopener"'}>${DL_ICON}<span>${winDirect ? 'Скачать для Windows (.exe)' : 'Скачать Windows (.exe) с GitHub ↗'}</span></a>
+                  <a class="web-os-btn ${os === 'windows' ? 'primary' : 'secondary'}" href="${info.winExeUrl}" ${winDirect ? 'download="StevsMedia-Setup-win.exe"' : 'target="_blank" rel="noopener"'}>${DL_ICON}<span>${winDirect ? 'Скачать установщик Windows (.exe)' : 'Проверить сборку Windows на GitHub ↗'}</span></a>
+                  <a class="web-os-btn secondary" href="${info.winPortableUrl}" ${winPortableDirect ? 'download="StevsMedia-Portable-win.exe"' : 'target="_blank" rel="noopener"'}>${winPortableDirect ? 'Скачать Windows Portable (.exe)' : 'Проверить Windows Portable на GitHub ↗'}</a>
                   <a class="web-os-btn secondary" href="${info.releaseUrl}" target="_blank" rel="noopener">Страница релизов GitHub ↗</a>
                 </div>
               </article>
@@ -186,15 +190,18 @@
           const r = await fetch(GITHUB_API, { headers: { Accept: 'application/vnd.github+json' } });
           if (r.ok) {
             const rel = await r.json();
-            info.version = String(rel.tag_name || info.version).replace(/^v/i, '');
-            if (rel.html_url) info.releaseUrl = rel.html_url;
             const assets = Array.isArray(rel.assets) ? rel.assets : [];
             const macDmg = assets.find(a => /universal\.dmg$/i.test(a.name || '')) || assets.find(a => /\.dmg$/i.test(a.name || ''));
             const macZip = assets.find(a => /\.zip$/i.test(a.name || ''));
-            const winExe = assets.find(a => /\.exe$/i.test(a.name || ''));
+            const winExe = assets.find(a => /-Setup\.exe$/i.test(a.name || '')) || assets.find(a => /\.exe$/i.test(a.name || '') && !/portable/i.test(a.name || ''));
+            const winPortable = assets.find(a => /portable\.exe$/i.test(a.name || ''));
+            info.version = String(rel.tag_name || info.version).replace(/^v/i, '');
+            if (rel.html_url) info.releaseUrl = rel.html_url;
+            info.releaseAvailable = assets.length > 0;
             if (!info.macDmgLocal && macDmg?.browser_download_url) { info.macDmgUrl = macDmg.browser_download_url; info.macSize = Number(macDmg.size) || 0; }
             if (macZip?.browser_download_url) info.macZipUrl = macZip.browser_download_url;
             if (!info.winExeLocal && winExe?.browser_download_url) { info.winExeUrl = winExe.browser_download_url; info.winSize = Number(winExe.size) || 0; }
+            if (winPortable?.browser_download_url) info.winPortableUrl = winPortable.browser_download_url;
           }
         } catch {}
         render();

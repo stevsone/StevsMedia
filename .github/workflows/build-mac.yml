@@ -27,7 +27,9 @@ concurrency:
 jobs:
   build-macos:
     name: Build Universal macOS (.dmg + .zip)
-    runs-on: macos-latest
+    # Build on Intel so the universal x64 + arm64 package does not queue for
+    # scarce hosted arm64 capacity, while still producing both architectures.
+    runs-on: macos-15-intel
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
