@@ -1,5 +1,5 @@
 /* ============================================================================
- * StevsMedia Web Platform — Browser Mode, Fullscreen API & macOS/Windows Hub
+ * StevsMedia Web Platform — Browser Mode, Fullscreen API & Platform Downloads
  * ============================================================================ */
 (() => {
   'use strict';
@@ -14,9 +14,12 @@
   const GITHUB_REPO = 'StevsMedia';
   const GITHUB_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
   const GITHUB_RELEASES = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
+  const MOBILE_PWA = 'https://stevsone.github.io/StevsMedia/mobile/';
 
   const APPLE_ICON = `<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M16.37 1.97c0 1.14-.42 2.22-1.14 3.04-.75.85-1.96 1.51-3.15 1.42-.14-1.1.4-2.26 1.1-3.02.77-.84 2.04-1.46 3.19-1.44zm3.56 15.17c-.53 1.17-.78 1.69-1.47 2.72-.96 1.44-2.31 3.24-3.98 3.25-1.49.02-1.88-.96-3.9-.95-2.02.01-2.45.97-3.94.95-1.67-.01-2.95-1.63-3.91-3.07-2.68-4.08-2.96-8.87-1.31-11.41 1.18-1.81 3.04-2.87 4.79-2.87 1.78 0 2.9.98 4.37.98 1.43 0 2.3-.98 4.36-.98 1.56 0 3.21.85 4.38 2.31-3.85 2.11-3.23 7.62.61 9.07z"/></svg>`;
   const WINDOWS_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M3 5.55 10.95 4.4v7.15H3V5.55Zm8.95-1.29L21 3v8.55h-9.05V4.26ZM3 12.55h7.95v7.1L3 18.55v-6Zm8.95 0H21V21l-9.05-1.26v-7.19Z"/></svg>`;
+  const ANDROID_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M7.2 8.2 5.8 5.9l.9-.5 1.5 2.4a9 9 0 0 1 7.6 0l1.5-2.4.9.5-1.4 2.3A7.4 7.4 0 0 1 20.5 15H3.5a7.4 7.4 0 0 1 3.7-6.8ZM7.3 11a.8.8 0 1 0 0 1.6.8.8 0 0 0 0-1.6Zm9.4 0a.8.8 0 1 0 0 1.6.8.8 0 0 0 0-1.6ZM4 16h16v2a2 2 0 0 1-2 2h-1v2h-2v-2H9v2H7v-2H6a2 2 0 0 1-2-2v-2Z"/></svg>`;
+  const PHONE_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5.5" y="2.5" width="13" height="19" rx="2.3"/><path d="M10 18.2h4"/></svg>`;
   const DL_ICON = `<svg class="web-download-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M4 19h16"></path></svg>`;
 
   function detectOS() {
@@ -81,7 +84,7 @@
     <section class="web-dl-dialog" role="dialog" aria-modal="true" aria-labelledby="webDownloadHeading">
       <header class="web-dl-modal-heading">
         <div>
-          <span class="web-dl-section-kicker">STEVSMEDIA DESKTOP</span>
+          <span class="web-dl-section-kicker">STEVSMEDIA · ВСЕ ПЛАТФОРМЫ</span>
           <h2 id="webDownloadHeading">Скачать приложение</h2>
           <p>Выбери свою систему и скачай последнюю версию.</p>
         </div>
@@ -148,6 +151,9 @@
     winExeAvailableLocal: false,
     winExeSize: 0,
     winPortableUrl: GITHUB_RELEASES,
+    androidApkUrl: GITHUB_RELEASES,
+    androidApkAvailable: false,
+    mobilePwaUrl: MOBILE_PWA,
     releasePageUrl: GITHUB_RELEASES
   };
 
@@ -184,6 +190,7 @@
         const macZip = assets.find(a => /mac\.zip$/i.test(a.name || '')) || assets.find(a => /\.zip$/i.test(a.name || ''));
         const winSetup = assets.find(a => /win.*\.exe$/i.test(a.name || '') && !/portable/i.test(a.name || '')) || assets.find(a => /\.exe$/i.test(a.name || ''));
         const winPort = assets.find(a => /portable.*\.exe$/i.test(a.name || ''));
+        const androidApk = assets.find(a => /android.*\.apk$/i.test(a.name || '')) || assets.find(a => /\.apk$/i.test(a.name || ''));
 
         if (!releaseInfo.macDmgAvailableLocal && macDmg?.browser_download_url) {
           releaseInfo.macDmgUrl = macDmg.browser_download_url;
@@ -195,6 +202,10 @@
           releaseInfo.winExeSize = Number(winSetup.size) || 0;
         }
         if (winPort?.browser_download_url) releaseInfo.winPortableUrl = winPort.browser_download_url;
+        if (androidApk?.browser_download_url) {
+          releaseInfo.androidApkUrl = androidApk.browser_download_url;
+          releaseInfo.androidApkAvailable = true;
+        }
       }
     } catch {}
 
@@ -211,6 +222,7 @@
     const macDirect = releaseInfo.macDmgAvailableLocal || /\.dmg$/i.test(releaseInfo.macDmgUrl);
     const winDirect = releaseInfo.winExeAvailableLocal || /\.exe$/i.test(releaseInfo.winExeUrl);
     const winPortableDirect = /\.exe$/i.test(releaseInfo.winPortableUrl);
+    const androidDirect = releaseInfo.androidApkAvailable && /\.apk$/i.test(releaseInfo.androidApkUrl);
 
     root.innerHTML = `
       <div class="web-dl-wrap">
@@ -282,6 +294,28 @@
             </div>
             <p class="web-os-meta-note">Setup установит приложение на компьютер. Portable запускается без установки.</p>
           </article>
+        </section>
+
+        <section class="web-mobile-downloads" aria-labelledby="webMobileDownloadTitle">
+          <div class="web-mobile-heading"><span class="web-dl-section-kicker">ТЕЛЕФОНЫ И БРАУЗЕР</span><h3 id="webMobileDownloadTitle">Открой StevsMedia на своём устройстве</h3></div>
+          <div class="web-mobile-cards">
+            <article class="web-os-card web-mobile-card">
+              <div class="web-os-head"><div class="web-os-icon-wrap"><span class="web-os-icon">${ANDROID_ICON}</span><div class="web-os-title"><b>Android</b><small>Установочный APK · Android 7 и новее</small></div></div></div>
+              <p class="web-os-meta-note">Скачай APK из GitHub Releases и подтверди установку файла.</p>
+              <a class="web-os-btn ${androidDirect ? 'primary' : 'secondary'}" href="${releaseInfo.androidApkUrl}" ${androidDirect ? 'download="StevsMedia-Android-APK.apk"' : 'target="_blank" rel="noopener"'}>${DL_ICON}<span>${androidDirect ? 'Скачать Android APK' : 'Открыть GitHub Releases'}</span></a>
+            </article>
+            <article class="web-os-card web-mobile-card">
+              <div class="web-os-head"><div class="web-os-icon-wrap"><span class="web-os-icon">${PHONE_ICON}</span><div class="web-os-title"><b>iPhone и iPad</b><small>Установка через Safari · PWA</small></div></div></div>
+              <p class="web-os-meta-note">Открой мобильную версию в Safari, нажми «Поделиться» и выбери «На экран Домой».</p>
+              <a class="web-os-btn primary" href="${releaseInfo.mobilePwaUrl}" target="_blank" rel="noopener">Открыть мобильное приложение ↗</a>
+            </article>
+            <article class="web-os-card web-mobile-card">
+              <div class="web-os-head"><div class="web-os-icon-wrap"><span class="web-os-icon">WEB</span><div class="web-os-title"><b>Браузер</b><small>Windows, Mac, Linux и мобильные браузеры</small></div></div></div>
+              <p class="web-os-meta-note">Запускай музыкальный плеер сразу, без скачивания и установки.</p>
+              <a class="web-os-btn secondary" href="https://stevsone.github.io/StevsMedia/" target="_blank" rel="noopener">Открыть веб-плеер ↗</a>
+            </article>
+          </div>
+        </section>
       </div>`;
 
     const versionBadge = document.getElementById('webDownloadVersion');

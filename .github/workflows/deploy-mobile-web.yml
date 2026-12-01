@@ -1,6 +1,12 @@
 name: Deploy StevsMedia Mobile (iPhone & Android Web App)
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/deploy-mobile-web.yml'
   workflow_dispatch:
 
 permissions:
@@ -8,7 +14,7 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-and-deploy:
@@ -16,6 +22,13 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Checkout published GitHub Pages branch
+        uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: gh-pages
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -34,18 +47,19 @@ jobs:
           GITHUB_PAGES: 'true'
         run: |
           npx expo export --platform web --output-dir dist
-          sed -i 's|\./apple-touch-icon\.png|/StevsMedia/apple-touch-icon.png|g' dist/index.html dist/manifest.json
-          sed -i 's|\./manifest\.json|/StevsMedia/manifest.json|g' dist/index.html
-          sed -i 's|"start_url": "\."|"start_url": "/StevsMedia/"|g' dist/manifest.json
           cp dist/index.html dist/404.html
           touch dist/.nojekyll
 
-      - name: Publish to gh-pages branch
-        working-directory: mobile/dist
+      - name: Publish mobile PWA under /mobile/
         run: |
-          git init -q -b gh-pages
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -q -m "Deploy StevsMedia Mobile PWA (${GITHUB_SHA::7})"
-          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
+          mkdir -p gh-pages/mobile
+          rsync -a --delete mobile/dist/ gh-pages/mobile/
+          git -C gh-pages config user.name "github-actions[bot]"
+          git -C gh-pages config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C gh-pages add mobile
+          if git -C gh-pages diff --cached --quiet; then
+            echo "Mobile PWA is already up to date."
+            exit 0
+          fi
+          git -C gh-pages commit -m "Deploy StevsMedia Mobile PWA (${GITHUB_SHA::7})"
+          git -C gh-pages push origin gh-pages

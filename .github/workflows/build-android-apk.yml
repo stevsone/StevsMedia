@@ -1,0 +1,79 @@
+name: Build & Publish StevsMedia Android APK
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/build-android-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    name: Build signed Android APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Keep a stable install key for app updates
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: stevsmedia-android-signing-v1
+
+      - name: Install mobile dependencies
+        run: npm ci
+
+      - name: Generate the Android project
+        env:
+          CI: '1'
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Build installable APK
+        run: ./android/gradlew --no-daemon -p android assembleDebug
+
+      - name: Prepare release file
+        run: |
+          mkdir -p artifacts
+          cp android/app/build/outputs/apk/debug/app-debug.apk artifacts/StevsMedia-Android-APK.apk
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: StevsMedia-Android-APK
+          path: mobile/artifacts/StevsMedia-Android-APK.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach APK to the latest GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload v1.1.0 artifacts/StevsMedia-Android-APK.apk --clobber --repo "$GITHUB_REPOSITORY"

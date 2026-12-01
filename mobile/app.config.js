@@ -6,7 +6,7 @@ module.exports = () => {
     ...appJson.expo,
     experiments: {
       ...(appJson.expo.experiments || {}),
-      ...(isGhPages ? { baseUrl: '/StevsMedia' } : {}),
+      ...(isGhPages ? { baseUrl: '/StevsMedia/mobile' } : {}),
     },
   };
 };
