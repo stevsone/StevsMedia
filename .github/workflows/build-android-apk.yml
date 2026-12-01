@@ -43,7 +43,10 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-37 build-tools;37.0.0'
+          packages: 'platform-tools'
+
+      - name: Install Android 17 preview SDK required by Expo SDK 58
+        run: sdkmanager --channel=3 'platforms;android-37' 'build-tools;37.0.0'
 
       - name: Keep a stable install key for app updates
         uses: actions/cache@v4

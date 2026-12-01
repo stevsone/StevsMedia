@@ -1,11 +1,10 @@
-name: Deploy StevsMedia Website (GitHub Pages)
+name: Deploy StevsMedia Website & Mobile PWA (GitHub Pages)
 
 on:
   push:
     branches:
       - main
     paths-ignore:
-      - 'mobile/**'
       - 'electron/**'
       - 'README.md'
       - 'CREDITS.md'
@@ -37,6 +36,21 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm ci
+
+      - name: Export mobile PWA for GitHub Pages
+        working-directory: mobile
+        env:
+          GITHUB_PAGES: 'true'
+        run: |
+          npx expo export --platform web --output-dir dist
+          cp dist/index.html dist/404.html
+          touch dist/.nojekyll
 
       - name: Assemble standalone web/ site
         run: |
@@ -48,6 +62,8 @@ jobs:
       - name: Publish website to the root of GitHub Pages
         run: |
           rsync -a --delete --exclude='/mobile/' web/ gh-pages/
+          mkdir -p gh-pages/mobile
+          rsync -a --delete mobile/dist/ gh-pages/mobile/
           git -C gh-pages config user.name "github-actions[bot]"
           git -C gh-pages config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C gh-pages add -A
