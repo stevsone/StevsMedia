@@ -103,6 +103,64 @@ body.web-platform #snippetPlayer .snippet-topbar {
   flex: none;
 }
 
+.web-dl-home-section {
+  margin: 48px 0 30px;
+  scroll-margin-top: 22px;
+}
+
+.web-dl-section-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  max-width: 1080px;
+  margin: 0 auto 6px;
+  padding: 0 8px;
+}
+
+.web-dl-section-kicker {
+  display: block;
+  margin-bottom: 8px;
+  color: #a4a8b4;
+  font: 10px var(--mono, ui-monospace, monospace);
+  letter-spacing: .14em;
+}
+
+.web-dl-section-heading h2 {
+  margin: 0;
+  color: #fff;
+  font-size: clamp(24px, 3vw, 34px);
+  letter-spacing: -.04em;
+}
+
+.web-dl-section-heading p {
+  margin: 8px 0 0;
+  color: #a5a9b5;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.web-dl-live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid rgba(255,255,255,.1);
+  border-radius: 999px;
+  background: rgba(255,255,255,.045);
+  color: #d7dbe5;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.web-dl-live-badge i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #35d493;
+  box-shadow: 0 0 12px rgba(53,212,147,.6);
+}
+
 @media (max-width: 920px) {
   .web-brand-pill span,
   .web-download-cta .web-dl-label {
@@ -116,7 +174,7 @@ body.web-platform #snippetPlayer .snippet-topbar {
 }
 
 /* ============================================================================
- * In-App Download Hub Page (#page-download)
+ * Home Feed Download Hub
  * ============================================================================ */
 .web-dl-wrap {
   max-width: 1080px;
@@ -191,7 +249,7 @@ body.web-platform #snippetPlayer .snippet-topbar {
 /* macOS & Windows Cards Grid */
 .web-dl-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
   gap: 20px;
 }
 
@@ -383,4 +441,14 @@ body.web-platform #snippetPlayer .snippet-topbar {
   font-size: 13px;
   line-height: 1.5;
   color: #a1a7b6;
+}
+
+@media (max-width: 680px) {
+  .web-dl-home-section { margin: 34px 0 18px; }
+  .web-dl-section-heading { align-items: flex-start; flex-direction: column; gap: 12px; }
+  .web-dl-wrap { padding-inline: 0; }
+  .web-dl-hero { padding: 22px; border-radius: 18px; }
+  .web-os-card { padding: 20px; border-radius: 18px; }
+  .web-os-title b { font-size: 18px; }
+  .web-os-btn { min-height: 46px; height: auto; padding: 12px 15px; text-align: center; }
 }

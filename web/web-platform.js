@@ -83,14 +83,24 @@
     else profileMenu.prepend(item);
   }
 
-  // 2. Mount dedicated #page-download section inside <main class="main-area">
-  const mainArea = document.querySelector('.main-area');
-  if (mainArea && !document.getElementById('page-download')) {
-    const sec = document.createElement('section');
-    sec.className = 'page';
-    sec.id = 'page-download';
-    sec.innerHTML = '<div id="webDownloadRoot"></div>';
-    mainArea.appendChild(sec);
+  // 2. Mount the download hub directly into the home feed.
+  const homePage = document.getElementById('page-home');
+  if (homePage && !document.getElementById('webDownloadSection')) {
+    const section = document.createElement('section');
+    section.className = 'web-dl-home-section';
+    section.id = 'webDownloadSection';
+    section.setAttribute('aria-labelledby', 'webDownloadHeading');
+    section.innerHTML = `
+      <div class="web-dl-section-heading">
+        <div>
+          <span class="web-dl-section-kicker">STEVSMEDIA DESKTOP</span>
+          <h2 id="webDownloadHeading">Установи StevsMedia</h2>
+          <p>Загрузи приложение для своего компьютера — музыка и плеер всегда под рукой.</p>
+        </div>
+        <span class="web-dl-live-badge"><i aria-hidden="true"></i> Последняя версия</span>
+      </div>
+      <div id="webDownloadRoot"></div>`;
+    homePage.appendChild(section);
   }
 
   let releaseInfo = {
@@ -155,9 +165,7 @@
     } catch {}
 
     releaseInfo.loaded = true;
-    if (document.getElementById('page-download')?.classList.contains('active')) {
-      renderDownloadHub();
-    }
+    renderDownloadHub();
   }
 
   function renderDownloadHub() {
@@ -168,6 +176,7 @@
     const winSizeStr = formatBytes(releaseInfo.winExeSize) || 'x64 .exe';
     const macDirect = releaseInfo.macDmgAvailableLocal || /\.dmg$/i.test(releaseInfo.macDmgUrl);
     const winDirect = releaseInfo.winExeAvailableLocal || /\.exe$/i.test(releaseInfo.winExeUrl);
+    const winPortableDirect = /\.exe$/i.test(releaseInfo.winPortableUrl);
 
     root.innerHTML = `
       <div class="web-dl-wrap">
@@ -179,8 +188,7 @@
           <h1>Слушай в браузере или скачай StevsMedia на компьютер</h1>
           <p>Нативное приложение для macOS и Windows с мгновенным откликом, глобальными медиа-клавишами, 6-полосным Web Audio эквалайзером, офлайн-кешем и мини-плеером в строке меню.</p>
           <div class="web-dl-hero-actions">
-            <button type="button" class="web-os-btn primary" id="webBackToMusicBtn">▶ Продолжить слушать в браузере</button>
-            <a class="web-os-btn secondary" href="./download.html" target="_blank" rel="noopener">Отдельная страница загрузки ↗</a>
+            <button type="button" class="web-os-btn primary" id="webBackToMusicBtn">▶ К музыкальному плееру</button>
             <button type="button" class="web-os-btn secondary" id="webPwaInstallBtn" ${deferredPwaPrompt ? '' : 'hidden'}>Установить как веб-приложение (PWA)</button>
           </div>
         </section>
@@ -243,11 +251,15 @@
                 ${DL_ICON}
                 <span>${winDirect ? 'Скачать для Windows (.exe)' : 'Скачать Windows (.exe) с GitHub ↗'}</span>
               </a>
+              <a class="web-os-btn secondary" href="${releaseInfo.winPortableUrl}" ${winPortableDirect ? 'download="StevsMedia-Portable-win.exe"' : 'target="_blank" rel="noopener"'}>
+                ${DL_ICON}
+                <span>Windows Portable · без установки</span>
+              </a>
               <a class="web-os-btn secondary" href="${releaseInfo.releasePageUrl}" target="_blank" rel="noopener">
                 Открыть страницу релизов GitHub ↗
               </a>
             </div>
-            <p class="web-os-meta-note">Установщик для Windows собирается автоматически командой <code>npm run build:win</code> или через GitHub Actions и публикуется в Releases.</p>
+            <p class="web-os-meta-note">Setup установит приложение на компьютер. Portable запускается без установки.</p>
           </article>
         </section>
 
@@ -268,7 +280,7 @@
       </div>`;
 
     root.querySelector('#webBackToMusicBtn')?.addEventListener('click', () => {
-      if (typeof setPage === 'function') setPage('home');
+      document.querySelector('.main-area')?.scrollTo({ top: 0, behavior: 'smooth' });
     });
 
     root.querySelector('#webPwaInstallBtn')?.addEventListener('click', async () => {
@@ -281,12 +293,13 @@
   }
 
   function openDownloadHub() {
-    renderDownloadHub();
-    if (typeof setPage === 'function') {
-      setPage('download');
-    }
+    const alreadyHome = document.getElementById('page-home')?.classList.contains('active');
+    if (!alreadyHome && typeof setPage === 'function') setPage('home');
     const navBtn = document.getElementById('webDownloadNavBtn');
-    if (navBtn) navBtn.classList.add('active');
+    navBtn?.classList.add('active');
+    window.setTimeout(() => {
+      document.getElementById('webDownloadSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, alreadyHome ? 0 : 320);
   }
   window.openDownloadHub = openDownloadHub;
 
@@ -304,11 +317,12 @@
     }
   });
 
-  // Deep-link support: ?page=download opens download hub automatically
+  // Keep old download deep links useful by scrolling to the home section.
   const params = new URLSearchParams(window.location.search);
   if (params.get('page') === 'download') {
     setTimeout(openDownloadHub, 80);
   }
 
+  renderDownloadHub();
   probeDownloadSources();
 })();

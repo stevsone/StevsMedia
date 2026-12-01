@@ -89,7 +89,7 @@ def main():
     port = int(os.environ.get("PORT", "4173"))
     server = ThreadingHTTPServer(("0.0.0.0", port), StevsWebHandler)
     print(f"StevsMedia Web is running at http://127.0.0.1:{port}", flush=True)
-    print(f"Download page: http://127.0.0.1:{port}/download.html", flush=True)
+    print(f"Website: http://127.0.0.1:{port}/", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
