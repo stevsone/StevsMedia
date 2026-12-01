@@ -1,5 +1,6 @@
 import { ImageSourcePropType } from 'react-native';
 import { formatSec } from '../theme';
+import bonesCatalog from './bones.json';
 
 export type VersionLabel = 'Original' | 'Sped Up' | 'Slowed' | 'Super Slowed' | 'Ultra Slowed';
 
@@ -21,11 +22,30 @@ export type MusicTrack = {
   style: string;
   color: string;
   isGeneratedVersion?: boolean;
+  skipAutoVersions?: boolean;
 };
 
 const covers = {
   hero: require('../../assets/stevsmedia-hero.png'),
 };
+
+const assetBase = 'https://stevsone.github.io/StevsMedia/assets';
+const encodeAssetPath = (path: string) => path.split('/').map(encodeURIComponent).join('/');
+const coverColors = ['#292b30', '#38363a', '#454545', '#272b30', '#484641', '#292d34', '#3c383a', '#2b302e'];
+
+const rawCatalog: RawTrack[] = bonesCatalog.map((item) => ({
+  id: item.id,
+  title: item.title,
+  artist: item.artist,
+  album: item.album,
+  source: `${assetBase}/audio/${encodeAssetPath(item.file)}`,
+  cover: { uri: `${assetBase}/covers/${encodeAssetPath(item.cover.replace(/^\.\/assets\/covers\//, ''))}` },
+  durationSec: item.duration,
+  rights: 'Статус прав не указан',
+  style: item.style,
+  color: coverColors[(item.art || 0) % coverColors.length],
+  skipAutoVersions: true,
+}));
 
 type RawTrack = {
   id: string;
@@ -39,9 +59,8 @@ type RawTrack = {
   style: string;
   color: string;
   customRate?: number;
+  skipAutoVersions?: boolean;
 };
-
-const rawCatalog: RawTrack[] = [];
 
 function detectNativeVersion(title: string): { label: VersionLabel; rate: number } {
   const lower = title.toLowerCase();
@@ -61,7 +80,7 @@ export const tracks: MusicTrack[] = rawCatalog.map((item) => {
     artist: item.artist,
     album: cleanRelease,
     releaseTitle: cleanRelease,
-    releaseKey: cleanRelease.toLowerCase(),
+    releaseKey: `bones-album:${cleanRelease.toLowerCase()}`,
     versionLabel: native.label,
     playbackRate: item.customRate ?? 1.0,
     source: item.source,
@@ -71,6 +90,7 @@ export const tracks: MusicTrack[] = rawCatalog.map((item) => {
     rights: item.rights,
     style: item.style,
     color: item.color,
+    skipAutoVersions: item.skipAutoVersions,
   };
 });
 
@@ -83,6 +103,7 @@ const VERSION_PROFILES: { slug: string; label: VersionLabel; targetRate: number;
 ];
 
 export const releaseVersionTracks: MusicTrack[] = tracks.flatMap((base) => {
+  if (base.skipAutoVersions) return [];
   const cleanTitle = base.title.replace(/\s*\((?:Speed Up|Sped Up|Super Slowed|Ultra Slowed|Slowed)\)\s*/gi, '').trim();
   const nativeRate = detectNativeVersion(base.title).rate;
   return VERSION_PROFILES.filter((vp) => vp.label !== base.versionLabel).map((vp) => {

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -11,6 +11,9 @@ type HomeFilter = 'all' | 'music' | 'followed';
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
+  const quickTileWidth = windowWidth > 760 ? '24%' : windowWidth <= 350 ? '100%' : '48.6%';
+  const releaseCardWidth = Math.min(180, Math.max(128, windowWidth * (windowWidth > 760 ? 0.22 : 0.39)));
   const {
     play,
     favorites,
@@ -64,9 +67,9 @@ export default function HomeScreen() {
             <Pressable
               key={tr.id}
               onPress={() => router.push(`/release/${encodeURIComponent(tr.releaseKey)}` as never)}
-              style={({ pressed }) => [styles.mediaCard, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.mediaCard, { width: releaseCardWidth }, pressed && styles.pressed]}
             >
-              <View style={[styles.mediaCover, { backgroundColor: tr.color }]}>
+              <View style={[styles.mediaCover, { width: releaseCardWidth, height: releaseCardWidth, backgroundColor: tr.color }]}>
                 {tr.cover ? (
                   <Image source={tr.cover} style={styles.coverImg} />
                 ) : (
@@ -100,11 +103,11 @@ export default function HomeScreen() {
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top + 8, 20) }]}
+      contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top + 8, 20), paddingHorizontal: Math.max(12, Math.min(20, windowWidth * 0.045)) }]}
       showsVerticalScrollIndicator={false}
     >
       {/* Top Bar: compact SM monogram + quick actions + avatar */}
-      <View style={styles.topbar}>
+      <View style={[styles.topbar, windowWidth <= 350 && styles.topbarCompact]}>
         <View style={styles.smMark}>
           <Text style={styles.smMarkText}>SM</Text>
         </View>
@@ -113,15 +116,15 @@ export default function HomeScreen() {
             <Pressable
               key={item}
               onPress={() => setFilter(item)}
-              style={[styles.filterPill, filter === item && styles.filterPillActive]}
+              style={[styles.filterPill, windowWidth <= 350 && styles.filterPillCompact, filter === item && styles.filterPillActive]}
             >
-              <Text style={[styles.filterPillText, filter === item && styles.filterPillTextActive]}>
+              <Text style={[styles.filterPillText, windowWidth <= 350 && styles.filterPillTextCompact, filter === item && styles.filterPillTextActive]}>
                 {item === 'all' ? 'Все' : item === 'music' ? 'Музыка' : 'Подписки'}
               </Text>
             </Pressable>
           ))}
         </View>
-        <Pressable onPress={() => router.navigate('/(tabs)/account')} style={styles.avatar}>
+        <Pressable onPress={() => router.navigate('/(tabs)/account')} style={[styles.avatar, windowWidth <= 350 && styles.avatarCompact]}>
           <Text style={styles.avatarText}>{avatarLetter}</Text>
         </Pressable>
       </View>
@@ -136,7 +139,7 @@ export default function HomeScreen() {
               router.navigate('/(tabs)/library');
             }
           }}
-          style={({ pressed }) => [styles.hero, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.hero, windowWidth <= 350 && styles.heroCompact, pressed && styles.pressed]}
         >
           <Image source={require('../../assets/stevsmedia-hero.png')} style={styles.heroBg} />
           <LinearGradient
@@ -145,7 +148,7 @@ export default function HomeScreen() {
           />
           <View style={styles.heroInner}>
             <Text style={styles.eyebrow}>ТВОЙ ЗВУК · ТВОИ ПРАВИЛА</Text>
-            <Text style={styles.heroTitle}>Включай свой ритм.</Text>
+            <Text style={[styles.heroTitle, windowWidth <= 350 && styles.heroTitleCompact]}>Включай свой ритм.</Text>
             <View style={styles.heroActions}>
               <View style={styles.heroPlayPill}>
                 <Text style={styles.heroPlayText}>▶  Слушать</Text>
@@ -175,11 +178,11 @@ export default function HomeScreen() {
 
       {/* Quick Access Grid (2 columns): Liked Songs strictly hidden when count === 0 */}
       {filter === 'all' && (
-        <View style={styles.quickGrid}>
+        <View style={[styles.quickGrid, { gap: windowWidth <= 350 ? 6 : 8 }]}>
           {favoriteTracks.length > 0 && (
             <Pressable
               onPress={() => router.navigate('/(tabs)/library')}
-              style={({ pressed }) => [styles.quickTile, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.quickTile, { width: quickTileWidth }, pressed && styles.pressed]}
             >
               <LinearGradient
                 colors={['#dfe2e7', '#676a72', '#23252a']}
@@ -202,7 +205,7 @@ export default function HomeScreen() {
               <Pressable
                 key={pl.id}
                 onPress={() => router.push(`/playlist/${encodeURIComponent(pl.id)}` as never)}
-                style={({ pressed }) => [styles.quickTile, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.quickTile, { width: quickTileWidth }, pressed && styles.pressed]}
               >
                 <View style={[styles.quickThumb, { backgroundColor: first?.color || '#25272d' }]}>
                   {first?.cover ? <Image source={first.cover} style={styles.coverImg} /> : <Text style={styles.coverMonogram}>♫</Text>}
@@ -217,7 +220,7 @@ export default function HomeScreen() {
 
           <Pressable
             onPress={() => router.push('/artist/BONES' as never)}
-            style={({ pressed }) => [styles.quickTile, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.quickTile, { width: quickTileWidth }, pressed && styles.pressed]}
           >
             <View style={[styles.quickThumb, { backgroundColor: '#26242a' }]}>
               <Image source={require('../../assets/covers/MTG DIABOLICA (Slowed).jpg')} style={styles.coverImg} />
@@ -294,6 +297,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: theme.bg },
   content: { paddingHorizontal: 16, paddingBottom: 32 },
   topbar: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 16 },
+  topbarCompact: { gap: 6 },
   smMark: {
     width: 36,
     height: 36,
@@ -314,8 +318,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.07)',
   },
+  filterPillCompact: { paddingHorizontal: 8, paddingVertical: 6 },
   filterPillActive: { backgroundColor: theme.platinum, borderColor: theme.platinum },
   filterPillText: { color: theme.silver, fontSize: 11.5, fontWeight: '700' },
+  filterPillTextCompact: { fontSize: 10 },
   filterPillTextActive: { color: '#090a0d' },
   avatar: {
     width: 34,
@@ -328,6 +334,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   avatarText: { color: theme.white, fontSize: 13, fontWeight: '800' },
+  avatarCompact: { width: 30, height: 30, borderRadius: 15 },
 
   hero: {
     height: 176,
@@ -338,10 +345,12 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     justifyContent: 'flex-end',
   },
+  heroCompact: { height: 190 },
   heroBg: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: '100%', opacity: 0.72 },
   heroInner: { padding: 16 },
   heroTitle: { color: '#ffffff', fontSize: 25, fontWeight: '900', letterSpacing: -0.6, marginTop: 4 },
-  heroActions: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  heroTitleCompact: { fontSize: 21, letterSpacing: -0.4 },
+  heroActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
   heroPlayPill: {
     paddingVertical: 8,
     paddingHorizontal: 15,

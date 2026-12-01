@@ -245,7 +245,8 @@ function createTrayPopover() {
     trayWindow?.webContents.send('stevsmedia:menubar-state', latestPlaybackState);
   });
   trayWindow.on('blur', () => {
-    if (trayWindow && !trayWindow.isDestroyed() && trayWindow.isVisible()) {
+    // Keep the mini player open when its action transfers focus to the main app.
+    if (trayWindow && !trayWindow.isDestroyed() && trayWindow.isVisible() && !mainWindow?.isFocused()) {
       trayWindow.hide();
     }
   });

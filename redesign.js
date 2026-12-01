@@ -211,92 +211,7 @@
   /* -------------------------------------------------------------------------
    * 5. RIGHT PANEL ENHANCEMENT (Image 1: Waveform + Transport + 3 Tabs)
    * ------------------------------------------------------------------------- */
-  let rpWavePhase = 0;
-  let rpWaveRunning = false;
   let rpTabMode = 'queue';
-
-  function drawRightPanelWaveform() {
-    const canvas = $('#rpWaveCanvas');
-    if (!canvas) {
-      rpWaveRunning = false;
-      return;
-    }
-    const ctx = canvas.getContext('2d');
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const cw = Math.max(1, canvas.clientWidth || 268);
-    const ch = Math.max(1, canvas.clientHeight || 44);
-    if (canvas.width !== Math.round(cw * dpr) || canvas.height !== Math.round(ch * dpr)) {
-      canvas.width = Math.round(cw * dpr);
-      canvas.height = Math.round(ch * dpr);
-    }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    const audioEl = $('#audioPlayer');
-    const isPlaying = Boolean(audioEl && !audioEl.paused);
-    const seekPct = Math.max(0, Math.min(100, Number($('#seekBar')?.value) || 0)) / 100;
-    const graph = window.stevsAudioGraph;
-    const analyserNode = graph?.analyser;
-    const freqData = analyserNode ? new Uint8Array(analyserNode.frequencyBinCount) : null;
-    if (freqData && isPlaying && graph?.ctx?.state === 'running') {
-      analyserNode.getByteFrequencyData(freqData);
-    }
-
-    ctx.clearRect(0, 0, cw, ch);
-    const bars = 46;
-    const step = cw / bars;
-    const midY = ch / 2;
-
-    for (let i = 0; i < bars; i++) {
-      const norm = i / (bars - 1);
-      const env = Math.sin(norm * Math.PI);
-      const liveBin = freqData ? freqData[Math.floor((i * freqData.length) / bars)] / 255 : 0;
-      const synthetic = isPlaying
-        ? 0.24 + 0.76 * Math.abs(Math.sin(rpWavePhase * 1.9 + i * 0.42) * Math.cos(rpWavePhase * 0.85 - i * 0.19))
-        : 0.16 + 0.3 * Math.abs(Math.sin(i * 0.72));
-      const energy = isPlaying && liveBin > 0.02 ? (liveBin * 0.72 + synthetic * 0.28) : synthetic;
-      const amp = Math.max(2, env * energy * (midY - 3));
-      const x = i * step + 1;
-      const bw = Math.max(2, step - 2.6);
-      const played = seekPct > 0 ? norm <= seekPct : false;
-      ctx.fillStyle = played
-        ? 'rgba(255, 255, 255, 0.96)'
-        : (isPlaying ? 'rgba(255, 255, 255, 0.34)' : 'rgba(255, 255, 255, 0.42)');
-      ctx.beginPath();
-      ctx.roundRect(x, midY - amp, bw, amp * 2, 1.8);
-      ctx.fill();
-    }
-    rpWavePhase += isPlaying ? 0.068 : 0.01;
-    requestAnimationFrame(drawRightPanelWaveform);
-  }
-
-  function syncRightPanelTransport() {
-    const panel = $('#nowPlayingPanel');
-    if (!panel) return;
-    const audioEl = $('#audioPlayer');
-    const curEl = panel.querySelector('#rpCurTime');
-    const durEl = panel.querySelector('#rpDurTime');
-    const seekEl = panel.querySelector('#rpSeekBar');
-    const playEl = panel.querySelector('#rpPlayBtn');
-    const shufEl = panel.querySelector('#rpShuffleBtn');
-    const repEl = panel.querySelector('#rpRepeatBtn');
-    if (curEl && $('#currentTime')) curEl.textContent = $('#currentTime').textContent;
-    if (durEl && $('#duration')) durEl.textContent = $('#duration').textContent;
-    if (seekEl && $('#seekBar')) {
-      const val = Number($('#seekBar').value) || 0;
-      seekEl.value = String(val);
-      seekEl.style.setProperty('--seek-progress', `${val}%`);
-    }
-    if (playEl && $('#playBtn')) {
-      playEl.innerHTML = $('#playBtn').innerHTML;
-      playEl.classList.toggle('is-playing', Boolean(audioEl && !audioEl.paused));
-    }
-    if (shufEl && $('#shuffleBtn')) {
-      shufEl.classList.toggle('selected', $('#shuffleBtn').classList.contains('selected'));
-    }
-    if (repEl && $('#repeatBtn')) {
-      repEl.classList.toggle('selected', $('#repeatBtn').classList.contains('selected'));
-    }
-  }
 
   function applyRightPanelTab(panel, mode) {
     rpTabMode = mode;
@@ -340,7 +255,6 @@
     const panel = $('#nowPlayingPanel');
     if (!panel || panel.classList.contains('collapsed')) return;
     if (panel.querySelector('.rp-v2-wave-wrap')) {
-      syncRightPanelTransport();
       return;
     }
     const meta = panel.querySelector('.now-panel-meta');
@@ -349,19 +263,6 @@
     const waveWrap = document.createElement('div');
     waveWrap.className = 'rp-v2-wave-wrap';
     waveWrap.innerHTML = `
-      <canvas id="rpWaveCanvas" width="268" height="44" aria-hidden="true"></canvas>
-      <div class="rp-progress-row">
-        <span id="rpCurTime">0:00</span>
-        <input type="range" id="rpSeekBar" min="0" max="100" step="0.1" value="0" aria-label="Позиция трека">
-        <span id="rpDurTime">0:00</span>
-      </div>
-      <div class="rp-transport-row">
-        <button type="button" class="control-button secondary" id="rpShuffleBtn" aria-label="Перемешать"><svg class="shuffle-icon" viewBox="0 0 24 24"><path d="M3 7h2.4c2.1 0 3.7 1.1 5 3.1l.4.6M13.2 13.3l.4.6c1.3 2 2.9 3.1 5 3.1H21M18 14l3 3-3 3M3 17h2.4c2.1 0 3.7-1.1 5-3.1l3.2-4.8C14.9 7.1 16.5 6 18.6 6H21M18 3l3 3-3 3"></path></svg></button>
-        <button type="button" class="control-button" id="rpPrevBtn" aria-label="Предыдущий"><svg class="transport-icon" viewBox="0 0 24 24"><path d="M5.5 5h2.2v14H5.5zM19 5v14L8.5 12z"></path></svg></button>
-        <button type="button" class="main-play rp-main-play" id="rpPlayBtn" aria-label="Воспроизвести / Пауза"><svg class="play-glyph-svg" viewBox="0 0 24 24"><path d="M7.5 5.2v13.6L19 12 7.5 5.2Z"></path></svg></button>
-        <button type="button" class="control-button" id="rpNextBtn" aria-label="Следующий"><svg class="transport-icon" viewBox="0 0 24 24"><path d="M16.3 5h2.2v14h-2.2zM5 5v14l10.5-7z"></path></svg></button>
-        <button type="button" class="control-button secondary" id="rpRepeatBtn" aria-label="Повтор"><svg class="repeat-icon" viewBox="0 0 24 24"><path d="M17 2.8 21 6.5l-4 3.7M3 11V9a3 3 0 0 1 3-3h15M7 21.2 3 17.5l4-3.7M21 13v2a3 3 0 0 1-3 3H3"></path></svg></button>
-      </div>
       <div class="rp-v2-tabs" role="tablist">
         <button type="button" data-rp-tab="queue">Очередь</button>
         <button type="button" data-rp-tab="about">О треке</button>
@@ -369,38 +270,16 @@
       </div>`;
     meta.insertAdjacentElement('afterend', waveWrap);
 
-    waveWrap.querySelector('#rpPlayBtn')?.addEventListener('click', () => $('#playBtn')?.click());
-    waveWrap.querySelector('#rpPrevBtn')?.addEventListener('click', () => $('#prevBtn')?.click());
-    waveWrap.querySelector('#rpNextBtn')?.addEventListener('click', () => $('#nextBtn')?.click());
-    waveWrap.querySelector('#rpShuffleBtn')?.addEventListener('click', () => { $('#shuffleBtn')?.click(); syncRightPanelTransport(); });
-    waveWrap.querySelector('#rpRepeatBtn')?.addEventListener('click', () => { $('#repeatBtn')?.click(); syncRightPanelTransport(); });
-    waveWrap.querySelector('#rpSeekBar')?.addEventListener('input', e => {
-      const mainSeek = $('#seekBar');
-      if (!mainSeek) return;
-      mainSeek.value = e.currentTarget.value;
-      mainSeek.dispatchEvent(new Event('input'));
-      syncRightPanelTransport();
-    });
-
     waveWrap.querySelectorAll('[data-rp-tab]').forEach(btn => {
       btn.addEventListener('click', () => applyRightPanelTab(panel, btn.dataset.rpTab));
     });
     applyRightPanelTab(panel, rpTabMode);
-    syncRightPanelTransport();
-
-    if (!rpWaveRunning) {
-      rpWaveRunning = true;
-      requestAnimationFrame(drawRightPanelWaveform);
-    }
   }
 
   const rpEl = $('#nowPlayingPanel');
   if (rpEl) {
     new MutationObserver(() => enhanceRightPanel()).observe(rpEl, { childList: true });
   }
-
-  window.addEventListener('stevsmedia:timeupdate', syncRightPanelTransport);
-  window.addEventListener('stevsmedia:playback-ui', syncRightPanelTransport);
 
   const quickGridEl = $('#quickGrid');
   if (quickGridEl) {

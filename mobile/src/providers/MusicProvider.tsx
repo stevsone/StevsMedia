@@ -230,7 +230,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
         }
       })
       .catch(() => {
-        setPlaylists([{ id: 'playlist-montagem-curated', name: 'Montagem', trackIds: DEFAULT_MONTAGEM_IDS }]);
+        setPlaylists([]);
       })
       .finally(() => setLocalLoaded(true));
 
