@@ -44,15 +44,18 @@
   }
 
   function applyThemeMode(mode, persist = true) {
-    const valid = ['midnight', 'obsidian', 'graphite'];
+    const valid = ['midnight', 'obsidian', 'graphite', 'light'];
     const m = valid.includes(mode) ? mode : 'midnight';
     document.body.dataset.themeMode = m;
+    document.documentElement.dataset.themeMode = m;
+    document.documentElement.style.colorScheme = m === 'light' ? 'light' : 'dark';
     $$('.theme-mode-card[data-theme-mode]').forEach(btn => {
       btn.classList.toggle('selected', btn.dataset.themeMode === m);
     });
     if (persist) {
       try { localStorage.setItem(THEME_KEY, m); } catch {}
     }
+    window.dispatchEvent(new CustomEvent('stevsmedia:theme-change', { detail: { mode: m } }));
     return m;
   }
 
@@ -257,7 +260,10 @@
       const energy = isPlaying && live > 0.02 ? live * 0.72 + idle * 0.28 : idle;
       const amplitude = Math.max(2, envelope * energy * (mid - 3));
       const x = i * step + 1;
-      ctx.fillStyle = isPlaying ? 'rgba(255,255,255,.82)' : 'rgba(255,255,255,.42)';
+      const isLight = document.body.dataset.themeMode === 'light';
+      ctx.fillStyle = isLight
+        ? (isPlaying ? 'rgba(17,20,30,.76)' : 'rgba(17,20,30,.24)')
+        : (isPlaying ? 'rgba(255,255,255,.82)' : 'rgba(255,255,255,.42)');
       ctx.beginPath();
       ctx.roundRect(x, mid - amplitude, Math.max(2, step - 2.6), amplitude * 2, 1.8);
       ctx.fill();
