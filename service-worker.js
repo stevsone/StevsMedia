@@ -1,4 +1,4 @@
-const CACHE = 'stevsmedia-shell-v91';
+const CACHE = 'stevsmedia-shell-v92';
 const FILES = [
   './',
   './index.html',
@@ -7,6 +7,7 @@ const FILES = [
   './playback-sync.js',
   './features.js',
   './redesign.js',
+  './account-settings.js',
   './backend-config.js',
   './manifest.webmanifest',
   './icon.svg',
@@ -30,14 +31,16 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
+  if (event.request.headers.has('Authorization')) return;
   const url = new URL(event.request.url);
   if (url.origin !== location.origin) return;
+  if (/\/(?:auth|rest|realtime)\//i.test(url.pathname)) return;
 
-  // Network-first so local edits & fresh UI always load immediately
+  // Network-first so fresh UI & security patches always load immediately
   event.respondWith(
     fetch(event.request)
       .then(res => {
-        if (res.ok) {
+        if (res.ok && res.type === 'basic') {
           const copy = res.clone();
           caches.open(CACHE).then(cache => cache.put(event.request, copy));
         }

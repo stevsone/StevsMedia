@@ -36,6 +36,25 @@
     return `${Math.round(n / (1024 * 1024))} МБ`;
   }
 
+  function escAttr(str = '') {
+    return String(str).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  }
+
+  function safeReleaseUrl(rawUrl, fallback = GITHUB_RELEASES) {
+    const s = String(rawUrl || '').trim();
+    if (/^\.\/downloads\/[a-zA-Z0-9._-]+$/.test(s)) return s;
+    try {
+      const u = new URL(s);
+      if (u.protocol === 'https:' && u.hostname === 'github.com' && u.pathname.startsWith(`/${GITHUB_OWNER}/${GITHUB_REPO}/`)) {
+        return u.href;
+      }
+      if (u.protocol === 'https:' && u.hostname === 'stevsone.github.io' && u.pathname.startsWith('/StevsMedia')) {
+        return u.href;
+      }
+    } catch {}
+    return fallback;
+  }
+
   // 1. Mount Web Brand Pill & Topbar "Скачать приложение" button
   const topbarLeft = document.querySelector('.topbar-left');
   if (topbarLeft && !document.getElementById('webBrandHomeBtn')) {
@@ -193,17 +212,17 @@
         const androidApk = assets.find(a => /android.*\.apk$/i.test(a.name || '')) || assets.find(a => /\.apk$/i.test(a.name || ''));
 
         if (!releaseInfo.macDmgAvailableLocal && macDmg?.browser_download_url) {
-          releaseInfo.macDmgUrl = macDmg.browser_download_url;
+          releaseInfo.macDmgUrl = safeReleaseUrl(macDmg.browser_download_url);
           releaseInfo.macDmgSize = Number(macDmg.size) || 0;
         }
-        if (macZip?.browser_download_url) releaseInfo.macZipUrl = macZip.browser_download_url;
+        if (macZip?.browser_download_url) releaseInfo.macZipUrl = safeReleaseUrl(macZip.browser_download_url);
         if (!releaseInfo.winExeAvailableLocal && winSetup?.browser_download_url) {
-          releaseInfo.winExeUrl = winSetup.browser_download_url;
+          releaseInfo.winExeUrl = safeReleaseUrl(winSetup.browser_download_url);
           releaseInfo.winExeSize = Number(winSetup.size) || 0;
         }
-        if (winPort?.browser_download_url) releaseInfo.winPortableUrl = winPort.browser_download_url;
+        if (winPort?.browser_download_url) releaseInfo.winPortableUrl = safeReleaseUrl(winPort.browser_download_url);
         if (androidApk?.browser_download_url) {
-          releaseInfo.androidApkUrl = androidApk.browser_download_url;
+          releaseInfo.androidApkUrl = safeReleaseUrl(androidApk.browser_download_url);
           releaseInfo.androidApkAvailable = true;
         }
       }
@@ -248,11 +267,11 @@
             </ul>
 
             <div class="web-os-actions">
-              <a class="web-os-btn primary" href="${releaseInfo.macDmgUrl}" ${macDirect ? 'download="StevsMedia-macOS.dmg"' : 'target="_blank" rel="noopener"'}>
+              <a class="web-os-btn primary" href="${escAttr(safeReleaseUrl(releaseInfo.macDmgUrl))}" ${macDirect ? 'download="StevsMedia-macOS.dmg"' : 'target="_blank" rel="noopener noreferrer"'}>
                 ${DL_ICON}
                 <span>Скачать для macOS (.dmg)</span>
               </a>
-              <a class="web-os-btn secondary" href="${releaseInfo.macZipUrl}" target="_blank" rel="noopener">
+              <a class="web-os-btn secondary" href="${escAttr(safeReleaseUrl(releaseInfo.macZipUrl))}" target="_blank" rel="noopener noreferrer">
                 Архив .zip / Все релизы на GitHub ↗
               </a>
             </div>
@@ -280,15 +299,15 @@
             </ul>
 
             <div class="web-os-actions">
-              <a class="web-os-btn ${os === 'windows' ? 'primary' : 'secondary'}" href="${releaseInfo.winExeUrl}" ${winDirect ? 'download="StevsMedia-Setup-win.exe"' : 'target="_blank" rel="noopener"'}>
+              <a class="web-os-btn ${os === 'windows' ? 'primary' : 'secondary'}" href="${escAttr(safeReleaseUrl(releaseInfo.winExeUrl))}" ${winDirect ? 'download="StevsMedia-Setup-win.exe"' : 'target="_blank" rel="noopener noreferrer"'}>
                 ${DL_ICON}
                 <span>${winDirect ? 'Скачать для Windows (.exe)' : 'Скачать Windows (.exe) с GitHub ↗'}</span>
               </a>
-              <a class="web-os-btn secondary" href="${releaseInfo.winPortableUrl}" ${winPortableDirect ? 'download="StevsMedia-Portable-win.exe"' : 'target="_blank" rel="noopener"'}>
+              <a class="web-os-btn secondary" href="${escAttr(safeReleaseUrl(releaseInfo.winPortableUrl))}" ${winPortableDirect ? 'download="StevsMedia-Portable-win.exe"' : 'target="_blank" rel="noopener noreferrer"'}>
                 ${DL_ICON}
                 <span>Windows Portable · без установки</span>
               </a>
-              <a class="web-os-btn secondary" href="${releaseInfo.releasePageUrl}" target="_blank" rel="noopener">
+              <a class="web-os-btn secondary" href="${escAttr(safeReleaseUrl(releaseInfo.releasePageUrl))}" target="_blank" rel="noopener noreferrer">
                 Открыть страницу релизов GitHub ↗
               </a>
             </div>
@@ -302,17 +321,17 @@
             <article class="web-os-card web-mobile-card">
               <div class="web-os-head"><div class="web-os-icon-wrap"><span class="web-os-icon">${ANDROID_ICON}</span><div class="web-os-title"><b>Android</b><small>Установочный APK · Android 7 и новее</small></div></div></div>
               <p class="web-os-meta-note">Скачай APK из GitHub Releases и подтверди установку файла.</p>
-              <a class="web-os-btn ${androidDirect ? 'primary' : 'secondary'}" href="${releaseInfo.androidApkUrl}" ${androidDirect ? 'download="StevsMedia-Android-APK.apk"' : 'target="_blank" rel="noopener"'}>${DL_ICON}<span>${androidDirect ? 'Скачать Android APK' : 'Открыть GitHub Releases'}</span></a>
+              <a class="web-os-btn ${androidDirect ? 'primary' : 'secondary'}" href="${escAttr(safeReleaseUrl(releaseInfo.androidApkUrl))}" ${androidDirect ? 'download="StevsMedia-Android-APK.apk"' : 'target="_blank" rel="noopener noreferrer"'}>${DL_ICON}<span>${androidDirect ? 'Скачать Android APK' : 'Открыть GitHub Releases'}</span></a>
             </article>
             <article class="web-os-card web-mobile-card">
               <div class="web-os-head"><div class="web-os-icon-wrap"><span class="web-os-icon">${PHONE_ICON}</span><div class="web-os-title"><b>iPhone и iPad</b><small>Установка через Safari · PWA</small></div></div></div>
               <p class="web-os-meta-note">Открой мобильную версию в Safari, нажми «Поделиться» и выбери «На экран Домой».</p>
-              <a class="web-os-btn primary" href="${releaseInfo.mobilePwaUrl}" target="_blank" rel="noopener">Открыть мобильное приложение ↗</a>
+              <a class="web-os-btn primary" href="${escAttr(safeReleaseUrl(releaseInfo.mobilePwaUrl, MOBILE_PWA))}" target="_blank" rel="noopener noreferrer">Открыть мобильное приложение ↗</a>
             </article>
             <article class="web-os-card web-mobile-card">
               <div class="web-os-head"><div class="web-os-icon-wrap"><span class="web-os-icon">WEB</span><div class="web-os-title"><b>Браузер</b><small>Windows, Mac, Linux и мобильные браузеры</small></div></div></div>
               <p class="web-os-meta-note">Запускай музыкальный плеер сразу, без скачивания и установки.</p>
-              <a class="web-os-btn secondary" href="https://stevsone.github.io/StevsMedia/" target="_blank" rel="noopener">Открыть веб-плеер ↗</a>
+              <a class="web-os-btn secondary" href="https://stevsone.github.io/StevsMedia/" target="_blank" rel="noopener noreferrer">Открыть веб-плеер ↗</a>
             </article>
           </div>
         </section>

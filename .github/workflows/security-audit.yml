@@ -1,0 +1,72 @@
+name: StevsMedia Security Audit & Hardening Gate
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  security-audit:
+    name: Static Security, Secret Scan & Dependency Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Scan for leaked secrets & private keys
+        run: |
+          if grep -rnE "GOCSPX-|service_role|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}" \
+            --exclude-dir=node_modules --exclude-dir=dist --exclude-dir=.git --exclude=security-audit.yml .; then
+            echo "ERROR: Potential secret or private key detected in repository!"
+            exit 1
+          fi
+          echo "✓ No leaked secrets or private keys found."
+
+      - name: Scan for unsafe Electron, XSS, and RCE patterns
+        run: |
+          if grep -rnE "nodeIntegration:\s*true|webSecurity:\s*false|contextIsolation:\s*false|allowRunningInsecureContent:\s*true|\beval\(|new Function\(|javascript:" \
+            --exclude-dir=node_modules --exclude-dir=dist --exclude-dir=.git --exclude-dir=web --exclude=security-audit.yml --exclude=SECURITY.md .; then
+            echo "ERROR: Unsafe Electron or JS execution pattern detected!"
+            exit 1
+          fi
+          echo "✓ Electron sandbox & JS execution checks passed."
+
+      - name: Verify strict Content-Security-Policy in HTML shells
+        run: |
+          grep -q "Content-Security-Policy" index.html
+          grep -q "script-src 'self'" index.html
+          grep -q "object-src 'none'" index.html
+          grep -q "Content-Security-Policy" electron/menubar.html
+          grep -q "script-src 'self'" electron/menubar.html
+          echo "✓ Strict CSP verified in index.html and electron/menubar.html."
+
+      - name: Verify Desktop & Web JS syntax
+        run: |
+          node --check backend-config.js app.js playback-sync.js features.js account-settings.js service-worker.js electron/main.js electron/preload.js electron/menubar.js electron/menubar-preload.js web/web-platform.js
+          echo "✓ All Desktop/Web JS syntax checks passed."
+
+      - name: Audit root dependencies (fail on high/critical)
+        run: |
+          npm ci
+          npm audit --audit-level=high
+
+      - name: Verify Mobile TypeScript & audit dependencies (fail on high/critical)
+        working-directory: mobile
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npm audit --omit=dev --audit-level=high

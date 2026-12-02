@@ -98,6 +98,8 @@ jobs:
           NOTES
 
           ASSETS=(dist/*.dmg dist/*.zip)
+          (cd dist && shasum -a 256 *.dmg *.zip > SHA256SUMS.txt)
+          ASSETS+=(dist/SHA256SUMS.txt)
           if [ -f HOW_TO_INSTALL_MAC.txt ]; then
             ASSETS+=(HOW_TO_INSTALL_MAC.txt)
           fi
@@ -149,4 +151,8 @@ jobs:
           if [ -z "$TAG" ]; then
             TAG="v$(node -p "require('./package.json').version")"
           fi
-          gh release upload "$TAG" dist/*.exe --clobber
+          (cd dist && sha256sum *.exe > SHA256SUMS-windows.txt)
+          gh release download "$TAG" -p "SHA256SUMS.txt" -D dist --clobber || true
+          cat dist/SHA256SUMS.txt dist/SHA256SUMS-windows.txt 2>/dev/null | awk '!seen[$2]++' > dist/SHA256SUMS.merged.txt
+          mv dist/SHA256SUMS.merged.txt dist/SHA256SUMS.txt
+          gh release upload "$TAG" dist/*.exe dist/SHA256SUMS.txt --clobber

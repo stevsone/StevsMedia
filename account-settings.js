@@ -106,11 +106,23 @@
   }
   window.stevsPrefs = appPrefs;
 
+  function safeImageUrl(raw) {
+    const str = String(raw || '').trim();
+    if (!str || /["'()\\<>\r\n]/.test(str)) return '';
+    if (/^\.\/[a-zA-Z0-9._/@ -]+$/.test(str)) return str;
+    if (/^blob:/i.test(str)) return str;
+    if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(str)) return str;
+    try {
+      const u = new URL(str);
+      if (u.protocol === 'https:') return u.href;
+    } catch {}
+    return '';
+  }
+
   function getGoogleOAuthConfig() {
     const cfg = window.STEVSMEDIA_CONFIG || {};
     return {
-      clientId: (googleOAuthCfg.clientId || cfg.googleClientId || '').trim(),
-      clientSecret: (googleOAuthCfg.clientSecret || cfg.googleClientSecret || '').trim()
+      clientId: (googleOAuthCfg.clientId || cfg.googleClientId || '').trim()
     };
   }
 
@@ -135,20 +147,60 @@
     persistAuthDiskStore();
   }
 
-  function saveGoogleOAuthCfg(clientId, clientSecret = '') {
-    googleOAuthCfg = { clientId: String(clientId || '').trim(), clientSecret: String(clientSecret || '').trim() };
+  function saveGoogleOAuthCfg(clientId) {
+    googleOAuthCfg = { clientId: String(clientId || '').trim() };
     try { localStorage.setItem(OAUTH_CFG_KEY, JSON.stringify(googleOAuthCfg)); } catch {}
     persistAuthDiskStore();
   }
 
-  async function hashPassword(str) {
-    try {
-      const data = new TextEncoder().encode(`sm_v2:${String(str || '')}`);
-      const buf = await crypto.subtle.digest('SHA-256', data);
-      return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
-    } catch {
-      return `plain:${btoa(unescape(encodeURIComponent(String(str || ''))))}`;
+  async function hashPassword(str, existingSaltHex = null) {
+    if (!crypto?.subtle) {
+      throw new Error('Требуется защищённый контекст (HTTPS/Desktop) для хэширования пароля.');
     }
+    const salt = existingSaltHex
+      ? new Uint8Array(existingSaltHex.match(/.{2}/g).map(h => parseInt(h, 16)))
+      : crypto.getRandomValues(new Uint8Array(16));
+    const saltHex = [...salt].map(b => b.toString(16).padStart(2, '0')).join('');
+    const keyMat = await crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(String(str || '')),
+      'PBKDF2',
+      false,
+      ['deriveBits']
+    );
+    const bits = await crypto.subtle.deriveBits(
+      { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+      keyMat,
+      256
+    );
+    const hashHex = [...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, '0')).join('');
+    return `pbkdf2:${saltHex}:${hashHex}`;
+  }
+
+  function timingSafeEqualStr(a, b) {
+    const sa = String(a || '');
+    const sb = String(b || '');
+    if (sa.length !== sb.length) return false;
+    let diff = 0;
+    for (let i = 0; i < sa.length; i++) diff |= sa.charCodeAt(i) ^ sb.charCodeAt(i);
+    return diff === 0;
+  }
+
+  async function verifyPasswordHash(password, storedHash) {
+    const stored = String(storedHash || '');
+    if (!stored || stored.startsWith('plain:')) return false;
+    if (stored.startsWith('pbkdf2:')) {
+      const parts = stored.split(':');
+      if (parts.length !== 3) return false;
+      const derived = await hashPassword(password, parts[1]);
+      return timingSafeEqualStr(derived, stored);
+    }
+    // Legacy SHA-256 fallback verification
+    if (!crypto?.subtle) return false;
+    const data = new TextEncoder().encode(`sm_v2:${String(password || '')}`);
+    const buf = await crypto.subtle.digest('SHA-256', data);
+    const legacyHex = [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+    return timingSafeEqualStr(legacyHex, stored);
   }
 
   function findAccountByEmail(email) {
@@ -228,7 +280,8 @@
       return;
     }
     const track = context.track || null;
-    const coverUrl = track?.cover || (context.artist === 'BONES' ? './assets/artists/bones-avatar.jpg' : './assets/weekly-discoveries-cover.jpg');
+    const rawCover = track?.cover || (context.artist === 'BONES' ? './assets/artists/bones-avatar.jpg' : './assets/weekly-discoveries-cover.jpg');
+    const coverUrl = safeImageUrl(rawCover) || './assets/weekly-discoveries-cover.jpg';
     const bgEl = $('#authGateBg');
     const covEl = $('#authGateCover');
     const titleEl = $('#authGateTitle');
@@ -416,8 +469,9 @@
     const btn = $('#profileButton');
     if (btn) {
       const name = getDisplayName();
-      if (userProfile.signedIn && userProfile.avatar) {
-        btn.innerHTML = `<img src="${userProfile.avatar}" alt="${esc(name)}" class="avatar-img">`;
+      const safeAvatar = safeImageUrl(userProfile.avatar);
+      if (userProfile.signedIn && safeAvatar) {
+        btn.innerHTML = `<img src="${esc(safeAvatar)}" alt="${esc(name)}" class="avatar-img">`;
         btn.classList.add('has-photo');
       } else {
         btn.textContent = (name.slice(0, 1) || 'S').toUpperCase();
@@ -880,7 +934,6 @@
             <div class="oauth-setup-body">
               <p>Вставь <b>Desktop OAuth Client ID</b> из Google Cloud Console — после этого кнопка будет открывать официальную страницу входа Google в Chrome/Safari с автоматическим возвратом в StevsMedia.</p>
               <input id="oauthQuickClientId" type="text" placeholder="1234567890-xxxx.apps.googleusercontent.com" value="${esc(cfg.clientId)}">
-              <input id="oauthQuickClientSecret" type="password" placeholder="Client Secret (если требуется Google Desktop)" value="${esc(cfg.clientSecret)}">
               <button type="button" class="auth-ghost-btn" id="oauthQuickSaveAndRun">Сохранить и открыть Google в браузере</button>
             </div>
           </details>
@@ -922,9 +975,8 @@
       });
       box.querySelector('#oauthQuickSaveAndRun')?.addEventListener('click', () => {
         const cid = ($('#oauthQuickClientId')?.value || '').trim();
-        const csec = ($('#oauthQuickClientSecret')?.value || '').trim();
         if (!cid) { toast('Вставь Google OAuth Client ID'); return; }
-        saveGoogleOAuthCfg(cid, csec);
+        saveGoogleOAuthCfg(cid);
         toast('Google OAuth Client ID сохранён');
         authStep = 0;
         startGoogleAuthFlow();
@@ -1301,12 +1353,12 @@
       const existing = findAccountByEmail(email);
       if (existing) {
         if (existing.provider === 'google' && !password) {
-          applySignedInAccount(existing);
+          void startGoogleAuthFlow();
           return;
         }
         if (existing.passwordHash) {
-          const checkHash = await hashPassword(password);
-          if (checkHash !== existing.passwordHash) {
+          const valid = await verifyPasswordHash(password, existing.passwordHash);
+          if (!valid) {
             authStatusMsg = 'Неверный пароль. Попробуй ещё раз.';
             renderAuthModal();
             return;
@@ -1585,8 +1637,8 @@
         <section class="profile-hero">
           <label class="profile-avatar-picker" title="Изменить фото профиля">
             <input type="file" id="profileAvatarFile" accept="image/*" hidden>
-            ${userProfile.avatar
-              ? `<img src="${userProfile.avatar}" alt="${esc(name)}">`
+            ${safeImageUrl(userProfile.avatar)
+              ? `<img src="${esc(safeImageUrl(userProfile.avatar))}" alt="${esc(name)}">`
               : `<span class="profile-avatar-letter">${esc((name.slice(0, 1) || 'S').toUpperCase())}</span>`}
             <span class="profile-avatar-overlay">
               <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
@@ -1743,7 +1795,7 @@
           <h2>Аккаунт</h2>
           <div class="settings-row">
             <div class="settings-account-mini">
-              <span class="settings-avatar-mini">${userProfile.avatar ? `<img src="${userProfile.avatar}" alt="">` : esc((getDisplayName().slice(0, 1) || 'S').toUpperCase())}</span>
+              <span class="settings-avatar-mini">${safeImageUrl(userProfile.avatar) ? `<img src="${esc(safeImageUrl(userProfile.avatar))}" alt="">` : esc((getDisplayName().slice(0, 1) || 'S').toUpperCase())}</span>
               <div>
                 <b>${esc(getDisplayName())} ${userProfile.provider === 'google' ? `<span class="settings-provider-tag">${GOOGLE_G_SVG} Google</span>` : ''}</b>
                 <small>${esc(userProfile.signedIn ? (userProfile.email || 'Вход выполнен') : 'Гостевой режим — войди для синхронизации')}</small>
@@ -1760,7 +1812,6 @@
             <div class="oauth-setup-body">
               <p>Для официального входа через окно Google в браузере вставь <b>Desktop OAuth Client ID</b> из Google Cloud Console (redirect URI на <code>http://127.0.0.1</code> работает автоматически).</p>
               <input id="stGoogleClientId" type="text" placeholder="1234567890-xxxx.apps.googleusercontent.com" value="${esc(getGoogleOAuthConfig().clientId)}">
-              <input id="stGoogleClientSecret" type="password" placeholder="Client Secret (если требуется)" value="${esc(getGoogleOAuthConfig().clientSecret)}">
               <div class="settings-row-actions">
                 <button type="button" class="auth-primary-btn small" id="stSaveGoogleOAuth">Сохранить Google OAuth</button>
               </div>
@@ -2091,9 +2142,8 @@
     root.querySelector('#stOpenAuthBtn')?.addEventListener('click', () => openAuthModal('signin'));
     root.querySelector('#stSaveGoogleOAuth')?.addEventListener('click', () => {
       const cid = (root.querySelector('#stGoogleClientId')?.value || '').trim();
-      const csec = (root.querySelector('#stGoogleClientSecret')?.value || '').trim();
-      saveGoogleOAuthCfg(cid, csec);
-      toast(cid ? 'Google OAuth сохранён — кнопка «Войти через Google» откроет браузер!' : 'Google OAuth сброшен');
+      saveGoogleOAuthCfg(cid);
+      toast(cid ? 'Google OAuth Client ID сохранён!' : 'Google OAuth сброшен');
       renderSettingsPage();
     });
 

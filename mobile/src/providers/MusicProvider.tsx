@@ -555,7 +555,8 @@ export function MusicProvider({ children }: PropsWithChildren) {
         if (u?.email) {
           const meta = u.user_metadata || {};
           const rawName = String(meta.full_name || meta.name || meta.username || '').trim();
-          const avatarUrl = String(meta.avatar_url || meta.picture || '').trim() || undefined;
+          const rawAvatar = String(meta.avatar_url || meta.picture || '').trim();
+          const avatarUrl = /^https:\/\//i.test(rawAvatar) ? rawAvatar : undefined;
           const provider = u.app_metadata?.provider === 'google' ? 'google' : 'email';
           setLocalProfile((prev) => {
             const sameUser = prev && prev.email === u.email ? prev : null;

@@ -171,21 +171,11 @@ export default function AccountScreen() {
   };
 
   const handleQrPair = () => {
-    const clean = qrCodeInput.trim().toUpperCase();
-    if (clean.length < 6) {
-      Alert.alert('Введи код с MacBook', 'Открой StevsMedia на MacBook → Экран входа → скопируй код под QR.');
-      return;
-    }
-    saveLocalProfile({
-      id: `paired-${Date.now()}`,
-      username: 'StevsOnE',
-      email: 'stevsone@stevsmedia.app',
-      provider: 'email',
-      totpEnabled: false,
-      totpSecret: null,
-    });
+    Alert.alert(
+      'Безопасная синхронизация',
+      'Для защиты аккаунта от подмены устройств вход выполняется только через Google или подтверждённый Gmail. Войди под тем же аккаунтом на iPhone и MacBook — StevsMedia Connect свяжет устройства автоматически.'
+    );
     setQrCodeInput('');
-    showToast(`Устройство связано с MacBook (${clean})`);
   };
 
   const activateTotp = () => {

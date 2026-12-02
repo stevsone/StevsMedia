@@ -1,14 +1,111 @@
-const { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, screen, shell, Tray } = require('electron');
+const {
+  app,
+  BrowserWindow,
+  globalShortcut,
+  ipcMain,
+  Menu,
+  nativeImage,
+  safeStorage,
+  screen,
+  session,
+  shell,
+  Tray
+} = require('electron');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
 const https = require('node:https');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 
 const GITHUB_OWNER = 'stevsone';
 const GITHUB_REPO = 'StevsMedia';
 const GITHUB_RELEASES_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
 const GITHUB_RELEASES_PAGE = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
+const TRUSTED_SUPABASE_HOST = 'jscitftgeeghztswzbfg.supabase.co';
+const TRUSTED_GITHUB_HOSTS = new Set([
+  'github.com',
+  'api.github.com',
+  'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com'
+]);
+const APP_ROOT_DIR = path.resolve(__dirname, '..');
+const APP_ROOT_FILE_URL = pathToFileURL(APP_ROOT_DIR).href.replace(/\/?$/, '/');
+
+const ALLOWED_PERMISSIONS = new Set(['notifications', 'clipboard-sanitized-write']);
+
+const DESKTOP_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https://lh3.googleusercontent.com https://*.googleusercontent.com https://*.supabase.co",
+  "media-src 'self' blob: data:",
+  "font-src 'self' data:",
+  "connect-src 'self' https://jscitftgeeghztswzbfg.supabase.co wss://jscitftgeeghztswzbfg.supabase.co https://api.github.com",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors 'none'",
+  "form-action 'self'"
+].join('; ');
+
+function escapeHtml(value = '') {
+  return String(value).replace(/[&<>"']/g, ch => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[ch]));
+}
+
+function isTrustedAppFrame(senderFrame) {
+  try {
+    const raw = String(senderFrame?.url || '');
+    if (!raw.startsWith('file://')) return false;
+    const normalized = new URL(raw).href;
+    return normalized.startsWith(APP_ROOT_FILE_URL);
+  } catch {
+    return false;
+  }
+}
+
+function assertIpcSender(event) {
+  if (!isTrustedAppFrame(event?.senderFrame)) {
+    throw new Error('Blocked untrusted IPC caller.');
+  }
+}
+
+function isAllowedExternalHttpsUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || '').trim());
+    return u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function isTrustedGithubUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || '').trim());
+    return u.protocol === 'https:' && TRUSTED_GITHUB_HOSTS.has(u.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+function isOfficialReleaseDownloadUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || '').trim());
+    if (u.protocol !== 'https:') return false;
+    const host = u.hostname.toLowerCase();
+    if (host === 'github.com') {
+      return u.pathname.startsWith(`/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/`);
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
 
 function parseSemver(ver) {
   return String(ver || '0.0.0')
@@ -36,17 +133,38 @@ function requestWithRedirects(url, headers = {}, hops = 0) {
       reject(new Error('Слишком много перенаправлений при загрузке с GitHub.'));
       return;
     }
-    const client = url.startsWith('http://') ? http : https;
-    const req = client.get(url, { headers: { 'User-Agent': `StevsMedia/${app.getVersion()}`, ...headers }, timeout: 15000 }, res => {
-      const code = res.statusCode || 0;
-      if ([301, 302, 303, 307, 308].includes(code) && res.headers.location) {
-        res.resume();
-        const nextUrl = new URL(res.headers.location, url).toString();
-        resolve(requestWithRedirects(nextUrl, headers, hops + 1));
-        return;
+    if (!isTrustedGithubUrl(url)) {
+      reject(new Error('Заблокирована загрузка с недоверенного хоста.'));
+      return;
+    }
+    const req = https.get(
+      url,
+      {
+        headers: { 'User-Agent': `StevsMedia/${app.getVersion()}`, ...headers },
+        timeout: 15000,
+        rejectUnauthorized: true
+      },
+      res => {
+        const code = res.statusCode || 0;
+        if ([301, 302, 303, 307, 308].includes(code) && res.headers.location) {
+          res.resume();
+          let nextUrl;
+          try {
+            nextUrl = new URL(res.headers.location, url).toString();
+          } catch {
+            reject(new Error('Некорректный адрес перенаправления.'));
+            return;
+          }
+          if (!isTrustedGithubUrl(nextUrl)) {
+            reject(new Error('Заблокировано перенаправление на сторонний домен.'));
+            return;
+          }
+          resolve(requestWithRedirects(nextUrl, headers, hops + 1));
+          return;
+        }
+        resolve(res);
       }
-      resolve(res);
-    });
+    );
     req.on('timeout', () => {
       req.destroy(new Error('Превышено время ожидания ответа от GitHub.'));
     });
@@ -54,16 +172,29 @@ function requestWithRedirects(url, headers = {}, hops = 0) {
   });
 }
 
-async function fetchGithubJson(url) {
-  const res = await requestWithRedirects(url, { Accept: 'application/vnd.github+json' });
+async function fetchGithubText(url, accept = 'text/plain') {
+  const res = await requestWithRedirects(url, { Accept: accept });
   const chunks = [];
-  for await (const chunk of res) chunks.push(chunk);
+  let total = 0;
+  for await (const chunk of res) {
+    total += chunk.length;
+    if (total > 2 * 1024 * 1024) {
+      res.destroy();
+      throw new Error('Ответ GitHub превысил допустимый размер.');
+    }
+    chunks.push(chunk);
+  }
   const raw = Buffer.concat(chunks).toString('utf8');
-  if (res.statusCode === 404) {
+  return { statusCode: res.statusCode || 0, raw };
+}
+
+async function fetchGithubJson(url) {
+  const { statusCode, raw } = await fetchGithubText(url, 'application/vnd.github+json');
+  if (statusCode === 404) {
     throw new Error('На GitHub ещё нет опубликованного релиза (.dmg). Сначала запусти сборку в Actions.');
   }
-  if (!res.statusCode || res.statusCode >= 400) {
-    throw new Error(`Ошибка GitHub API (${res.statusCode || 'network'})`);
+  if (!statusCode || statusCode >= 400) {
+    throw new Error(`Ошибка GitHub API (${statusCode || 'network'})`);
   }
   return JSON.parse(raw);
 }
@@ -76,10 +207,13 @@ async function downloadAssetFile(url, destPath, onProgress) {
   }
   const totalBytes = Number(res.headers['content-length']) || 0;
   let receivedBytes = 0;
+  const hasher = crypto.createHash('sha256');
+
   await new Promise((resolve, reject) => {
-    const out = fs.createWriteStream(destPath);
+    const out = fs.createWriteStream(destPath, { mode: 0o600 });
     res.on('data', chunk => {
       receivedBytes += chunk.length;
+      hasher.update(chunk);
       const percent = totalBytes > 0 ? Math.min(100, Math.round((receivedBytes / totalBytes) * 100)) : 0;
       onProgress?.({ percent, receivedBytes, totalBytes });
     });
@@ -95,6 +229,37 @@ async function downloadAssetFile(url, destPath, onProgress) {
     out.on('finish', () => out.close(() => resolve()));
     res.pipe(out);
   });
+
+  return hasher.digest('hex');
+}
+
+async function verifyReleaseChecksum(releaseDownloadUrl, assetFileName, actualSha256) {
+  try {
+    const checksumUrl = new URL('SHA256SUMS.txt', releaseDownloadUrl).toString();
+    if (!isOfficialReleaseDownloadUrl(checksumUrl)) return { verified: false, skipped: true };
+    const { statusCode, raw } = await fetchGithubText(checksumUrl, 'text/plain');
+    if (statusCode !== 200 || !raw.trim()) {
+      return { verified: false, skipped: true };
+    }
+    const targetBase = path.basename(assetFileName);
+    const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    for (const line of lines) {
+      const match = line.match(/^([a-fA-F0-9]{64})\s+\*?(.+)$/);
+      if (!match) continue;
+      const expectedHash = match[1].toLowerCase();
+      const listedName = path.basename(match[2].trim());
+      if (listedName === targetBase) {
+        return {
+          verified: expectedHash === String(actualSha256 || '').toLowerCase(),
+          skipped: false,
+          expectedHash
+        };
+      }
+    }
+    return { verified: false, skipped: true };
+  } catch {
+    return { verified: false, skipped: true };
+  }
 }
 
 let mainWindow = null;
@@ -152,7 +317,7 @@ function saveGeometry() {
   }
   try {
     fs.mkdirSync(app.getPath('userData'), { recursive: true });
-    fs.writeFileSync(geometryFile(), JSON.stringify(mainWindow.getBounds()));
+    fs.writeFileSync(geometryFile(), JSON.stringify(mainWindow.getBounds()), { encoding: 'utf8', mode: 0o600 });
   } catch {}
 }
 
@@ -175,6 +340,59 @@ function focusMainWindow() {
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
+}
+
+function hardenWebContents(wc, allowedFilePath) {
+  const expectedUrl = pathToFileURL(path.resolve(allowedFilePath)).href;
+
+  wc.on('will-navigate', (event, targetUrl) => {
+    try {
+      const normalized = new URL(targetUrl);
+      if (normalized.protocol === 'file:' && normalized.href.split('#')[0].split('?')[0] === expectedUrl) {
+        return;
+      }
+    } catch {}
+    event.preventDefault();
+  });
+
+  wc.on('will-attach-webview', event => {
+    event.preventDefault();
+  });
+
+  wc.setWindowOpenHandler(({ url }) => {
+    if (isAllowedExternalHttpsUrl(url)) {
+      shell.openExternal(url).catch(() => {});
+    }
+    return { action: 'deny' };
+  });
+}
+
+function configureSessionSecurity() {
+  const ses = session.defaultSession;
+  if (!ses) return;
+
+  ses.setPermissionRequestHandler((_webContents, permission, callback) => {
+    callback(ALLOWED_PERMISSIONS.has(permission));
+  });
+
+  if (typeof ses.setPermissionCheckHandler === 'function') {
+    ses.setPermissionCheckHandler((_webContents, permission) => {
+      return ALLOWED_PERMISSIONS.has(permission);
+    });
+  }
+
+  ses.webRequest.onHeadersReceived((details, callback) => {
+    if (details.url.startsWith('file://')) {
+      const headers = {
+        ...(details.responseHeaders || {}),
+        'Content-Security-Policy': [DESKTOP_CSP],
+        'X-Content-Type-Options': ['nosniff']
+      };
+      callback({ responseHeaders: headers });
+      return;
+    }
+    callback({ responseHeaders: details.responseHeaders });
+  });
 }
 
 function loadTrayIcon() {
@@ -213,6 +431,7 @@ function updateTrayTitle(state) {
 }
 
 function createTrayPopover() {
+  const menubarHtmlPath = path.join(__dirname, 'menubar.html');
   trayWindow = new BrowserWindow({
     width: 400,
     height: 224,
@@ -232,20 +451,26 @@ function createTrayPopover() {
       preload: path.join(__dirname, 'menubar-preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      webviewTag: false,
+      navigateOnDragDrop: false,
+      spellcheck: false
     }
   });
+
+  hardenWebContents(trayWindow.webContents, menubarHtmlPath);
 
   if (process.platform === 'darwin') {
     trayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   }
 
-  trayWindow.loadFile(path.join(__dirname, 'menubar.html'));
+  trayWindow.loadFile(menubarHtmlPath);
   trayWindow.webContents.on('did-finish-load', () => {
     trayWindow?.webContents.send('stevsmedia:menubar-state', latestPlaybackState);
   });
   trayWindow.on('blur', () => {
-    // Keep the mini player open when its action transfers focus to the main app.
     if (trayWindow && !trayWindow.isDestroyed() && trayWindow.isVisible() && !mainWindow?.isFocused()) {
       trayWindow.hide();
     }
@@ -370,6 +595,8 @@ function createWindow() {
   const isMac = process.platform === 'darwin';
   const isWin = process.platform === 'win32';
   const winIconPath = path.join(__dirname, '..', 'build', isWin ? 'icon.ico' : 'icon.png');
+  const indexHtmlPath = path.join(__dirname, '..', 'index.html');
+
   mainWindow = new BrowserWindow({
     ...readGeometry(),
     minWidth: 960,
@@ -392,16 +619,23 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      webviewTag: false,
+      navigateOnDragDrop: false,
+      spellcheck: false
     }
   });
   if (isWin) mainWindow.setMenuBarVisibility(false);
+
+  hardenWebContents(mainWindow.webContents, indexHtmlPath);
 
   mainWindow.once('ready-to-show', () => {
     mainWindow?.show();
   });
 
-  mainWindow.loadFile(path.join(__dirname, '..', 'index.html'));
+  mainWindow.loadFile(indexHtmlPath);
   mainWindow.on('resize', saveGeometry);
   mainWindow.on('move', saveGeometry);
   mainWindow.on('enter-full-screen', () => {
@@ -411,17 +645,13 @@ function createWindow() {
     mainWindow?.webContents.send('stevsmedia:fullscreen-changed', false);
   });
 
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/i.test(url)) shell.openExternal(url);
-    return { action: 'deny' };
-  });
-
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
 }
 
-ipcMain.handle('stevsmedia:set-fullscreen', (_event, enabled) => {
+ipcMain.handle('stevsmedia:set-fullscreen', (event, enabled) => {
+  assertIpcSender(event);
   if (!mainWindow || mainWindow.isDestroyed()) return false;
   const target = Boolean(enabled);
   if (mainWindow.isFullScreen() !== target) {
@@ -430,62 +660,114 @@ ipcMain.handle('stevsmedia:set-fullscreen', (_event, enabled) => {
   return target;
 });
 
-ipcMain.handle('stevsmedia:toggle-fullscreen', () => {
+ipcMain.handle('stevsmedia:toggle-fullscreen', event => {
+  assertIpcSender(event);
   if (!mainWindow || mainWindow.isDestroyed()) return false;
   const next = !mainWindow.isFullScreen();
   mainWindow.setFullScreen(next);
   return next;
 });
 
-ipcMain.handle('stevsmedia:get-app-version', () => app.getVersion());
+ipcMain.handle('stevsmedia:get-app-version', event => {
+  assertIpcSender(event);
+  return app.getVersion();
+});
 
-ipcMain.handle('stevsmedia:open-external', async (_event, targetUrl) => {
+ipcMain.handle('stevsmedia:open-external', async (event, targetUrl) => {
+  assertIpcSender(event);
   const safe = String(targetUrl || '').trim();
-  if (/^https?:\/\//i.test(safe)) {
+  if (isAllowedExternalHttpsUrl(safe)) {
     await shell.openExternal(safe);
     return true;
   }
   return false;
 });
 
-/* --- Persistent Auth & Accounts Store in userData --- */
+/* --- Encrypted Persistent Auth & Accounts Store in userData (Keychain / DPAPI) --- */
 const authStoreFile = () => path.join(app.getPath('userData'), 'stevsmedia-auth-store.json');
 
-ipcMain.handle('stevsmedia:auth-store-read', () => {
+function sanitizeAuthStorePayload(data) {
+  if (!data || typeof data !== 'object') return {};
+  const clean = { ...data };
+  // Never store any OAuth client secrets on disk
+  if (clean.googleOAuthCfg && typeof clean.googleOAuthCfg === 'object') {
+    clean.googleOAuthCfg = { clientId: String(clean.googleOAuthCfg.clientId || '').trim() };
+  }
+  return clean;
+}
+
+ipcMain.handle('stevsmedia:auth-store-read', event => {
+  assertIpcSender(event);
   try {
     if (!fs.existsSync(authStoreFile())) return null;
-    return JSON.parse(fs.readFileSync(authStoreFile(), 'utf8'));
+    const raw = fs.readFileSync(authStoreFile(), 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.v === 2 && typeof parsed.enc === 'string') {
+      if (!safeStorage.isEncryptionAvailable()) return null;
+      const decrypted = safeStorage.decryptString(Buffer.from(parsed.enc, 'base64'));
+      return sanitizeAuthStorePayload(JSON.parse(decrypted));
+    }
+    return sanitizeAuthStorePayload(parsed);
   } catch {
     return null;
   }
 });
 
-ipcMain.handle('stevsmedia:auth-store-write', (_event, data) => {
+ipcMain.handle('stevsmedia:auth-store-write', (event, data) => {
+  assertIpcSender(event);
   try {
+    const clean = sanitizeAuthStorePayload(data);
     fs.mkdirSync(app.getPath('userData'), { recursive: true });
-    fs.writeFileSync(authStoreFile(), JSON.stringify(data || {}, null, 2), 'utf8');
+    let serialized;
+    if (safeStorage.isEncryptionAvailable()) {
+      const encrypted = safeStorage.encryptString(JSON.stringify(clean));
+      serialized = JSON.stringify({ v: 2, enc: encrypted.toString('base64') });
+    } else {
+      serialized = JSON.stringify(clean);
+    }
+    fs.writeFileSync(authStoreFile(), serialized, { encoding: 'utf8', mode: 0o600 });
     return true;
   } catch {
     return false;
   }
 });
 
-/* --- Real Google OAuth 2.0 (PKCE + Loopback Callback Server) --- */
+/* --- Hardened HTTPS JSON Helper --- */
 function httpsJsonRequest(url, { method = 'GET', headers = {}, body = null } = {}) {
   return new Promise((resolve, reject) => {
-    const req = https.request(url, { method, headers, timeout: 15000 }, res => {
-      const chunks = [];
-      res.on('data', c => chunks.push(c));
-      res.on('end', () => {
-        const raw = Buffer.concat(chunks).toString('utf8');
-        try {
-          resolve({ status: res.statusCode || 0, data: JSON.parse(raw || '{}') });
-        } catch {
-          resolve({ status: res.statusCode || 0, data: { raw } });
-        }
-      });
-    });
-    req.on('timeout', () => req.destroy(new Error('Превышено время ожидания ответа от Google.')));
+    let parsed;
+    try {
+      parsed = new URL(url);
+      if (parsed.protocol !== 'https:') throw new Error('HTTPS required');
+    } catch {
+      reject(new Error('Разрешены только защищённые HTTPS-запросы.'));
+      return;
+    }
+    const req = https.request(
+      parsed,
+      { method, headers, timeout: 15000, rejectUnauthorized: true },
+      res => {
+        const chunks = [];
+        let total = 0;
+        res.on('data', c => {
+          total += c.length;
+          if (total > 1024 * 1024) {
+            req.destroy(new Error('Ответ сервера превысил лимит.'));
+            return;
+          }
+          chunks.push(c);
+        });
+        res.on('end', () => {
+          const raw = Buffer.concat(chunks).toString('utf8');
+          try {
+            resolve({ status: res.statusCode || 0, data: JSON.parse(raw || '{}') });
+          } catch {
+            resolve({ status: res.statusCode || 0, data: { raw } });
+          }
+        });
+      }
+    );
+    req.on('timeout', () => req.destroy(new Error('Превышено время ожидания ответа от сервера.')));
     req.on('error', reject);
     if (body) req.write(body);
     req.end();
@@ -494,14 +776,14 @@ function httpsJsonRequest(url, { method = 'GET', headers = {}, body = null } = {
 
 let activeOAuthServer = null;
 
-ipcMain.handle('stevsmedia:google-oauth', async (_event, options = {}) => {
+/* --- Real Google OAuth 2.0 (PKCE-only, XSS-safe Loopback Callback Server) --- */
+ipcMain.handle('stevsmedia:google-oauth', async (event, options = {}) => {
+  assertIpcSender(event);
   const clientId = String(options?.clientId || '').trim();
-  const clientSecret = String(options?.clientSecret || '').trim();
   if (!clientId) {
     return { ok: false, needsConfig: true, error: 'Не указан Google OAuth Client ID.' };
   }
 
-  // Close any previous pending OAuth listener
   if (activeOAuthServer) {
     try { activeOAuthServer.close(); } catch {}
     activeOAuthServer = null;
@@ -509,7 +791,7 @@ ipcMain.handle('stevsmedia:google-oauth', async (_event, options = {}) => {
 
   const codeVerifier = crypto.randomBytes(32).toString('base64url');
   const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
-  const stateToken = crypto.randomBytes(16).toString('hex');
+  const stateToken = crypto.randomBytes(24).toString('hex');
 
   return new Promise(resolve => {
     let settled = false;
@@ -522,26 +804,33 @@ ipcMain.handle('stevsmedia:google-oauth', async (_event, options = {}) => {
       resolve(payload);
     };
 
-    const htmlResultPage = (ok, title, subtitle) => `<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>${title} — StevsMedia</title><style>
+    const htmlResultPage = (ok, title, subtitle) => `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><title>${escapeHtml(title)} — StevsMedia</title><style>
       body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 0,#1f222d,#090a0e 65%);color:#fff;font-family:-apple-system,BlinkMacSystemFont,Inter,sans-serif}
       .card{max-width:420px;padding:34px 30px;border-radius:22px;background:rgba(20,22,28,.88);border:1px solid rgba(255,255,255,.14);text-align:center;box-shadow:0 24px 70px rgba(0,0,0,.65)}
       .badge{width:54px;height:54px;margin:0 auto 16px;border-radius:50%;display:grid;place-items:center;font-size:26px;background:${ok ? 'rgba(16,185,129,.2)' : 'rgba(225,29,72,.2)'};color:${ok ? '#34d399' : '#fb7185'};border:1px solid ${ok ? 'rgba(16,185,129,.5)' : 'rgba(225,29,72,.5)'}}
       h1{margin:0 0 10px;font-size:22px}p{margin:0;color:#aeb3c2;font-size:14px;line-height:1.5}
-    </style></head><body><div class="card"><div class="badge">${ok ? '✓' : '×'}</div><h1>${title}</h1><p>${subtitle}</p></div><script>setTimeout(()=>window.close(),1800)</script></body></html>`;
+    </style></head><body><div class="card"><div class="badge">${ok ? '✓' : '×'}</div><h1>${escapeHtml(title)}</h1><p>${escapeHtml(subtitle)}</p></div><script>setTimeout(()=>window.close(),1800)</script></body></html>`;
+
+    const secHeaders = {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY'
+    };
 
     const server = http.createServer(async (req, res) => {
       try {
         const reqUrl = new URL(req.url || '/', `http://127.0.0.1:${server.address().port}`);
         if (reqUrl.pathname !== '/oauth/callback') {
-          res.writeHead(404);
+          res.writeHead(404, { 'Cache-Control': 'no-store' });
           res.end('Not found');
           return;
         }
         const errParam = reqUrl.searchParams.get('error');
         const code = reqUrl.searchParams.get('code');
         const retState = reqUrl.searchParams.get('state');
-        if (errParam || !code || retState !== stateToken) {
-          res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
+        if (errParam || !code || !retState || retState !== stateToken) {
+          res.writeHead(400, secHeaders);
           res.end(htmlResultPage(false, 'Вход отменён', 'Можешь закрыть эту вкладку и вернуться в StevsMedia.'));
           focusMainWindow();
           finish({ ok: false, error: errParam === 'access_denied' ? 'Вход через Google отменён.' : 'Неверный ответ от Google OAuth.' });
@@ -556,7 +845,6 @@ ipcMain.handle('stevsmedia:google-oauth', async (_event, options = {}) => {
           grant_type: 'authorization_code',
           redirect_uri: redirectUri
         });
-        if (clientSecret) form.set('client_secret', clientSecret);
 
         const tokenRes = await httpsJsonRequest('https://oauth2.googleapis.com/token', {
           method: 'POST',
@@ -565,8 +853,8 @@ ipcMain.handle('stevsmedia:google-oauth', async (_event, options = {}) => {
         });
 
         if (tokenRes.status >= 400 || !tokenRes.data?.access_token) {
-          res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
-          res.end(htmlResultPage(false, 'Ошибка токена Google', tokenRes.data?.error_description || 'Проверь Google Client ID (тип: Desktop app).'));
+          res.writeHead(400, secHeaders);
+          res.end(htmlResultPage(false, 'Ошибка токена Google', tokenRes.data?.error_description || 'Проверь Google Client ID (PKCE).'));
           focusMainWindow();
           finish({ ok: false, error: tokenRes.data?.error_description || tokenRes.data?.error || 'Не удалось получить токен Google.' });
           return;
@@ -577,14 +865,14 @@ ipcMain.handle('stevsmedia:google-oauth', async (_event, options = {}) => {
         });
 
         if (userRes.status >= 400 || !userRes.data?.email) {
-          res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.writeHead(400, secHeaders);
           res.end(htmlResultPage(false, 'Ошибка профиля', 'Не удалось прочитать профиль Google.'));
           focusMainWindow();
           finish({ ok: false, error: 'Не удалось получить данные профиля Google.' });
           return;
         }
 
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.writeHead(200, secHeaders);
         res.end(htmlResultPage(true, 'Вход через Google выполнен', 'Возвращаемся в StevsMedia… Эту вкладку можно закрыть.'));
         focusMainWindow();
         finish({
@@ -598,7 +886,7 @@ ipcMain.handle('stevsmedia:google-oauth', async (_event, options = {}) => {
         });
       } catch (err) {
         try {
-          res.writeHead(500, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.writeHead(500, secHeaders);
           res.end(htmlResultPage(false, 'Ошибка входа', err?.message || 'Попробуй ещё раз.'));
         } catch {}
         focusMainWindow();
@@ -634,19 +922,34 @@ ipcMain.handle('stevsmedia:google-oauth', async (_event, options = {}) => {
   });
 });
 
-/* --- Supabase OAuth / Magic Link Loopback Receiver for Desktop (macOS & Windows) --- */
-ipcMain.handle('stevsmedia:supabase-oauth', async (_event, options = {}) => {
-  const supabaseUrl = String(options?.supabaseUrl || '').replace(/\/$/, '').trim();
+/* --- Hardened Supabase OAuth Loopback Receiver (Pinned Host + CSRF Nonce) --- */
+ipcMain.handle('stevsmedia:supabase-oauth', async (event, options = {}) => {
+  assertIpcSender(event);
+  const rawSupabaseUrl = String(options?.supabaseUrl || '').replace(/\/$/, '').trim();
   const supabaseAnonKey = String(options?.supabaseAnonKey || '').trim();
-  const provider = String(options?.provider || 'google').trim();
-  if (!supabaseUrl || !supabaseAnonKey) {
-    return { ok: false, error: 'Не заданы ключи Supabase.' };
+  const provider = String(options?.provider || 'google').trim().toLowerCase();
+
+  let supabaseUrl = '';
+  try {
+    const parsed = new URL(rawSupabaseUrl);
+    if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== TRUSTED_SUPABASE_HOST) {
+      return { ok: false, error: 'Недопустимый адрес сервера авторизации.' };
+    }
+    supabaseUrl = parsed.origin;
+  } catch {
+    return { ok: false, error: 'Некорректный адрес Supabase.' };
+  }
+
+  if (!supabaseAnonKey || !/^[a-z0-9_-]{2,24}$/.test(provider)) {
+    return { ok: false, error: 'Некорректные параметры входа.' };
   }
 
   if (activeOAuthServer) {
     try { activeOAuthServer.close(); } catch {}
     activeOAuthServer = null;
   }
+
+  const finishNonce = crypto.randomBytes(32).toString('hex');
 
   return new Promise(resolve => {
     let settled = false;
@@ -659,7 +962,7 @@ ipcMain.handle('stevsmedia:supabase-oauth', async (_event, options = {}) => {
       resolve(payload);
     };
 
-    const callbackPage = `<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Вход в StevsMedia</title><style>
+    const callbackPage = `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'"><title>Вход в StevsMedia</title><style>
       body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 0,#1f222d,#090a0e 65%);color:#fff;font-family:-apple-system,BlinkMacSystemFont,Inter,sans-serif}
       .card{max-width:420px;padding:34px 30px;border-radius:22px;background:rgba(20,22,28,.9);border:1px solid rgba(255,255,255,.14);text-align:center;box-shadow:0 24px 70px rgba(0,0,0,.65)}
       .badge{width:54px;height:54px;margin:0 auto 16px;border-radius:50%;display:grid;place-items:center;font-size:26px;background:rgba(16,185,129,.2);color:#34d399;border:1px solid rgba(16,185,129,.5)}
@@ -677,7 +980,14 @@ ipcMain.handle('stevsmedia:supabase-oauth', async (_event, options = {}) => {
           error: hash.get('error_description') || qs.get('error_description') || hash.get('error') || qs.get('error') || ''
         };
         try {
-          const r = await fetch('/auth/finish', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+          const r = await fetch('/auth/finish', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-StevsMedia-Nonce': '${finishNonce}'
+            },
+            body: JSON.stringify(payload)
+          });
           const j = await r.json();
           const b = document.getElementById('b'), t = document.getElementById('t'), s = document.getElementById('s');
           if (j.ok) {
@@ -696,21 +1006,49 @@ ipcMain.handle('stevsmedia:supabase-oauth', async (_event, options = {}) => {
     </script></body></html>`;
 
     const server = http.createServer((req, res) => {
-      const reqUrl = new URL(req.url || '/', `http://127.0.0.1:${server.address().port}`);
-      if (reqUrl.pathname === '/auth/callback') {
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      const port = server.address().port;
+      const expectedOrigin = `http://127.0.0.1:${port}`;
+      const reqUrl = new URL(req.url || '/', expectedOrigin);
+
+      if (reqUrl.pathname === '/auth/callback' && req.method === 'GET') {
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'X-Frame-Options': 'DENY'
+        });
         res.end(callbackPage);
         return;
       }
+
       if (reqUrl.pathname === '/auth/finish' && req.method === 'POST') {
+        const reqOrigin = String(req.headers.origin || '');
+        const reqNonce = String(req.headers['x-stevsmedia-nonce'] || '');
+        if (reqOrigin !== expectedOrigin || reqNonce !== finishNonce) {
+          res.writeHead(403, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify({ ok: false, error: 'Запрос отклонён системой безопасности.' }));
+          return;
+        }
+
         const chunks = [];
-        req.on('data', c => chunks.push(c));
+        let received = 0;
+        req.on('data', c => {
+          received += c.length;
+          if (received > 32768) {
+            res.writeHead(413, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+            res.end(JSON.stringify({ ok: false, error: 'Слишком большой запрос.' }));
+            req.destroy();
+            return;
+          }
+          chunks.push(c);
+        });
         req.on('end', async () => {
+          if (res.writableEnded) return;
           try {
             const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
             if (body.error || !body.access_token) {
               const errMsg = body.error || 'Вход через Google отменён или не завершён.';
-              res.writeHead(200, { 'Content-Type': 'application/json' });
+              res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
               res.end(JSON.stringify({ ok: false, error: errMsg }));
               focusMainWindow();
               finish({ ok: false, error: errMsg });
@@ -724,7 +1062,7 @@ ipcMain.handle('stevsmedia:supabase-oauth', async (_event, options = {}) => {
             });
             if (userRes.status >= 400 || !userRes.data?.email) {
               const errMsg = userRes.data?.msg || userRes.data?.message || 'Не удалось получить профиль пользователя.';
-              res.writeHead(200, { 'Content-Type': 'application/json' });
+              res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
               res.end(JSON.stringify({ ok: false, error: errMsg }));
               focusMainWindow();
               finish({ ok: false, error: errMsg });
@@ -732,18 +1070,18 @@ ipcMain.handle('stevsmedia:supabase-oauth', async (_event, options = {}) => {
             }
             const u = userRes.data;
             const meta = u.user_metadata || {};
-            const session = {
+            const sessionData = {
               access_token: body.access_token,
               refresh_token: body.refresh_token || '',
               expires_at: Math.floor(Date.now() / 1000) + (Number(body.expires_in) || 3600),
               user: u
             };
-            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
             res.end(JSON.stringify({ ok: true }));
             focusMainWindow();
             finish({
               ok: true,
-              session,
+              session: sessionData,
               user: {
                 id: u.id,
                 email: u.email,
@@ -753,7 +1091,7 @@ ipcMain.handle('stevsmedia:supabase-oauth', async (_event, options = {}) => {
               }
             });
           } catch (err) {
-            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
             res.end(JSON.stringify({ ok: false, error: err?.message || 'Ошибка обработки входа.' }));
             focusMainWindow();
             finish({ ok: false, error: err?.message || 'Ошибка обработки входа.' });
@@ -761,7 +1099,8 @@ ipcMain.handle('stevsmedia:supabase-oauth', async (_event, options = {}) => {
         });
         return;
       }
-      res.writeHead(404);
+
+      res.writeHead(404, { 'Cache-Control': 'no-store' });
       res.end('Not found');
     });
 
@@ -785,7 +1124,8 @@ ipcMain.handle('stevsmedia:supabase-oauth', async (_event, options = {}) => {
   });
 });
 
-ipcMain.handle('stevsmedia:check-for-updates', async () => {
+ipcMain.handle('stevsmedia:check-for-updates', async event => {
+  assertIpcSender(event);
   const currentVersion = app.getVersion();
   try {
     const release = await fetchGithubJson(GITHUB_RELEASES_API);
@@ -799,14 +1139,16 @@ ipcMain.handle('stevsmedia:check-for-updates', async () => {
          assets.find(a => /\.dmg$/i.test(a.name || '')) ||
          assets.find(a => /-mac\.zip$/i.test(a.name || '') || /\.zip$/i.test(a.name || '')));
     const updateAvailable = compareSemver(latestVersion, currentVersion) > 0;
+    const rawDownloadUrl = installerAsset?.browser_download_url || '';
+    const safeDownloadUrl = isOfficialReleaseDownloadUrl(rawDownloadUrl) ? rawDownloadUrl : GITHUB_RELEASES_PAGE;
     return {
       ok: true,
       currentVersion,
       latestVersion,
       updateAvailable,
       releaseName: release.name || `StevsMedia v${latestVersion}`,
-      releaseUrl: release.html_url || GITHUB_RELEASES_PAGE,
-      downloadUrl: installerAsset?.browser_download_url || release.html_url || GITHUB_RELEASES_PAGE,
+      releaseUrl: GITHUB_RELEASES_PAGE,
+      downloadUrl: safeDownloadUrl,
       assetName: installerAsset?.name || (isWin ? 'StevsMedia-Setup.exe' : 'StevsMedia.dmg'),
       assetSize: Number(installerAsset?.size) || 0,
       releaseNotes: String(release.body || '').trim(),
@@ -822,28 +1164,43 @@ ipcMain.handle('stevsmedia:check-for-updates', async () => {
   }
 });
 
-ipcMain.handle('stevsmedia:download-and-open-update', async (_event, payload) => {
+ipcMain.handle('stevsmedia:download-and-open-update', async (event, payload) => {
+  assertIpcSender(event);
   const url = String(payload?.url || '').trim();
-  if (!/^https:\/\/(?:github\.com|objects\.githubusercontent\.com)\//i.test(url)) {
-    return { ok: false, error: 'Недопустимый адрес загрузки обновления.' };
+  if (!isOfficialReleaseDownloadUrl(url)) {
+    return { ok: false, error: 'Заблокирован недоверенный адрес обновления (разрешён только официальный релиз StevsMedia).' };
   }
   const safeName = path.basename(String(payload?.fileName || 'StevsMedia.dmg').replace(/[^a-zA-Z0-9._-]/g, '_')) || 'StevsMedia.dmg';
+  if (!/\.(?:dmg|exe|zip)$/i.test(safeName)) {
+    return { ok: false, error: 'Недопустимый формат файла обновления.' };
+  }
   const destPath = path.join(app.getPath('downloads'), safeName);
   try {
-    await downloadAssetFile(url, destPath, progress => {
+    const actualSha256 = await downloadAssetFile(url, destPath, progress => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('stevsmedia:update-progress', progress);
       }
     });
+
+    const check = await verifyReleaseChecksum(url, safeName, actualSha256);
+    if (!check.skipped && !check.verified) {
+      try { fs.unlinkSync(destPath); } catch {}
+      return {
+        ok: false,
+        error: 'Проверка целостности SHA-256 не пройдена! Файл удалён для твоей безопасности.'
+      };
+    }
+
     const openErr = await shell.openPath(destPath);
     if (openErr) shell.showItemInFolder(destPath);
-    return { ok: true, filePath: destPath };
+    return { ok: true, filePath: destPath, sha256: actualSha256, checksumVerified: Boolean(check.verified) };
   } catch (err) {
     return { ok: false, error: err?.message || 'Ошибка загрузки обновления.' };
   }
 });
 
-ipcMain.on('stevsmedia:menubar-state-update', (_event, state) => {
+ipcMain.on('stevsmedia:menubar-state-update', (event, state) => {
+  if (!isTrustedAppFrame(event.senderFrame)) return;
   if (!state || typeof state !== 'object') return;
   latestPlaybackState = { ...latestPlaybackState, ...state };
   updateTrayTitle(latestPlaybackState);
@@ -852,15 +1209,18 @@ ipcMain.on('stevsmedia:menubar-state-update', (_event, state) => {
   }
 });
 
-ipcMain.on('stevsmedia:menubar-command', (_event, cmd) => {
+ipcMain.on('stevsmedia:menubar-command', (event, cmd) => {
+  if (!isTrustedAppFrame(event.senderFrame)) return;
   sendMenuBarCommandToMain(cmd);
 });
 
-ipcMain.on('stevsmedia:focus-main', () => {
+ipcMain.on('stevsmedia:focus-main', event => {
+  if (!isTrustedAppFrame(event.senderFrame)) return;
   focusMainWindow();
 });
 
 app.whenReady().then(() => {
+  configureSessionSecurity();
   buildMacAppMenu();
   createWindow();
   setupTray();
