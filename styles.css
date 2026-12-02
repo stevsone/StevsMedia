@@ -10843,3 +10843,789 @@ body.sm-v2[data-theme-mode="light"] .q-empty-note,
 body.sm-v2[data-theme-mode="light"] .q-more-note {
   color: #646c7f;
 }
+
+/* ============================================================================
+ * FULLSCREEN RIGHT TOOLS + MOBILE/TABLET SHELL BASE
+ * ============================================================================ */
+.fs-right-tools {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.fs-tool-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.78);
+}
+.fs-tool-btn:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.12);
+}
+.fs-tool-btn svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mobile-sidebar-backdrop {
+  display: none;
+}
+.mobile-nav {
+  display: none;
+}
+
+/* ============================================================================
+ * RESPONSIVE ENGINE — TABLET (768px – 1180px)
+ * ============================================================================ */
+@media (max-width: 1180px) {
+  body.sm-v2 .panel-resizer-right,
+  body.sm-v2 .now-playing-panel,
+  body.sm-v2 .now-playing-panel.collapsed {
+    display: none !important;
+  }
+
+  body.sm-v2 .sidebar {
+    width: 224px !important;
+    margin-left: 10px !important;
+  }
+  body.sm-v2 .panel-resizer-left {
+    left: 234px !important;
+  }
+  body.sm-v2 .main-area {
+    left: 240px !important;
+    right: 10px !important;
+    padding: 4px 18px 96px !important;
+  }
+
+  body.sm-v2.sidebar-collapsed .sidebar {
+    width: 72px !important;
+  }
+  body.sm-v2.sidebar-collapsed .panel-resizer-left {
+    left: 82px !important;
+  }
+  body.sm-v2.sidebar-collapsed .main-area {
+    left: 88px !important;
+    right: 10px !important;
+  }
+
+  body.sm-v2.sidebar-expanded .sidebar {
+    width: min(420px, calc(100vw - 20px)) !important;
+    z-index: 38 !important;
+  }
+
+  body.sm-v2 .topbar {
+    gap: 10px !important;
+    padding-inline: 12px !important;
+  }
+  body.sm-v2 .topbar-center {
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    transform: none !important;
+    flex: 1 1 auto !important;
+    width: auto !important;
+    max-width: 460px !important;
+    min-width: 0 !important;
+    margin: 0 auto !important;
+  }
+  body.sm-v2 .global-search kbd {
+    display: none !important;
+  }
+
+  body.sm-v2 .player-bar {
+    grid-template-columns: minmax(175px, 0.9fr) minmax(240px, 1.2fr) minmax(150px, 0.78fr) !important;
+    gap: 10px !important;
+    padding-inline: 14px !important;
+  }
+
+  body.sm-v2 .quick-access-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  body.sm-v2 .playlist-table-head,
+  body.sm-v2 .playlist-detail-rows .track-row {
+    grid-template-columns: 32px minmax(140px, 1.5fr) minmax(90px, 0.85fr) 56px minmax(92px, max-content) !important;
+    gap: 8px !important;
+  }
+  body.sm-v2 .playlist-detail-rows .row-added-date,
+  body.sm-v2 .playlist-detail-rows .row-listen-count,
+  body.sm-v2 .playlist-table-head .col-added,
+  body.sm-v2 .playlist-table-head .col-plays {
+    display: none !important;
+  }
+
+  body.sm-v2 .queue-drawer {
+    width: min(370px, calc(100vw - 24px)) !important;
+  }
+}
+
+/* Portrait Tablet (iPad 768px – 900px) */
+@media (min-width: 768px) and (max-width: 900px) {
+  body.sm-v2 .sidebar {
+    width: 204px !important;
+  }
+  body.sm-v2 .panel-resizer-left {
+    display: none !important;
+  }
+  body.sm-v2 .main-area {
+    left: 220px !important;
+    right: 10px !important;
+    padding: 4px 14px 96px !important;
+  }
+  body.sm-v2.sidebar-collapsed .main-area {
+    left: 88px !important;
+  }
+
+  body.sm-v2 .player-bar {
+    grid-template-columns: minmax(150px, 0.9fr) minmax(210px, 1.15fr) auto !important;
+    gap: 8px !important;
+    padding-inline: 12px !important;
+  }
+  body.sm-v2 .player-bar .volume-cluster #volumeBar {
+    display: none !important;
+  }
+
+  body.sm-v2 .st-theme-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  body.sm-v2 .profile-bento-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  body.sm-v2 .artist-hero.artist-hero-spotify {
+    padding: 20px 18px !important;
+    gap: 16px !important;
+  }
+  body.sm-v2 .artist-hero-avatar-wrap {
+    width: 112px !important;
+    height: 112px !important;
+  }
+  body.sm-v2 .playlist-hero.weekly-banner-hero,
+  body.sm-v2 .playlist-hero,
+  body.sm-v2 .album-hero {
+    padding: 20px 18px !important;
+    gap: 16px !important;
+  }
+  body.sm-v2 .guest-preview-bar {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 10px !important;
+  }
+}
+
+/* ============================================================================
+ * RESPONSIVE ENGINE — PHONE (<= 767px)
+ * ============================================================================ */
+@media (max-width: 767px) {
+  body.sm-v2 {
+    overflow: hidden;
+  }
+
+  /* 1. Compact Safe-Area Topbar */
+  body.sm-v2 .topbar {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    height: calc(56px + env(safe-area-inset-top, 0px)) !important;
+    padding: env(safe-area-inset-top, 0px) 10px 0 !important;
+    gap: 8px !important;
+    z-index: 30 !important;
+  }
+  body.sm-v2 .topbar-left {
+    margin-left: 0 !important;
+    gap: 4px !important;
+    flex: none !important;
+  }
+  body.sm-v2 .topbar .history-controls,
+  body.sm-v2 .topbar .home-shortcut,
+  body.sm-v2 .topbar #updatesButton,
+  body.sm-v2 .topbar #friendsButton {
+    display: none !important;
+  }
+  body.sm-v2 .topbar-center {
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    transform: none !important;
+    flex: 1 1 auto !important;
+    width: auto !important;
+    max-width: none !important;
+    min-width: 0 !important;
+    height: 38px !important;
+    margin: 0 !important;
+  }
+  body.sm-v2 .topbar-center .global-search {
+    height: 38px !important;
+    padding: 0 12px !important;
+    gap: 8px !important;
+  }
+  body.sm-v2 .topbar-center .global-search input {
+    font-size: 13px !important;
+  }
+  body.sm-v2 .topbar-center .global-search kbd,
+  body.sm-v2 .topbar-center .global-search .browse-icon-btn {
+    display: none !important;
+  }
+  body.sm-v2 .topbar-right {
+    gap: 6px !important;
+    flex: none !important;
+    margin-left: 0 !important;
+  }
+  body.sm-v2 .topbar-right .guest-header-signup {
+    display: none !important;
+  }
+  body.sm-v2 .topbar-right .guest-header-login {
+    height: 34px !important;
+    padding: 0 12px !important;
+    font-size: 12px !important;
+  }
+  body.sm-v2 #profileButton {
+    width: 34px !important;
+    height: 34px !important;
+  }
+
+  /* 2. Full-Width Scrollable Main Canvas */
+  body.sm-v2 .panel-resizer,
+  body.sm-v2 .now-playing-panel,
+  body.sm-v2 .now-playing-panel.collapsed {
+    display: none !important;
+  }
+  body.sm-v2 .main-area,
+  body.sm-v2.sidebar-collapsed .main-area,
+  body.sm-v2.now-panel-collapsed .main-area {
+    position: fixed !important;
+    top: calc(56px + env(safe-area-inset-top, 0px)) !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: calc(130px + env(safe-area-inset-bottom, 0px)) !important;
+    margin: 0 !important;
+    padding: 8px 14px 28px !important;
+    border-radius: 0 !important;
+    border-left: 0 !important;
+    border-right: 0 !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* 3. Slide-Over Mobile Library Drawer (real .sidebar) */
+  body.sm-v2 .mobile-sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 44;
+    background: rgba(4, 6, 10, 0.62);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+  body.sm-v2 .mobile-sidebar-backdrop[hidden] {
+    display: none !important;
+  }
+
+  body.sm-v2 .sidebar,
+  body.sm-v2.sidebar-collapsed .sidebar,
+  body.sm-v2.sidebar-expanded .sidebar {
+    display: flex !important;
+    flex-direction: column !important;
+    position: fixed !important;
+    top: calc(56px + env(safe-area-inset-top, 0px)) !important;
+    left: 0 !important;
+    bottom: calc(60px + env(safe-area-inset-bottom, 0px)) !important;
+    width: min(320px, 86vw) !important;
+    margin-left: 0 !important;
+    border-radius: 0 18px 18px 0 !important;
+    z-index: 46 !important;
+    transform: translateX(-106%) !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease !important;
+  }
+  body.sm-v2.mobile-sidebar-open .sidebar {
+    transform: translateX(0) !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    box-shadow: 16px 0 48px rgba(0, 0, 0, 0.56) !important;
+  }
+  body.sm-v2 .sidebar #sidebarExpandBtn,
+  body.sm-v2 .sidebar #sidebarCollapse {
+    display: none !important;
+  }
+
+  /* 4. Floating Spotify-Style Mobile Mini-Player Bar */
+  body.sm-v2 .player-bar {
+    position: fixed !important;
+    left: 8px !important;
+    right: 8px !important;
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px)) !important;
+    height: 60px !important;
+    min-height: 60px !important;
+    padding: 6px 10px 8px !important;
+    border-radius: 14px !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 6px !important;
+    z-index: 34 !important;
+    overflow: hidden !important;
+  }
+
+  body.sm-v2 .player-bar .now-playing {
+    order: 1 !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    gap: 9px !important;
+    cursor: pointer;
+  }
+  body.sm-v2 .player-bar .mini-cover {
+    width: 42px !important;
+    height: 42px !important;
+    border-radius: 8px !important;
+    flex: none !important;
+  }
+  body.sm-v2 .player-bar .track-meta {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+  }
+  body.sm-v2 .player-bar #playerTitle {
+    font-size: 13px !important;
+  }
+  body.sm-v2 .player-bar #playerArtist {
+    font-size: 11.5px !important;
+  }
+  body.sm-v2 .player-bar .connect-remote-banner {
+    display: none !important;
+  }
+  body.sm-v2 .player-bar #playerFavorite {
+    flex: none !important;
+    width: 32px !important;
+    height: 32px !important;
+  }
+
+  body.sm-v2 .player-bar .player-extra {
+    order: 2 !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 2px !important;
+    flex: none !important;
+  }
+  body.sm-v2 .player-bar .player-extra .volume-cluster,
+  body.sm-v2 .player-bar .player-extra #fullscreenButton {
+    display: none !important;
+  }
+  body.sm-v2 .player-bar .player-extra .player-tool {
+    width: 34px !important;
+    height: 34px !important;
+  }
+
+  body.sm-v2 .player-bar .player-controls {
+    order: 3 !important;
+    position: static !important;
+    flex: none !important;
+    width: auto !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 0 !important;
+  }
+  body.sm-v2 .player-bar .control-row {
+    gap: 0 !important;
+  }
+  body.sm-v2 .player-bar #shuffleBtn,
+  body.sm-v2 .player-bar #prevBtn,
+  body.sm-v2 .player-bar #nextBtn,
+  body.sm-v2 .player-bar #repeatBtn {
+    display: none !important;
+  }
+  body.sm-v2 .player-bar .main-play {
+    width: 36px !important;
+    height: 36px !important;
+    min-width: 36px !important;
+    font-size: 14px !important;
+  }
+
+  /* Thin live progress bar along the bottom edge of mobile mini-player */
+  body.sm-v2 .player-bar .progress-row {
+    position: absolute !important;
+    left: 10px !important;
+    right: 10px !important;
+    bottom: 0 !important;
+    height: 4px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    gap: 0 !important;
+    pointer-events: none !important;
+  }
+  body.sm-v2 .player-bar .progress-row span {
+    display: none !important;
+  }
+  body.sm-v2 .player-bar #seekBar {
+    width: 100% !important;
+    height: 3px !important;
+    margin: 0 !important;
+  }
+  body.sm-v2 .player-bar #seekBar::-webkit-slider-thumb {
+    width: 0 !important;
+    height: 0 !important;
+    opacity: 0 !important;
+  }
+
+  /* 5. Mobile Bottom Navigation Bar (5 Tabs) */
+  body.sm-v2 .mobile-nav {
+    display: grid !important;
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    align-items: center !important;
+    position: fixed !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    height: calc(58px + env(safe-area-inset-bottom, 0px)) !important;
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px)) !important;
+    z-index: 36 !important;
+    background: rgba(12, 13, 17, 0.94) !important;
+    border-top: 1px solid rgba(255, 255, 255, 0.08) !important;
+    backdrop-filter: blur(22px) saturate(150%) !important;
+    -webkit-backdrop-filter: blur(22px) saturate(150%) !important;
+  }
+  body.sm-v2 .mobile-nav button {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 3px !important;
+    height: 48px !important;
+    padding: 2px 2px !important;
+    border: 0 !important;
+    background: transparent !important;
+    color: #9298a7 !important;
+    font-family: inherit !important;
+    font-size: 10px !important;
+    font-weight: 650 !important;
+    letter-spacing: -0.01em !important;
+    cursor: pointer !important;
+    transition: color 0.16s ease, transform 0.14s ease !important;
+  }
+  body.sm-v2 .mobile-nav button svg {
+    width: 20px !important;
+    height: 20px !important;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: none;
+  }
+  body.sm-v2 .mobile-nav button.active {
+    color: var(--sm-accent, #e11d48) !important;
+  }
+  body.sm-v2 .mobile-nav button:active {
+    transform: scale(0.94);
+  }
+
+  /* 6. Mobile Sheets, Popovers, Strips & Guest Bar */
+  body.sm-v2 .queue-drawer {
+    top: calc(60px + env(safe-area-inset-top, 0px)) !important;
+    left: 8px !important;
+    right: 8px !important;
+    bottom: calc(130px + env(safe-area-inset-bottom, 0px)) !important;
+    width: auto !important;
+    z-index: 45 !important;
+  }
+
+  body.sm-v2 .connect-popover {
+    left: 8px !important;
+    right: 8px !important;
+    bottom: calc(130px + env(safe-area-inset-bottom, 0px)) !important;
+    width: auto !important;
+    max-height: 62dvh !important;
+    overflow-y: auto !important;
+    z-index: 45 !important;
+  }
+
+  body.sm-v2 .search-popover {
+    top: calc(58px + env(safe-area-inset-top, 0px)) !important;
+    left: 8px !important;
+    right: 8px !important;
+    width: auto !important;
+    max-width: none !important;
+    transform: none !important;
+    max-height: calc(100dvh - 196px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+    z-index: 45 !important;
+  }
+
+  body.sm-v2 .connect-active-strip {
+    left: 8px !important;
+    right: 8px !important;
+    bottom: calc(128px + env(safe-area-inset-bottom, 0px)) !important;
+    border-radius: 10px !important;
+    font-size: 11px !important;
+    padding: 5px 10px !important;
+  }
+
+  body.sm-v2 .guest-preview-bar {
+    left: 8px !important;
+    right: 8px !important;
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px)) !important;
+    padding: 12px 14px !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+    border-radius: 16px !important;
+    z-index: 38 !important;
+  }
+  body.sm-v2 .guest-preview-copy p {
+    font-size: 12px !important;
+    line-height: 1.4 !important;
+  }
+  body.sm-v2 .guest-preview-actions {
+    display: grid !important;
+    grid-template-columns: 1fr !important;
+    gap: 8px !important;
+  }
+  body.sm-v2 .guest-preview-google,
+  body.sm-v2 .guest-preview-signup {
+    width: 100% !important;
+    justify-content: center !important;
+  }
+
+  body.sm-v2 .toast {
+    bottom: calc(134px + env(safe-area-inset-bottom, 0px)) !important;
+    max-width: calc(100vw - 24px) !important;
+    font-size: 12px !important;
+  }
+
+  /* 7. Mobile Content Grids, Track Rows & Heroes */
+  body.sm-v2 .home-hero.hero-drift-stage {
+    height: auto !important;
+    min-height: 190px !important;
+    padding: 20px 16px !important;
+    border-radius: 16px !important;
+  }
+  body.sm-v2 .hero-sm-brand-img {
+    height: 54px !important;
+  }
+  body.sm-v2 .hero-tire-trail {
+    width: 190px !important;
+  }
+
+  body.sm-v2 .quick-access-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  body.sm-v2 .quick-access-card {
+    height: 56px !important;
+  }
+  body.sm-v2 .quick-access-cover {
+    width: 44px !important;
+    height: 44px !important;
+  }
+  body.sm-v2 .quick-access-copy b {
+    font-size: 12px !important;
+  }
+
+  body.sm-v2 .artist-discog-grid,
+  body.sm-v2 .browse-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+
+  body.sm-v2 .track-table-head,
+  body.sm-v2 .playlist-table-head {
+    display: none !important;
+  }
+  body.sm-v2 .track-row.spotify-track-row,
+  body.sm-v2 .playlist-detail-rows .track-row,
+  body.sm-v2 .artist-track-list .track-row {
+    grid-template-columns: 30px minmax(0, 1fr) auto !important;
+    gap: 8px !important;
+    padding: 8px 6px !important;
+  }
+  body.sm-v2 .track-row .row-album,
+  body.sm-v2 .track-row .row-added-date,
+  body.sm-v2 .track-row .row-listen-count,
+  body.sm-v2 .track-row .row-time,
+  body.sm-v2 .track-row .row-play-count {
+    display: none !important;
+  }
+  body.sm-v2 .track-row .row-right-cluster {
+    gap: 4px !important;
+  }
+  body.sm-v2 .track-row .row-favorite-circle,
+  body.sm-v2 .track-row .row-more-dots {
+    opacity: 1 !important;
+    width: 32px !important;
+    height: 32px !important;
+  }
+
+  body.sm-v2 .artist-hero.artist-hero-spotify,
+  body.sm-v2 .playlist-hero.weekly-banner-hero,
+  body.sm-v2 .playlist-hero,
+  body.sm-v2 .album-hero,
+  body.sm-v2 .favorite-hero {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    min-height: 0 !important;
+    padding: 18px 16px !important;
+    gap: 14px !important;
+    border-radius: 16px !important;
+  }
+  body.sm-v2 .artist-hero-avatar-wrap {
+    width: 96px !important;
+    height: 96px !important;
+  }
+  body.sm-v2 .artist-hero.artist-hero-spotify .artist-hero-content h1,
+  body.sm-v2 .weekly-banner-info h1,
+  body.sm-v2 .playlist-hero h1,
+  body.sm-v2 .album-hero h1,
+  body.sm-v2 .favorite-meta h2 {
+    font-size: clamp(24px, 7.2vw, 34px) !important;
+    line-height: 1.08 !important;
+  }
+  body.sm-v2 .playlist-cover-large,
+  body.sm-v2 .album-cover-large,
+  body.sm-v2 .favorite-cover {
+    width: 112px !important;
+    height: 112px !important;
+    max-width: 112px !important;
+  }
+  body.sm-v2 .library-toolbar,
+  body.sm-v2 .artist-toolbar,
+  body.sm-v2 .playlist-toolbar {
+    flex-wrap: wrap !important;
+    height: auto !important;
+    padding: 8px 4px !important;
+    gap: 10px !important;
+  }
+
+  /* 8. Profile & Settings Studio on Phones */
+  body.sm-v2 .profile-studio-hero {
+    flex-direction: column !important;
+    align-items: center !important;
+    text-align: center !important;
+    padding: 22px 16px !important;
+    gap: 14px !important;
+  }
+  body.sm-v2 .profile-avatar-picker {
+    width: 116px !important;
+    height: 116px !important;
+  }
+  body.sm-v2 .profile-hero-actions,
+  body.sm-v2 .profile-hero-stats {
+    justify-content: center !important;
+    flex-wrap: wrap !important;
+  }
+  body.sm-v2 .profile-bento-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+
+  body.sm-v2 .settings-hero-header {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 12px !important;
+  }
+  body.sm-v2 .settings-search-wrap {
+    width: 100% !important;
+    max-width: none !important;
+  }
+  body.sm-v2 .settings-card {
+    padding: 16px !important;
+    border-radius: 16px !important;
+  }
+  body.sm-v2 .st-theme-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+  body.sm-v2 .st-account-banner,
+  body.sm-v2 .st-row,
+  body.sm-v2 .settings-row {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 10px !important;
+  }
+  body.sm-v2 .st-account-actions {
+    width: 100% !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+  body.sm-v2 .eq-bands-grid {
+    gap: 6px !important;
+  }
+
+  /* 9. Fullscreen Now Playing Sheet on Phones */
+  body.sm-v2 .fullscreen-player {
+    padding: calc(14px + env(safe-area-inset-top, 0px)) 16px calc(22px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  body.sm-v2 .fs-header {
+    padding-inline: 0 !important;
+  }
+  body.sm-v2 .fs-brand-pill span:last-child {
+    font-size: 10px !important;
+  }
+  body.sm-v2 .fs-stage {
+    grid-template-columns: 1fr !important;
+    justify-items: center !important;
+    text-align: center !important;
+    gap: 16px !important;
+    padding: 10px 0 !important;
+  }
+  body.sm-v2 .fs-artwork-shell {
+    width: min(290px, 74vw, 38dvh) !important;
+    height: min(290px, 74vw, 38dvh) !important;
+  }
+  body.sm-v2 .fs-info-column {
+    align-items: center !important;
+    width: 100% !important;
+  }
+  body.sm-v2 .fs-info-column h1 {
+    font-size: clamp(22px, 6.4vw, 30px) !important;
+  }
+  body.sm-v2 .fs-visualizer {
+    height: 36px !important;
+    max-width: 280px !important;
+  }
+  body.sm-v2 .fs-dock {
+    padding-inline: 0 !important;
+    gap: 14px !important;
+  }
+  body.sm-v2 .fs-controls-row {
+    display: grid !important;
+    grid-template-columns: auto 1fr auto !important;
+    align-items: center !important;
+    gap: 8px !important;
+  }
+  body.sm-v2 .fs-transport-center {
+    gap: 10px !important;
+    justify-content: center !important;
+  }
+  body.sm-v2 .fs-volume-box {
+    display: none !important;
+  }
+  body.sm-v2 .fs-right-tools {
+    gap: 4px !important;
+  }
+
+  /* 10. Frost Light Mode Mobile Navigation & Drawer */
+  body.sm-v2[data-theme-mode="light"] .mobile-nav {
+    background: rgba(255, 255, 255, 0.94) !important;
+    border-top-color: rgba(15, 23, 42, 0.1) !important;
+    box-shadow: 0 -8px 26px rgba(15, 23, 42, 0.08) !important;
+  }
+  body.sm-v2[data-theme-mode="light"] .mobile-nav button {
+    color: #5b6376 !important;
+  }
+  body.sm-v2[data-theme-mode="light"] .mobile-nav button.active {
+    color: var(--sm-accent, #e11d48) !important;
+  }
+  body.sm-v2[data-theme-mode="light"] .mobile-sidebar-backdrop {
+    background: rgba(15, 23, 42, 0.34);
+  }
+}
