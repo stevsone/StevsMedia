@@ -77,6 +77,15 @@ create policy "Users manage their own StevsMedia playback state"
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
+-- Explicit privileges for signed-in users & full replica identity for Realtime filters
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.user_library to authenticated;
+grant select, insert, update, delete on public.user_devices to authenticated;
+grant select, insert, update, delete on public.playback_state to authenticated;
+
+alter table public.playback_state replica identity full;
+alter table public.user_devices replica identity full;
+
 -- Enable Supabase Realtime for instant cross-device handoff & remote controls
 do $$
 begin
