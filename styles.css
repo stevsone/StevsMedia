@@ -8418,3 +8418,268 @@ html.platform-win32 #snippetPlayer .snippet-topbar {
   padding-right: 140px !important;
 }
 .now-panel-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:12px 0 10px;padding:4px;border:1px solid #ffffff14;border-radius:12px;background:#ffffff08}.now-panel-tabs button{min-width:0;padding:9px 5px;border:0;border-radius:9px;background:transparent;color:#a8abb3;font-family:inherit;font-size:12px;font-weight:600;cursor:pointer}.now-panel-tabs button.selected{background:#ffffff18;color:#fff}.now-panel-tab-content{min-height:44px}.now-panel-tab-content[hidden]{display:none!important}.now-panel-tab-content .panel-section-title{margin:8px 0}.panel-track-facts{display:grid;gap:8px;padding:13px;border:1px solid #ffffff12;border-radius:12px;background:#ffffff06}.panel-track-facts b{font-size:13px}.panel-track-facts span{color:#a7a9b0;font-size:12px}
+
+/* ============================================================================
+ * SPOTIFY-STYLE FROSTED TRANSLUCENT SEARCH POPOVER
+ * Keeps active page visible behind a frosted obsidian glass overlay
+ * ============================================================================ */
+#globalSearch::-webkit-search-cancel-button,
+#globalSearch::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.global-search .global-search-clear {
+  display: grid;
+  place-items: center;
+  flex: 0 0 24px;
+  width: 24px !important;
+  height: 24px !important;
+  padding: 0 !important;
+  margin-right: 2px;
+  border: 0 !important;
+  border-left: 0 !important;
+  border-radius: 50% !important;
+  background: rgba(255, 255, 255, 0.1) !important;
+  color: rgba(255, 255, 255, 0.85) !important;
+  font-size: 16px !important;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+
+.global-search .global-search-clear[hidden] {
+  display: none !important;
+}
+
+.global-search .global-search-clear:hover {
+  background: rgba(255, 255, 255, 0.2) !important;
+  color: #ffffff !important;
+  transform: scale(1.06);
+}
+
+.global-search.search-open {
+  border-color: rgba(255, 255, 255, 0.28) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sm-accent, #ffffff) 26%, transparent), 0 8px 28px rgba(0, 0, 0, 0.42) !important;
+}
+
+.search-popover {
+  position: fixed;
+  z-index: 980;
+  max-height: min(72vh, 560px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 12px 10px 10px;
+  border-radius: 16px;
+  background: linear-gradient(165deg, rgba(22, 24, 31, 0.72), rgba(11, 13, 18, 0.78));
+  backdrop-filter: blur(36px) saturate(165%);
+  -webkit-backdrop-filter: blur(36px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow:
+    0 28px 72px rgba(0, 0, 0, 0.74),
+    0 4px 16px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  color: #f4f5f7;
+  animation: searchPopIn 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+
+.search-popover[hidden] {
+  display: none !important;
+}
+
+@keyframes searchPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.search-pop-section + .search-pop-section {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.search-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 10px 8px;
+}
+
+.search-pop-head > span {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #f4f5f7;
+}
+
+.search-pop-clear-all {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.78);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 11px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.search-pop-clear-all:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.26);
+  color: #ffffff;
+}
+
+.search-pop-list {
+  display: grid;
+  gap: 2px;
+}
+
+.search-pop-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 10px;
+  transition: background 0.14s ease;
+}
+
+.search-pop-row:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.search-pop-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.search-pop-art {
+  flex: 0 0 46px;
+  width: 46px;
+  height: 46px;
+  border-radius: 8px;
+  background-size: cover;
+  background-position: center;
+  background-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36), inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+}
+
+.search-pop-art.is-circle {
+  border-radius: 50%;
+  background-position: center 22%;
+}
+
+.search-pop-art.is-fallback {
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.72);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.04));
+}
+
+.search-pop-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.search-pop-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: #ffffff;
+  line-height: 1.25;
+}
+
+.search-pop-title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-pop-title .verified-seal-svg {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+}
+
+.search-pop-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  color: rgba(208, 212, 222, 0.76);
+}
+
+.search-pop-sub > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-pop-dur {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(185, 190, 204, 0.72);
+  padding-left: 6px;
+}
+
+.search-pop-remove {
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  margin-right: 6px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.52);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.search-pop-remove:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.search-pop-empty {
+  padding: 26px 14px;
+  text-align: center;
+  font-size: 13px;
+  color: rgba(204, 208, 220, 0.78);
+}
+
+.search-pop-empty b {
+  color: #ffffff;
+}
