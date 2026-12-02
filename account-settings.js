@@ -37,10 +37,10 @@
   ];
 
   const DEFAULT_PROFILE = {
-    signedIn: true,
-    name: 'StevsOnE',
-    email: 'stevsone@stevsmedia.app',
-    provider: 'email',
+    signedIn: false,
+    name: '',
+    email: '',
+    provider: '',
     gender: '',
     birthDate: { day: '', month: '', year: '' },
     marketingOptIn: false,
@@ -82,6 +82,11 @@
   }
 
   let userProfile = loadJson(PROFILE_KEY, DEFAULT_PROFILE);
+  // Migrate legacy auto-signed-in demo placeholder into clean Spotify-style guest state
+  if (userProfile.email === 'stevsone@stevsmedia.app' && !localStorage.getItem('stevsmedia-auth-session')) {
+    userProfile = { ...DEFAULT_PROFILE };
+    try { localStorage.setItem(PROFILE_KEY, JSON.stringify(userProfile)); } catch {}
+  }
   let appPrefs = loadJson(PREFS_KEY, DEFAULT_PREFS);
   let accountsDb = (() => {
     try {
@@ -186,7 +191,78 @@
       persistAuthDiskStore();
     }
     syncProfileAvatarUI();
+    syncGuestAuthUI();
   }
+
+  function isStevsAuthenticated() {
+    if (window.stevsCloudAuth?.getUser?.()?.id) return true;
+    try {
+      const raw = JSON.parse(localStorage.getItem('stevsmedia-auth-session') || 'null');
+      if (raw?.access_token && raw?.user?.id) return true;
+    } catch {}
+    return Boolean(userProfile.signedIn && userProfile.email && userProfile.email !== 'stevsone@stevsmedia.app');
+  }
+  window.isStevsAuthenticated = isStevsAuthenticated;
+
+  function syncGuestAuthUI() {
+    const authed = isStevsAuthenticated();
+    document.body.classList.toggle('auth-guest', !authed);
+    const guestHdr = $('#guestHeaderActions');
+    const profBtn = $('#profileButton');
+    const previewBar = $('#guestPreviewBar');
+    if (guestHdr) guestHdr.hidden = authed;
+    if (profBtn) profBtn.hidden = !authed;
+    if (previewBar) previewBar.hidden = authed;
+    if (!authed) {
+      window.stevsPlayerApi?.pauseLocal?.();
+      const strip = $('#connectActiveStrip');
+      if (strip) strip.hidden = true;
+    }
+  }
+  window.syncGuestAuthUI = syncGuestAuthUI;
+
+  function openAuthGate(context = {}) {
+    const dlg = $('#authGateDialog');
+    if (!dlg) {
+      openAuthModal('signup');
+      return;
+    }
+    const track = context.track || null;
+    const coverUrl = track?.cover || (context.artist === 'BONES' ? './assets/artists/bones-avatar.jpg' : './assets/weekly-discoveries-cover.jpg');
+    const bgEl = $('#authGateBg');
+    const covEl = $('#authGateCover');
+    const titleEl = $('#authGateTitle');
+    const subEl = $('#authGateSub');
+
+    if (bgEl) bgEl.style.backgroundImage = `url('${coverUrl}')`;
+    if (covEl) covEl.style.backgroundImage = `url('${coverUrl}')`;
+
+    if (titleEl) {
+      if (track?.title) titleEl.textContent = `Начни слушать «${track.title}» бесплатно`;
+      else if (context.action === 'connect') titleEl.textContent = 'Единый аккаунт для всех устройств';
+      else if (context.action === 'favorite' || context.action === 'follow') titleEl.textContent = 'Сохраняй любимую музыку в свой аккаунт';
+      else titleEl.textContent = 'Начни слушать с бесплатным аккаунтом StevsMedia';
+    }
+    if (subEl) {
+      if (context.action === 'connect') {
+        subEl.textContent = 'Войди через Google или Gmail на iPhone, Android, сайте и MacBook — управляй паузой и переключай звук с одной секунды.';
+      } else if (track?.artist) {
+        subEl.textContent = `Войди через Google или Gmail, чтобы слушать ${track.artist} без ограничений и переключать звук между телефоном и компьютером.`;
+      } else {
+        subEl.textContent = 'Войди через Google или Gmail бесплатно, чтобы слушать все треки BONES, сохранять плейлисты и синхронизировать устройства.';
+      }
+    }
+    if (!dlg.open) dlg.showModal();
+  }
+  window.openAuthGate = openAuthGate;
+
+  function requireStevsAuth(context = {}) {
+    if (isStevsAuthenticated()) return true;
+    window.stevsPlayerApi?.pauseLocal?.();
+    openAuthGate(context);
+    return false;
+  }
+  window.requireStevsAuth = requireStevsAuth;
 
   // Hydrate persistent Electron userData store at boot so accounts survive restarts & cache clears
   (async function hydrateFromElectronStore() {
@@ -215,10 +291,12 @@
       }
       if (disk.userProfile && typeof disk.userProfile === 'object') {
         const localSaved = localStorage.getItem(PROFILE_KEY);
-        if (!localSaved) {
+        const isLegacyDemo = disk.userProfile.email === 'stevsone@stevsmedia.app' && !localStorage.getItem('stevsmedia-auth-session');
+        if (!localSaved && !isLegacyDemo && disk.userProfile.signedIn) {
           userProfile = { ...DEFAULT_PROFILE, ...disk.userProfile };
           try { localStorage.setItem(PROFILE_KEY, JSON.stringify(userProfile)); } catch {}
           syncProfileAvatarUI();
+          syncGuestAuthUI();
         }
       }
     } catch {}
@@ -403,6 +481,7 @@
         setTimeout(() => window.stevsTriggerUpdateCheck?.(), 140);
       } else if (action === 'signout') {
         if (userProfile.signedIn || (typeof cloudUser !== 'undefined' && cloudUser)) {
+          window.stevsPlayerApi?.pauseLocal?.();
           if (typeof storeCloudSession === 'function') storeCloudSession(null);
           userProfile.signedIn = false;
           saveProfile();
@@ -2421,7 +2500,43 @@
     if (lbl) lbl.textContent = `${pct}%`;
   });
 
-  // Boot sync
+  // Boot sync & Spotify-style Auth Gate + Guest Bar bindings
+  $('#authGateClose')?.addEventListener('click', () => $('#authGateDialog')?.close());
+  $('#authGateDialog')?.addEventListener('click', e => {
+    if (e.target === e.currentTarget) e.currentTarget.close();
+  });
+  $('#authGateGoogleBtn')?.addEventListener('click', () => {
+    $('#authGateDialog')?.close();
+    openAuthModal('signin');
+    void startGoogleAuthFlow();
+  });
+  $('#authGateGmailBtn')?.addEventListener('click', () => {
+    $('#authGateDialog')?.close();
+    openAuthModal('signup');
+    otpSent = false;
+    authStep = 'email-otp';
+    authStatusMsg = '';
+    renderAuthModal();
+  });
+  $('#authGateSignInLink')?.addEventListener('click', () => {
+    $('#authGateDialog')?.close();
+    openAuthModal('signin');
+  });
+  $('#guestHeaderSignup')?.addEventListener('click', () => openAuthModal('signup'));
+  $('#guestHeaderLogin')?.addEventListener('click', () => openAuthModal('signin'));
+  $('#guestBarSignupBtn')?.addEventListener('click', () => openAuthModal('signup'));
+  $('#guestBarGoogleBtn')?.addEventListener('click', () => {
+    openAuthModal('signin');
+    void startGoogleAuthFlow();
+  });
+  window.addEventListener('stevsmedia:auth-changed', () => {
+    syncGuestAuthUI();
+    if (isStevsAuthenticated() && $('#authGateDialog')?.open) {
+      $('#authGateDialog').close();
+    }
+  });
+
   applyRuntimePrefs();
+  syncGuestAuthUI();
   syncProfileAvatarUI();
 })();
