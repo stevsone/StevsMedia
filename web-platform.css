@@ -450,7 +450,59 @@ body.web-download-open { overflow: hidden; }
   color: #a1a7b6;
 }
 
+@media (max-width: 1120px) {
+  .web-brand-tag {
+    display: none;
+  }
+  .web-download-cta {
+    padding: 0 11px;
+    gap: 6px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 960px) {
+  body.web-platform .topbar {
+    padding-left: 12px !important;
+    padding-right: 12px !important;
+  }
+  .web-brand-pill {
+    padding: 0 9px;
+    margin-right: 2px;
+  }
+  .web-brand-pill span {
+    display: none;
+  }
+  .web-download-cta .web-dl-label {
+    display: none;
+  }
+  .web-download-cta {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    margin-right: 0;
+    justify-content: center;
+  }
+}
+
 @media (max-width: 680px) {
+  body.web-platform .topbar {
+    padding-left: 10px !important;
+    padding-right: 10px !important;
+  }
+  .web-brand-pill {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  .web-brand-pill img {
+    height: 15px;
+  }
+  .web-download-cta {
+    width: 34px;
+    height: 34px;
+  }
   .web-download-modal { padding: 8px; }
   .web-dl-dialog { max-height: calc(100dvh - 16px); border-radius: 18px; }
   .web-dl-cards { grid-template-columns: minmax(0, 1fr); gap: 12px; }
@@ -464,4 +516,31 @@ body.web-download-open { overflow: hidden; }
   .web-mobile-cards { grid-template-columns:minmax(0,1fr); gap:12px; }
   .web-mobile-card { padding:18px; }
   .web-mobile-card .web-os-meta-note { min-height:0; }
+}
+
+/* Frost Light Mode for Web Header Pills & Download Modal */
+body.sm-v2[data-theme-mode="light"] .web-brand-pill {
+  background: rgba(15, 23, 42, 0.06);
+  border-color: rgba(15, 23, 42, 0.12);
+  color: #11141d;
+}
+body.sm-v2[data-theme-mode="light"] .web-brand-pill:hover {
+  background: rgba(15, 23, 42, 0.11);
+}
+body.sm-v2[data-theme-mode="light"] .web-brand-pill img {
+  filter: invert(1);
+}
+body.sm-v2[data-theme-mode="light"] .web-brand-tag {
+  color: var(--sm-accent);
+  background: color-mix(in srgb, var(--sm-accent) 14%, transparent);
+}
+body.sm-v2[data-theme-mode="light"] .web-download-cta {
+  background: color-mix(in srgb, var(--sm-accent) 12%, rgba(255, 255, 255, 0.85));
+  border-color: color-mix(in srgb, var(--sm-accent) 38%, rgba(15, 23, 42, 0.14));
+  color: #11141d;
+}
+body.sm-v2[data-theme-mode="light"] .web-download-cta:hover {
+  background: var(--sm-accent);
+  border-color: var(--sm-accent);
+  color: #ffffff;
 }

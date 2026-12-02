@@ -1374,7 +1374,8 @@
   async function openFullscreenPlayer() {
     const overlay = $('#fullscreenPlayer');
     if (!overlay) return;
-    const alreadyOsFs = window.innerWidth >= (window.screen?.width || 0) - 2 && window.innerHeight >= (window.screen?.height || 0) - 2;
+    const isMobileOrTablet = window.innerWidth <= 960 || window.matchMedia?.('(pointer: coarse)')?.matches;
+    const alreadyOsFs = isMobileOrTablet || (window.innerWidth >= (window.screen?.width || 0) - 2 && window.innerHeight >= (window.screen?.height || 0) - 2);
     fsEnteredOsFullscreen = !alreadyOsFs;
     overlay.hidden = false;
     requestAnimationFrame(() => overlay.classList.add('open'));
@@ -1383,7 +1384,7 @@
     drawFsVisualizer();
     if (window.stevsmediaDesktop?.setFullscreen) {
       await window.stevsmediaDesktop.setFullscreen(true).catch(() => {});
-    } else if (!document.fullscreenElement) {
+    } else if (!isMobileOrTablet && !document.fullscreenElement) {
       document.documentElement.requestFullscreen?.().catch(() => {});
     }
   }
@@ -1422,6 +1423,79 @@
   $('#fsShuffle')?.addEventListener('click', () => { $('#shuffleBtn')?.click(); syncFullscreenPlayerUI(); });
   $('#fsRepeat')?.addEventListener('click', () => { $('#repeatBtn')?.click(); syncFullscreenPlayerUI(); });
   $('#fsFavorite')?.addEventListener('click', () => { $('#playerFavorite')?.click(); syncFullscreenPlayerUI(); });
+  $('#fsQueueBtn')?.addEventListener('click', () => {
+    closeFullscreenPlayer();
+    setTimeout(() => openQueueDrawer('queue'), 90);
+  });
+  $('#fsConnectBtn')?.addEventListener('click', () => {
+    closeFullscreenPlayer();
+    setTimeout(() => $('#connectButton')?.click(), 90);
+  });
+
+  /* =========================================================================
+   * 7D. MOBILE & TABLET NAVIGATION DRAWER + MINI-PLAYER TAP GESTURE
+   * ========================================================================= */
+  function setMobileSidebarOpen(open) {
+    const isPhone = window.innerWidth <= 767;
+    const active = Boolean(open) && isPhone;
+    document.body.classList.toggle('mobile-sidebar-open', active);
+    const backdrop = $('#mobileSidebarBackdrop');
+    if (backdrop) backdrop.hidden = !active;
+    const libBtn = $('#mobileLibraryBtn');
+    if (libBtn) {
+      libBtn.classList.toggle('active', active);
+      libBtn.setAttribute('aria-expanded', String(active));
+    }
+    if (active) {
+      closeQueueDrawer();
+      const connectPop = $('#connectPopover');
+      if (connectPop && !connectPop.hidden) {
+        connectPop.hidden = true;
+        $('#connectButton')?.setAttribute('aria-expanded', 'false');
+      }
+    }
+  }
+  window.setMobileSidebarOpen = setMobileSidebarOpen;
+
+  $('#mobileLibraryBtn')?.addEventListener('click', event => {
+    event.stopPropagation();
+    if (window.innerWidth <= 767) {
+      setMobileSidebarOpen(!document.body.classList.contains('mobile-sidebar-open'));
+    } else if (typeof setPage === 'function') {
+      setPage('library');
+    }
+  });
+  $('#mobileSidebarBackdrop')?.addEventListener('click', () => setMobileSidebarOpen(false));
+  $('#playlistNav')?.addEventListener('click', event => {
+    if (window.innerWidth <= 767 && event.target.closest('button')) {
+      setMobileSidebarOpen(false);
+    }
+  });
+  $('.mobile-nav')?.addEventListener('click', event => {
+    const pageBtn = event.target.closest('button[data-page]');
+    if (pageBtn) {
+      setMobileSidebarOpen(false);
+      closeQueueDrawer();
+    }
+  });
+  window.addEventListener('resize', () => {
+    if (window.innerWidth > 767 && document.body.classList.contains('mobile-sidebar-open')) {
+      setMobileSidebarOpen(false);
+    }
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && document.body.classList.contains('mobile-sidebar-open')) {
+      setMobileSidebarOpen(false);
+    }
+  });
+
+  // On phones & compact tablets, tapping the mini-player cover/title opens Fullscreen Now Playing
+  $('.player-bar .now-playing')?.addEventListener('click', event => {
+    if (window.innerWidth > 900) return;
+    if (event.target.closest('button') || event.target.closest('[data-artist-name]')) return;
+    if (!activeTrackId) return;
+    openFullscreenPlayer();
+  });
   $('#fsVolume')?.addEventListener('input', event => {
     $('#volumeBar').value = event.currentTarget.value;
     $('#volumeBar').dispatchEvent(new Event('input'));
