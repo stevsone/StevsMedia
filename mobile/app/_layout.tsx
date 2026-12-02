@@ -1,5 +1,6 @@
 import { DarkTheme, ThemeProvider, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { AuthGateModal } from '../components/AuthGateModal';
 import { CreateSheet } from '../components/CreateSheet';
 import { NowPlayingModal } from '../components/NowPlayingModal';
 import { ProfileDrawer } from '../components/ProfileDrawer';
@@ -34,6 +35,7 @@ export default function RootLayout() {
         <CreateSheet />
         <NowPlayingModal />
         <QueueAndConnectModals />
+        <AuthGateModal />
       </ThemeProvider>
     </MusicProvider>
   );

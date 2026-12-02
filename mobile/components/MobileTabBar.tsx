@@ -4,8 +4,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Tabs } from 'expo-router';
 import type { ComponentProps } from 'react';
 import { useMusic } from '../src/providers/MusicProvider';
-import { theme } from '../src/theme';
-import { AppIcon, IconName } from './Icons';
+import { accentTextColor, hexToRgba, theme } from '../src/theme';
+import { AppIcon, IconName, SmLogoMark } from './Icons';
 
 type MobileTabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 
@@ -38,13 +38,16 @@ export function MobileTabBar({ state, navigateToTab }: MobileTabBarProps) {
     setPlayerSheetOpen,
     setConnectSheetOpen,
     setCreateSheetOpen,
-    connectDevices,
-    activeDeviceId,
+    isAuthenticated,
+    requireAuth,
+    setAuthGateContext,
+    isRemoteControlling,
+    activeDeviceLabel,
+    localDeviceId,
+    switchConnectDevice,
     toastText,
   } = useMusic();
 
-  const activeDevice = connectDevices.find((d) => d.id === activeDeviceId);
-  const isRemote = Boolean(activeDevice && activeDevice.kind !== 'mobile');
   const pct = duration > 0 ? Math.min(100, (progress / duration) * 100) : 0;
   const liked = Boolean(current && favorites.includes(current.id));
   const currentRouteName = state.routes[state.index]?.name;
@@ -57,11 +60,45 @@ export function MobileTabBar({ state, navigateToTab }: MobileTabBarProps) {
         </View>
       )}
 
-      {/* Floating Tinted Glass Mini-Player (exact Spotify Mobile Screenshot 1 ergonomics) */}
-      {current && (
-        <View style={styles.playerDock}>
+      {/* Spotify-Style Guest Preview Strip when logged out */}
+      {!isAuthenticated && (
+        <Pressable
+          onPress={() => setAuthGateContext({ action: 'play' })}
+          style={({ pressed }) => [styles.guestDock, pressed && { opacity: 0.9 }]}
+          accessibilityRole="button"
+          accessibilityLabel="Войти в StevsMedia"
+        >
           <LinearGradient
-            colors={[current.color || '#2c2018', '#15171d']}
+            colors={[hexToRgba(accentColor, 0.34), '#171922', '#101218']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={styles.guestBrand}>
+            <SmLogoMark height={17} />
+          </View>
+          <View style={styles.songMeta}>
+            <Text numberOfLines={1} style={styles.song}>
+              Войди, чтобы слушать музыку
+            </Text>
+            <Text numberOfLines={1} style={styles.artist}>
+              Google · Gmail · Connect с MacBook и сайтом
+            </Text>
+          </View>
+          <View style={styles.guestCtaPill}>
+            <Text style={styles.guestCtaText}>Войти</Text>
+          </View>
+        </Pressable>
+      )}
+
+      {/* Floating Tinted Glass Mini-Player when signed in */}
+      {isAuthenticated && current && (
+        <View style={[styles.playerDock, isRemoteControlling && { borderColor: hexToRgba(accentColor, 0.52) }]}>
+          <LinearGradient
+            colors={[
+              isRemoteControlling ? hexToRgba(accentColor, 0.34) : current.color || '#2c2018',
+              '#15171d',
+            ]}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             style={StyleSheet.absoluteFill}
@@ -83,33 +120,58 @@ export function MobileTabBar({ state, navigateToTab }: MobileTabBarProps) {
               <Text numberOfLines={1} style={styles.song}>
                 {current.title}
               </Text>
-              <Text numberOfLines={1} style={styles.artist}>
-                {isRemote ? `Connect · ${activeDevice?.label}` : current.artist}
+              <Text
+                numberOfLines={1}
+                style={[styles.artist, isRemoteControlling && { color: accentColor, fontWeight: '700' }]}
+              >
+                {isRemoteControlling ? `Connect · ${activeDeviceLabel}` : current.artist}
               </Text>
             </View>
           </Pressable>
 
-          <Pressable
-            onPress={() => setConnectSheetOpen(true)}
-            hitSlop={10}
-            style={styles.ctrlBtn}
-            accessibilityLabel="Устройства Connect"
-          >
-            <AppIcon name="devices" size={20} color={isRemote ? accentColor : 'rgba(245,246,248,0.85)'} />
-          </Pressable>
+          {isRemoteControlling ? (
+            <Pressable
+              onPress={() => switchConnectDevice(localDeviceId, { forcePlay: true })}
+              hitSlop={8}
+              style={[styles.takeOverPill, { backgroundColor: accentColor }]}
+              accessibilityLabel="Переключить звук на телефон"
+            >
+              <Text style={[styles.takeOverText, { color: accentTextColor(accentColor) }]}>Сюда</Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={() => setConnectSheetOpen(true)}
+              hitSlop={10}
+              style={styles.ctrlBtn}
+              accessibilityLabel="Устройства Connect"
+            >
+              <AppIcon name="devices" size={20} color="rgba(245,246,248,0.85)" />
+            </Pressable>
+          )}
 
-          <Pressable
-            onPress={() => toggleFavorite(current.id)}
-            hitSlop={10}
-            style={styles.ctrlBtn}
-            accessibilityLabel="Добавить в любимые"
-          >
-            <AppIcon
-              name={liked ? 'check-circle' : 'plus-circle'}
-              size={22}
-              color={liked ? accentColor : 'rgba(245,246,248,0.9)'}
-            />
-          </Pressable>
+          {isRemoteControlling ? (
+            <Pressable
+              onPress={() => setConnectSheetOpen(true)}
+              hitSlop={10}
+              style={styles.ctrlBtn}
+              accessibilityLabel="Устройства Connect"
+            >
+              <AppIcon name="devices" size={20} color={accentColor} />
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={() => toggleFavorite(current.id)}
+              hitSlop={10}
+              style={styles.ctrlBtn}
+              accessibilityLabel="Добавить в любимые"
+            >
+              <AppIcon
+                name={liked ? 'check-circle' : 'plus-circle'}
+                size={22}
+                color={liked ? accentColor : 'rgba(245,246,248,0.9)'}
+              />
+            </Pressable>
+          )}
 
           <Pressable
             onPress={toggle}
@@ -121,7 +183,12 @@ export function MobileTabBar({ state, navigateToTab }: MobileTabBarProps) {
           </Pressable>
 
           <View style={styles.progressTrack}>
-            <View style={[styles.progressFill, { width: `${pct}%` }]} />
+            <View
+              style={[
+                styles.progressFill,
+                { width: `${pct}%`, backgroundColor: isRemoteControlling ? accentColor : '#ffffff' },
+              ]}
+            />
           </View>
         </View>
       )}
@@ -138,6 +205,7 @@ export function MobileTabBar({ state, navigateToTab }: MobileTabBarProps) {
               accessibilityState={focused ? { selected: true } : {}}
               onPress={() => {
                 if (item.isCreate) {
+                  if (!requireAuth({ action: 'playlist' })) return;
                   setCreateSheetOpen(true);
                   return;
                 }
@@ -181,6 +249,39 @@ const styles = StyleSheet.create({
     color: theme.white,
     fontSize: 12.5,
     fontWeight: '600',
+  },
+  guestDock: {
+    height: 58,
+    marginHorizontal: 8,
+    marginTop: 6,
+    marginBottom: 4,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    gap: 10,
+    overflow: 'hidden',
+  },
+  guestBrand: {
+    width: 34,
+    height: 34,
+    borderRadius: 9,
+    backgroundColor: 'rgba(255, 255, 255, 0.09)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  guestCtaPill: {
+    backgroundColor: '#ffffff',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  guestCtaText: {
+    color: '#090a0e',
+    fontSize: 12.5,
+    fontWeight: '800',
   },
   playerDock: {
     height: 60,
@@ -235,6 +336,15 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 1,
   },
+  takeOverPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  takeOverText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
   ctrlBtn: {
     width: 34,
     height: 36,
@@ -262,15 +372,15 @@ const styles = StyleSheet.create({
     borderRadius: 2,
   },
   tabs: {
-    height: 54,
+    height: 56,
     flexDirection: 'row',
-    justifyContent: 'space-around',
-    paddingHorizontal: 6,
+    alignItems: 'center',
+    paddingTop: 4,
   },
   tab: {
     flex: 1,
-    justifyContent: 'center',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 3,
   },
   label: {

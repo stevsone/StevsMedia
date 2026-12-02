@@ -4,7 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { useMusic } from '../src/providers/MusicProvider';
-import { accentTextColor, formatSec, theme } from '../src/theme';
+import { accentTextColor, formatSec, hexToRgba, theme } from '../src/theme';
 import { AppIcon } from './Icons';
 
 export function NowPlayingModal() {
@@ -26,6 +26,10 @@ export function NowPlayingModal() {
     accentColor,
     connectDevices,
     activeDeviceId,
+    localDeviceId,
+    isRemoteControlling,
+    activeDeviceLabel,
+    switchConnectDevice,
     playerSheetOpen,
     setPlayerSheetOpen,
     setQueueSheetOpen,
@@ -197,12 +201,47 @@ export function NowPlayingModal() {
             </Pressable>
           </View>
 
+          {/* Live StevsMedia Connect Banner when another device is playing */}
+          {isRemoteControlling && (
+            <View
+              style={[
+                styles.connectBanner,
+                {
+                  backgroundColor: hexToRgba(accentColor, 0.16),
+                  borderColor: hexToRgba(accentColor, 0.45),
+                },
+              ]}
+            >
+              <AppIcon name="devices" size={16} color={accentColor} />
+              <Text numberOfLines={1} style={styles.connectBannerText}>
+                {playing ? `Играет на: ${activeDeviceLabel}` : `Пауза на: ${activeDeviceLabel}`}
+              </Text>
+              <Pressable
+                onPress={() => switchConnectDevice(localDeviceId, { forcePlay: true })}
+                style={[styles.connectTakeOver, { backgroundColor: accentColor }]}
+              >
+                <Text style={[styles.connectTakeOverText, { color: accentTextColor(accentColor) }]}>
+                  Слушать здесь
+                </Text>
+              </Pressable>
+            </View>
+          )}
+
           {/* Utility Strip: Connect, Stop, Queue */}
           <View style={styles.utilityBar}>
-            <Pressable onPress={() => setConnectSheetOpen(true)} style={styles.utilPill}>
-              <AppIcon name="devices" size={16} color={theme.platinum} />
-              <Text numberOfLines={1} style={styles.utilText}>
-                {activeDev?.label ?? 'Connect'}
+            <Pressable
+              onPress={() => setConnectSheetOpen(true)}
+              style={[
+                styles.utilPill,
+                isRemoteControlling && { borderColor: hexToRgba(accentColor, 0.55) },
+              ]}
+            >
+              <AppIcon name="devices" size={16} color={isRemoteControlling ? accentColor : theme.platinum} />
+              <Text
+                numberOfLines={1}
+                style={[styles.utilText, isRemoteControlling && { color: accentColor }]}
+              >
+                {activeDev?.label ?? activeDeviceLabel ?? 'Connect'}
               </Text>
             </Pressable>
             <Pressable onPress={stop} style={styles.utilPill}>
@@ -512,6 +551,31 @@ const styles = StyleSheet.create({
   detailInfoText: { color: theme.silver, fontSize: 13 },
   detailEmpty: { color: theme.muted, fontSize: 12.5, textAlign: 'center', paddingVertical: 10 },
   cfHint: { color: theme.dim, fontSize: 11.5, textAlign: 'center', marginTop: 14 },
+  connectBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 12,
+  },
+  connectBannerText: {
+    flex: 1,
+    color: '#ffffff',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  connectTakeOver: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  connectTakeOverText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
   playlistPicker: {
     position: 'absolute',
     left: 16,

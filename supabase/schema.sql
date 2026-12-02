@@ -1,4 +1,4 @@
--- StevsMedia shared account library (run in Supabase SQL Editor).
+-- StevsMedia shared account library & cross-device StevsMedia Connect (run in Supabase SQL Editor).
 create table if not exists public.user_library (
   user_id uuid primary key references auth.users (id) on delete cascade,
   favorites text[] not null default '{}',
@@ -23,3 +23,73 @@ create policy "Users can update their own StevsMedia library"
   on public.user_library for update to authenticated
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
+
+-- Online devices per account (presence + device list for StevsMedia Connect)
+create table if not exists public.user_devices (
+  device_id text primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  label text not null,
+  kind text not null default 'web',
+  last_seen_at timestamptz not null default now()
+);
+
+create index if not exists user_devices_user_idx on public.user_devices (user_id, last_seen_at desc);
+
+alter table public.user_devices enable row level security;
+
+drop policy if exists "Users manage their own StevsMedia devices" on public.user_devices;
+create policy "Users manage their own StevsMedia devices"
+  on public.user_devices for all to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+-- Single authoritative playback state + remote command bus per account (Spotify Connect style)
+create table if not exists public.playback_state (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  active_device_id text not null default '',
+  active_device_label text not null default '',
+  active_device_kind text not null default 'web',
+  track_id text,
+  track_title text,
+  track_artist text,
+  track_cover text,
+  track_album text,
+  duration_sec double precision not null default 0,
+  position_sec double precision not null default 0,
+  position_updated_at timestamptz not null default now(),
+  is_playing boolean not null default false,
+  volume double precision not null default 0.85,
+  shuffle_mode integer not null default 0,
+  repeat_mode integer not null default 0,
+  queue_ids text[] not null default '{}',
+  command_id text,
+  command_type text,
+  command_payload jsonb not null default '{}'::jsonb,
+  command_by_device text,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.playback_state enable row level security;
+
+drop policy if exists "Users manage their own StevsMedia playback state" on public.playback_state;
+create policy "Users manage their own StevsMedia playback state"
+  on public.playback_state for all to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+-- Enable Supabase Realtime for instant cross-device handoff & remote controls
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'playback_state'
+  ) then
+    alter publication supabase_realtime add table public.playback_state;
+  end if;
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'user_devices'
+  ) then
+    alter publication supabase_realtime add table public.user_devices;
+  end if;
+end $$;

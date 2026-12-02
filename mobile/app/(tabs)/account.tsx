@@ -45,6 +45,7 @@ export default function AccountScreen() {
     setPrivateSession,
     localProfile,
     saveLocalProfile,
+    signOutAccount,
     sendEmailOtp,
     verifyEmailOtp,
     signInWithGoogle,
@@ -206,12 +207,10 @@ export default function AccountScreen() {
   };
 
   const signOut = async () => {
-    if (supabase) await supabase.auth.signOut().catch(() => {});
-    saveLocalProfile(null);
+    await signOutAccount();
     setPendingSecret(null);
     setOtpSent(false);
     setAuthMsg('');
-    showToast('Ты вышел из аккаунта');
   };
 
   return (

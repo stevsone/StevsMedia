@@ -36,6 +36,7 @@ export function ProfileDrawer() {
     friendsModalOpen,
     setFriendsModalOpen,
     localProfile,
+    isAuthenticated,
     accentColor,
     privateSession,
     setPrivateSession,
@@ -59,7 +60,7 @@ export function ProfileDrawer() {
     }).start();
   }, [profileDrawerOpen, drawerWidth, slideAnim]);
 
-  const displayName = localProfile?.username || 'StevsOnE';
+  const displayName = isAuthenticated ? (localProfile?.username || localProfile?.email?.split('@')[0] || 'StevsMedia') : 'Гость StevsMedia';
 
   const closeAnd = (fn: () => void) => {
     setProfileDrawerOpen(false);
@@ -108,12 +109,17 @@ export function ProfileDrawer() {
                   onPress={() => closeAnd(() => router.navigate('/(tabs)/account'))}
                   style={({ pressed }) => [styles.profileMainRow, pressed && styles.pressed]}
                 >
-                  <Image source={WEEKLY_COVER} style={styles.profileAvatarImg} />
+                  <Image
+                    source={localProfile?.avatar ? { uri: localProfile.avatar } : WEEKLY_COVER}
+                    style={styles.profileAvatarImg}
+                  />
                   <View style={{ flex: 1 }}>
                     <Text numberOfLines={1} style={styles.profileName}>
                       {displayName}
                     </Text>
-                    <Text style={styles.profileSub}>Мой профиль</Text>
+                    <Text style={styles.profileSub}>
+                      {isAuthenticated ? 'Мой профиль' : 'Войти через Google или Gmail'}
+                    </Text>
                   </View>
                   <AppIcon name="chevron-right" size={18} color={theme.dim} />
                 </Pressable>

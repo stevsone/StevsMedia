@@ -1,7 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useMusic } from '../src/providers/MusicProvider';
-import { formatSec, theme } from '../src/theme';
+import { formatSec, hexToRgba, theme } from '../src/theme';
+import { AppIcon, IconName } from './Icons';
+
+function iconForKind(kind: 'mobile' | 'mac' | 'windows' | 'web'): IconName {
+  if (kind === 'mobile') return 'phone';
+  if (kind === 'mac' || kind === 'windows') return 'laptop';
+  return 'globe';
+}
 
 export function QueueAndConnectModals() {
   const {
@@ -21,11 +28,20 @@ export function QueueAndConnectModals() {
     clearUpNext,
     connectDevices,
     activeDeviceId,
+    localDeviceId,
     switchConnectDevice,
+    refreshConnectNow,
+    accentColor,
   } = useMusic();
 
   const [queueTab, setQueueTab] = useState<'queue' | 'recent'>('queue');
   const upcoming = queue.slice(queueIndex + 1);
+
+  useEffect(() => {
+    if (connectSheetOpen) {
+      refreshConnectNow();
+    }
+  }, [connectSheetOpen, refreshConnectNow]);
 
   return (
     <>
@@ -37,6 +53,7 @@ export function QueueAndConnectModals() {
         onRequestClose={() => setQueueSheetOpen(false)}
       >
         <View style={styles.scrim}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setQueueSheetOpen(false)} />
           <View style={styles.sheet}>
             <View style={styles.sheetHead}>
               <View>
@@ -44,7 +61,7 @@ export function QueueAndConnectModals() {
                 <Text style={styles.sheetTitle}>Очередь</Text>
               </View>
               <Pressable onPress={() => setQueueSheetOpen(false)} style={styles.closeBtn}>
-                <Text style={styles.closeGlyph}>×</Text>
+                <AppIcon name="close" size={18} color="#ffffff" />
               </Pressable>
             </View>
 
@@ -77,7 +94,7 @@ export function QueueAndConnectModals() {
                           <Text numberOfLines={1} style={styles.trackTitle}>{current.title}</Text>
                           <Text numberOfLines={1} style={styles.trackArtist}>{current.artist}</Text>
                         </View>
-                        <Text style={styles.liveTag}>{playing ? '▶' : 'Ⅱ'}</Text>
+                        <AppIcon name={playing ? 'play' : 'pause'} size={16} color={accentColor} />
                       </View>
                     </>
                   )}
@@ -115,7 +132,7 @@ export function QueueAndConnectModals() {
                               }}
                               style={styles.smallAction}
                             >
-                              <Text style={styles.smallGlyph}>↑</Text>
+                              <AppIcon name="chevron-up" size={16} color={theme.silver} />
                             </Pressable>
                           )}
                           <Pressable
@@ -125,7 +142,7 @@ export function QueueAndConnectModals() {
                             }}
                             style={styles.smallAction}
                           >
-                            <Text style={styles.smallGlyph}>×</Text>
+                            <AppIcon name="close" size={15} color={theme.silver} />
                           </Pressable>
                         </Pressable>
                       );
@@ -159,7 +176,7 @@ export function QueueAndConnectModals() {
         </View>
       </Modal>
 
-      {/* StevsMedia Connect Modal */}
+      {/* Real Live StevsMedia Connect Modal */}
       <Modal
         visible={connectSheetOpen}
         transparent
@@ -167,44 +184,91 @@ export function QueueAndConnectModals() {
         onRequestClose={() => setConnectSheetOpen(false)}
       >
         <View style={styles.scrim}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setConnectSheetOpen(false)} />
           <View style={styles.sheetSmall}>
             <View style={styles.sheetHead}>
               <View>
-                <Text style={styles.eyebrow}>STEVSMEDIA CONNECT</Text>
+                <Text style={styles.eyebrow}>STEVSMEDIA CONNECT · LIVE</Text>
                 <Text style={styles.sheetTitle}>Устройства</Text>
               </View>
-              <Pressable onPress={() => setConnectSheetOpen(false)} style={styles.closeBtn}>
-                <Text style={styles.closeGlyph}>×</Text>
-              </Pressable>
+              <View style={styles.headRight}>
+                <View style={[styles.liveBadge, { borderColor: hexToRgba(accentColor, 0.5) }]}>
+                  <View style={[styles.liveDot, { backgroundColor: accentColor }]} />
+                  <Text style={styles.liveBadgeText}>
+                    {connectDevices.length > 1 ? `${connectDevices.length} в сети` : 'В сети'}
+                  </Text>
+                </View>
+                <Pressable onPress={() => setConnectSheetOpen(false)} style={styles.closeBtn}>
+                  <AppIcon name="close" size={18} color="#ffffff" />
+                </Pressable>
+              </View>
             </View>
 
             {connectDevices.map((dev) => {
               const isActive = dev.id === activeDeviceId;
+              const isThisPhone = dev.id === localDeviceId;
               return (
                 <Pressable
                   key={dev.id}
-                  onPress={() => switchConnectDevice(dev.id)}
-                  style={[styles.deviceRow, isActive && styles.deviceActive]}
+                  onPress={() => switchConnectDevice(dev.id, { forcePlay: isThisPhone })}
+                  style={({ pressed }) => [
+                    styles.deviceRow,
+                    isActive && {
+                      backgroundColor: hexToRgba(accentColor, 0.14),
+                      borderColor: hexToRgba(accentColor, 0.55),
+                    },
+                    pressed && { opacity: 0.8 },
+                  ]}
                 >
-                  <View style={styles.deviceIconBox}>
-                    <Text style={styles.deviceIcon}>
-                      {dev.kind === 'mac' ? '⌘' : dev.kind === 'web' ? '▣' : '▯'}
-                    </Text>
+                  <View
+                    style={[
+                      styles.deviceIconBox,
+                      isActive && { backgroundColor: hexToRgba(accentColor, 0.22) },
+                    ]}
+                  >
+                    <AppIcon
+                      name={iconForKind(dev.kind)}
+                      size={20}
+                      color={isActive ? accentColor : '#ffffff'}
+                    />
                   </View>
                   <View style={styles.meta}>
-                    <Text style={styles.trackTitle}>{dev.label}</Text>
-                    <Text style={styles.trackArtist}>
+                    <View style={styles.deviceTitleRow}>
+                      <Text numberOfLines={1} style={[styles.trackTitle, isActive && { color: accentColor }]}>
+                        {dev.label}
+                      </Text>
+                      {isThisPhone && (
+                        <View style={styles.thisTag}>
+                          <Text style={styles.thisTagText}>это</Text>
+                        </View>
+                      )}
+                    </View>
+                    <Text numberOfLines={1} style={styles.trackArtist}>
                       {dev.subtitle}
                       {isActive && current ? ` · ${formatSec(progress)}` : ''}
                     </Text>
                   </View>
-                  <Text style={styles.checkMark}>{isActive ? '✓' : ''}</Text>
+                  {isActive ? (
+                    <AppIcon name="check-circle" size={20} color={accentColor} />
+                  ) : (
+                    <View style={styles.switchPill}>
+                      <Text style={styles.switchPillText}>Перекл.</Text>
+                    </View>
+                  )}
                 </Pressable>
               );
             })}
 
+            {connectDevices.length === 1 && (
+              <View style={styles.hintCard}>
+                <Text style={styles.hintText}>
+                  Открой StevsMedia на MacBook, Windows или на сайте под тем же аккаунтом — устройство автоматически появится здесь для управления паузой и переключения звука.
+                </Text>
+              </View>
+            )}
+
             <Text style={styles.connectNote}>
-              Переключай музыку между iPhone, Android, MacBook и веб-плеером с сохранением секунды воспроизведения.
+              Музыка играет только на одном активном устройстве. Переключение сохраняет точную секунду трека.
             </Text>
           </View>
         </View>
@@ -243,9 +307,34 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 14,
   },
+  headRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  liveBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+  },
+  liveDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  liveBadgeText: {
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: '700',
+  },
   eyebrow: {
     color: theme.muted,
-    fontSize: 9,
+    fontSize: 9.5,
     fontWeight: '800',
     letterSpacing: 1.4,
   },
@@ -259,14 +348,9 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: 'rgba(255,255,255,0.09)',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  closeGlyph: {
-    color: theme.white,
-    fontSize: 22,
-    lineHeight: 24,
   },
   tabs: {
     flexDirection: 'row',
@@ -274,21 +358,21 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   tabPill: {
-    paddingVertical: 8,
     paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: 999,
     backgroundColor: 'rgba(255,255,255,0.06)',
   },
   tabPillActive: {
-    backgroundColor: theme.platinum,
+    backgroundColor: theme.white,
   },
   tabText: {
     color: theme.muted,
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '700',
   },
   tabTextActive: {
-    color: '#0b0c0f',
+    color: '#090a0d',
   },
   list: {
     flex: 1,
@@ -297,7 +381,7 @@ const styles = StyleSheet.create({
     color: theme.muted,
     fontSize: 10,
     fontWeight: '800',
-    letterSpacing: 1,
+    letterSpacing: 1.2,
     marginBottom: 8,
     marginTop: 6,
   },
@@ -305,24 +389,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 14,
-    marginBottom: 6,
+    marginTop: 10,
+    marginBottom: 4,
   },
   clearText: {
     color: theme.silver,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 11,
     paddingVertical: 8,
     paddingHorizontal: 8,
     borderRadius: 12,
   },
   currentRow: {
     backgroundColor: 'rgba(255,255,255,0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    marginBottom: 8,
   },
   thumb: {
     width: 42,
@@ -346,81 +433,98 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
+  deviceTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  thisTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  thisTagText: {
+    color: '#ffffff',
+    fontSize: 10,
+    fontWeight: '700',
+  },
   trackTitle: {
     color: theme.white,
-    fontSize: 13.5,
+    fontSize: 14,
     fontWeight: '700',
   },
   trackArtist: {
     color: theme.muted,
-    fontSize: 11.5,
+    fontSize: 12,
     marginTop: 2,
   },
-  liveTag: {
-    color: theme.white,
-    fontSize: 13,
-    fontWeight: '800',
-    paddingHorizontal: 6,
-  },
   smallAction: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(255,255,255,0.07)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  smallGlyph: {
-    color: theme.silver,
-    fontSize: 15,
-    fontWeight: '700',
-  },
   durText: {
-    color: theme.dim,
-    fontSize: 11,
+    color: theme.muted,
+    fontSize: 12,
   },
   empty: {
     color: theme.muted,
+    fontSize: 13,
     textAlign: 'center',
-    paddingVertical: 24,
-    fontSize: 12,
+    paddingVertical: 26,
   },
   deviceRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    padding: 12,
+    padding: 13,
     borderRadius: 14,
-    marginBottom: 8,
-    backgroundColor: 'rgba(255,255,255,0.04)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.07)',
-  },
-  deviceActive: {
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    borderColor: 'rgba(255,255,255,0.28)',
+    borderColor: 'rgba(255,255,255,0.09)',
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    marginBottom: 10,
   },
   deviceIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
+    width: 40,
+    height: 40,
+    borderRadius: 11,
     backgroundColor: 'rgba(255,255,255,0.08)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  deviceIcon: {
-    color: theme.white,
-    fontSize: 17,
+  switchPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.1)',
   },
-  checkMark: {
-    color: theme.white,
-    fontSize: 16,
-    fontWeight: '900',
+  switchPillText: {
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  hintCard: {
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 2,
+    marginBottom: 8,
+  },
+  hintText: {
+    color: 'rgba(220,224,234,0.8)',
+    fontSize: 12,
+    lineHeight: 17.5,
   },
   connectNote: {
-    color: theme.dim,
-    fontSize: 11,
-    lineHeight: 16,
-    marginTop: 8,
+    color: theme.muted,
+    fontSize: 11.5,
+    lineHeight: 17,
+    marginTop: 4,
   },
 });

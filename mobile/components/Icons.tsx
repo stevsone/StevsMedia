@@ -38,7 +38,12 @@ export type IconName =
   | 'user'
   | 'stop'
   | 'eye-off'
-  | 'sparkles';
+  | 'sparkles'
+  | 'phone'
+  | 'laptop'
+  | 'globe'
+  | 'mail'
+  | 'chevron-up';
 
 type IconProps = {
   name: IconName;
@@ -252,6 +257,30 @@ function WebSvgIcon({ name, size = 22, color = '#f5f6f8' }: IconProps) {
       return s('svg', { ...baseProps, fill: color, stroke: 'none' },
         s('path', { d: 'M12 2.5 14 8l5.5 2-5.5 2-2 5.5-2-5.5L4.5 10 10 8l2-5.5Z' })
       );
+    case 'phone':
+      return s('svg', baseProps,
+        s('rect', { x: 6, y: 2.5, width: 12, height: 19, rx: 2.4 }),
+        s('path', { d: 'M10.5 18.5h3' })
+      );
+    case 'laptop':
+      return s('svg', baseProps,
+        s('rect', { x: 3, y: 4, width: 18, height: 12, rx: 2 }),
+        s('path', { d: 'M2 19h20' })
+      );
+    case 'globe':
+      return s('svg', baseProps,
+        s('circle', { cx: 12, cy: 12, r: 9 }),
+        s('path', { d: 'M3.5 12h17M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18' })
+      );
+    case 'mail':
+      return s('svg', baseProps,
+        s('rect', { x: 3, y: 5, width: 18, height: 14, rx: 2.2 }),
+        s('path', { d: 'm4 7 8 6 8-6' })
+      );
+    case 'chevron-up':
+      return s('svg', baseProps,
+        s('path', { d: 'm6 15 6-6 6 6' })
+      );
   }
 }
 
@@ -292,6 +321,11 @@ const nativeMap: Record<IconName, keyof typeof Ionicons.glyphMap> = {
   stop: 'stop',
   'eye-off': 'eye-off-outline',
   sparkles: 'sparkles',
+  phone: 'phone-portrait-outline',
+  laptop: 'laptop-outline',
+  globe: 'globe-outline',
+  mail: 'mail-outline',
+  'chevron-up': 'chevron-up',
 };
 
 export function AppIcon({ name, size = 22, color = '#f5f6f8' }: IconProps) {

@@ -36,6 +36,8 @@ export default function HomeScreen() {
     accentColor,
     updatesUnread,
     setProfileDrawerOpen,
+    isAuthenticated,
+    setAuthGateContext,
   } = useMusic();
 
   const [filter, setFilter] = useState<HomeFilter>('all');
@@ -186,6 +188,16 @@ export default function HomeScreen() {
             );
           })}
         </ScrollView>
+
+        {!isAuthenticated && (
+          <Pressable
+            onPress={() => setAuthGateContext({ action: 'play' })}
+            style={({ pressed }) => [styles.guestLoginPill, pressed && styles.pressed]}
+            accessibilityLabel="Войти в аккаунт"
+          >
+            <Text style={styles.guestLoginPillText}>Войти</Text>
+          </Pressable>
+        )}
       </View>
 
       {/* Spotify-style 2-Column Compact Quick Access Grid */}
@@ -466,6 +478,19 @@ const styles = StyleSheet.create({
     color: theme.white,
     fontSize: 13.5,
     fontWeight: '600',
+  },
+  guestLoginPill: {
+    height: 34,
+    paddingHorizontal: 15,
+    borderRadius: 999,
+    backgroundColor: '#ffffff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  guestLoginPillText: {
+    color: '#090a0e',
+    fontSize: 13,
+    fontWeight: '800',
   },
 
   /* 2-Column Compact Quick Grid */
