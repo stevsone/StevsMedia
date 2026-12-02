@@ -7,7 +7,7 @@
   <meta name="description" content="StevsMedia — твоя музыка, твои открытия.">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=82">
+  <link rel="stylesheet" href="./styles.css?v=89">
   <title>StevsMedia</title>
 </head>
 <body class="sm-v2">
@@ -32,11 +32,12 @@
           <path d="M11.37 3.14a1 1 0 0 1 1.26 0l8.37 6.8a1.5 1.5 0 0 1 .55 1.16v8.9A1.5 1.5 0 0 1 20.05 21.5h-4.8a.75.75 0 0 1-.75-.75v-5.75a1 1 0 0 0-1-1h-3a1 1 0 0 0-1 1v5.75a.75.75 0 0 1-.75.75h-4.8A1.5 1.5 0 0 1 2.45 20v-8.9c0-.45.2-.88.55-1.16l8.37-6.8Z"></path>
         </svg>
       </button>
-      <div class="global-search" role="search">
+      <div class="global-search" id="globalSearchWrap" role="search">
         <span aria-hidden="true">
           <svg class="search-icon" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
         </span>
         <input id="globalSearch" type="search" aria-label="Поиск музыки" placeholder="Что хочешь включить?" autocomplete="off">
+        <button type="button" id="globalSearchClear" class="global-search-clear" aria-label="Очистить поиск" title="Очистить" hidden>×</button>
         <kbd>⌘ K</kbd>
         <button type="button" id="browseShortcutBtn" title="Обзор" aria-label="Обзор" data-page="browse">
           <svg class="browse-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -68,6 +69,8 @@
       </div>
     </div>
   </header>
+
+  <div class="search-popover" id="searchPopover" role="listbox" aria-label="Поиск и история поиска" hidden></div>
 
   <div class="app-shell">
     <aside class="sidebar" id="librarySidebar">
@@ -185,24 +188,6 @@
         </div>
         <div class="browse-grid vinyl-browse-grid" id="browseGrid"></div>
         <div class="browse-results" id="browseResults" hidden></div>
-      </section>
-
-      <section class="page" id="page-search">
-        <div class="page-title"><p class="eyebrow">ПОИСК</p><h1>Что включим?</h1></div>
-        <label class="search-box">
-          <span aria-hidden="true"><svg class="search-icon" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg></span>
-          <input id="searchInput" type="search" placeholder="Трек, артист (например, Nxmiya, ASTARYU), релиз, версия…" autocomplete="off">
-          <kbd>⌘ K</kbd>
-        </label>
-        <div class="search-hint" id="searchHint">
-          <div class="genre-grid">
-            <button class="genre-card genre-violet" data-query="ASTARYU"><span>01 / АРТИСТ</span><b>ASTARYU</b><i>✳</i></button>
-            <button class="genre-card genre-orange" data-query="Montagem"><span>02 / FUNK</span><b>Montagem</b><i>◒</i></button>
-            <button class="genre-card genre-blue" data-query="Slowed"><span>03 / ВЕРСИИ</span><b>Slowed &amp; Super Slowed</b><i>▥</i></button>
-            <button class="genre-card genre-green" data-query="Brazilian phonk"><span>04 / PHONK</span><b>Brazilian phonk</b><i>◉</i></button>
-          </div>
-        </div>
-        <div id="searchResults" class="search-results-stage"></div>
       </section>
 
       <section class="page" id="page-new">
@@ -647,10 +632,10 @@
 
   <script src="./backend-config.js"></script>
   <script src="./bones-catalog.js?v=84"></script>
-  <script src="./app.js?v=84"></script>
+  <script src="./app.js?v=89"></script>
   <script src="./playback-sync.js?v=84"></script>
   <script src="./features.js?v=84"></script>
-  <script src="./redesign.js?v=85"></script>
+  <script src="./redesign.js?v=89"></script>
   <script src="./account-settings.js?v=84"></script>
 </body>
 </html>

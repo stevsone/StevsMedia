@@ -314,10 +314,12 @@
     const meta = panel.querySelector('.now-panel-meta');
     if (!meta) return;
 
+    const hasNativeTabs = Boolean(panel.querySelector('.now-panel-tabs'));
     const waveWrap = document.createElement('div');
     waveWrap.className = 'rp-v2-wave-wrap';
-    waveWrap.innerHTML = `
-      <canvas id="rpWaveCanvas" width="268" height="44" aria-hidden="true"></canvas>
+    waveWrap.innerHTML = hasNativeTabs
+      ? `<canvas id="rpWaveCanvas" width="268" height="44" aria-hidden="true"></canvas>`
+      : `<canvas id="rpWaveCanvas" width="268" height="44" aria-hidden="true"></canvas>
       <div class="rp-v2-tabs" role="tablist">
         <button type="button" data-rp-tab="queue">Очередь</button>
         <button type="button" data-rp-tab="about">О треке</button>
@@ -325,10 +327,12 @@
       </div>`;
     meta.insertAdjacentElement('afterend', waveWrap);
 
-    waveWrap.querySelectorAll('[data-rp-tab]').forEach(btn => {
-      btn.addEventListener('click', () => applyRightPanelTab(panel, btn.dataset.rpTab));
-    });
-    applyRightPanelTab(panel, rpTabMode);
+    if (!hasNativeTabs) {
+      waveWrap.querySelectorAll('[data-rp-tab]').forEach(btn => {
+        btn.addEventListener('click', () => applyRightPanelTab(panel, btn.dataset.rpTab));
+      });
+      applyRightPanelTab(panel, rpTabMode);
+    }
     if (!rpWaveRunning) {
       rpWaveRunning = true;
       requestAnimationFrame(drawRightPanelWaveform);

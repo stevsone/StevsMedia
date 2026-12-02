@@ -61,9 +61,13 @@ jobs:
 
       - name: Publish website to the root of GitHub Pages
         run: |
-          rsync -a --delete --exclude='/mobile/' web/ gh-pages/
+          rsync -a --delete --exclude='.git/' --exclude='/mobile/' web/ gh-pages/
           mkdir -p gh-pages/mobile
           rsync -a --delete mobile/dist/ gh-pages/mobile/
+          touch gh-pages/.nojekyll gh-pages/mobile/.nojekyll
+          test -d gh-pages/.git || (echo "ERROR: gh-pages/.git missing!" && exit 1)
+          test -f gh-pages/index.html && grep -q "web-platform.js" gh-pages/index.html || (echo "ERROR: root index.html missing web-platform.js!" && exit 1)
+          test -f gh-pages/mobile/index.html && grep -q "_expo" gh-pages/mobile/index.html || (echo "ERROR: mobile/index.html missing Expo bundle!" && exit 1)
           git -C gh-pages config user.name "github-actions[bot]"
           git -C gh-pages config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C gh-pages add -A
@@ -71,7 +75,7 @@ jobs:
             echo "Website is already up to date."
             exit 0
           fi
-          git -C gh-pages commit -m "Deploy StevsMedia Web v1.1.0 (${GITHUB_SHA::7})"
+          git -C gh-pages commit -m "Deploy StevsMedia Web & Mobile PWA v1.1.0 (${GITHUB_SHA::7})"
           git -C gh-pages fetch origin gh-pages
           expected_pages_sha="$(git -C gh-pages rev-parse origin/gh-pages)"
           git -C gh-pages push --force-with-lease="refs/heads/gh-pages:${expected_pages_sha}" origin HEAD:gh-pages

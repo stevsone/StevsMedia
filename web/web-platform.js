@@ -351,7 +351,7 @@
 
   // Keep old download deep links useful by opening the new dialog.
   const params = new URLSearchParams(window.location.search);
-  if (params.get('page') === 'download') {
+  if (params.get('page') === 'download' || /\/download(?:\.html)?$/i.test(window.location.pathname)) {
     setTimeout(openDownloadHub, 80);
   }
 
