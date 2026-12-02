@@ -48,16 +48,14 @@
     bio: 'Midnight Drift & Phonk',
     avatar: '',
     avatarFrame: 'neon',
-    bannerPreset: 'porsche',
+    bannerPreset: 'accent',
     bannerImage: ''
   };
 
   const AVATAR_PRESETS = [
     { id: 'sm-obsidian', label: 'SM Chrome', url: './assets/avatars/sm-obsidian.svg' },
     { id: 'neon-eclipse', label: 'Eclipse', url: './assets/avatars/neon-eclipse.svg' },
-    { id: 'cyber-pulse', label: 'Pulse', url: './assets/avatars/cyber-pulse.svg' },
-    { id: 'porsche', label: 'GT3RS', url: './assets/weekly-discoveries-cover.jpg' },
-    { id: 'bones', label: 'TeamSESH', url: './assets/artists/bones-avatar.jpg' }
+    { id: 'cyber-pulse', label: 'Pulse', url: './assets/avatars/cyber-pulse.svg' }
   ];
 
   const AVATAR_FRAMES = [
@@ -70,10 +68,8 @@
   ];
 
   const BANNER_PRESETS = [
-    { id: 'porsche', label: 'Porsche GT3RS', url: './assets/weekly-discoveries-cover.jpg' },
-    { id: 'bones', label: 'Готика BONES', url: './assets/artists/bones-banner.jpg' },
-    { id: 'avatar', label: 'Из аватара', url: '' },
     { id: 'accent', label: 'Неон-сияние', url: '' },
+    { id: 'avatar', label: 'Из аватара', url: '' },
     { id: 'obsidian', label: 'Обсидиан', url: '' }
   ];
 
@@ -1638,8 +1634,13 @@
     const recentIds = safeStoredArray('stevsmedia-recently-played-v1');
     const recentTracks = recentIds.map(trackById).filter(Boolean).slice(0, 6);
     const frameId = AVATAR_FRAMES.some(f => f.id === userProfile.avatarFrame) ? userProfile.avatarFrame : 'neon';
-    const bannerId = userProfile.bannerPreset || 'porsche';
-    const currentAvatar = safeImageUrl(userProfile.avatar);
+    const rawBanner = userProfile.bannerPreset || 'accent';
+    const bannerId = (rawBanner === 'porsche' || rawBanner === 'bones') ? 'accent' : rawBanner;
+    if (bannerId !== userProfile.bannerPreset) {
+      userProfile.bannerPreset = bannerId;
+    }
+    const rawAvatar = safeImageUrl(userProfile.avatar);
+    const currentAvatar = (rawAvatar.includes('weekly-discoveries-cover') || rawAvatar.includes('bones-avatar')) ? '' : rawAvatar;
     const googleMetaAvatar = safeImageUrl(
       (typeof cloudUser !== 'undefined' && cloudUser?.user_metadata)
         ? (cloudUser.user_metadata.avatar_url || cloudUser.user_metadata.picture || '')
@@ -1650,7 +1651,7 @@
     if (bannerId === 'custom' && safeImageUrl(userProfile.bannerImage)) {
       bannerBgUrl = safeImageUrl(userProfile.bannerImage);
     } else if (bannerId === 'avatar') {
-      bannerBgUrl = currentAvatar || './assets/weekly-discoveries-cover.jpg';
+      bannerBgUrl = currentAvatar || '';
     } else {
       const preset = BANNER_PRESETS.find(b => b.id === bannerId);
       bannerBgUrl = preset?.url || '';
@@ -1888,7 +1889,7 @@
     });
     root.querySelectorAll('[data-banner-preset]').forEach(btn => {
       btn.onclick = () => {
-        userProfile.bannerPreset = btn.dataset.bannerPreset || 'porsche';
+        userProfile.bannerPreset = btn.dataset.bannerPreset || 'accent';
         saveProfile();
         renderProfilePage();
       };
@@ -1991,12 +1992,34 @@
     });
 
     const scaleSteps = [70, 80, 90, 100, 110, 120, 130];
+    const devicesList = window.playbackSyncService?.getDevicesList?.() || [];
+    const activeDev = devicesList.find(d => d.isActive) || devicesList[0];
+    const onlineDevicesCount = Math.max(1, devicesList.length);
+    const stIcons = {
+      account: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="8" r="4"></circle><path d="M4.5 20a7.5 7.5 0 0 1 15 0"></path></svg>',
+      palette: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"></circle><circle cx="9" cy="10" r="1.2" fill="currentColor"></circle><circle cx="14.5" cy="9" r="1.2" fill="currentColor"></circle><circle cx="15.5" cy="14" r="1.2" fill="currentColor"></circle></svg>',
+      scale: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="14" rx="2.5"></rect><path d="M8 21h8M12 18v3"></path></svg>',
+      sound: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M11 5 6 9H3v6h3l5 4V5Z"></path><path d="M15.5 8.5a5 5 0 0 1 0 7M18.8 5.8a9 9 0 0 1 0 12.4"></path></svg>',
+      eq: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 17V7M10 19V5M16 15V9M20 18V6"></path></svg>',
+      library: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M5 5v14M10 5v14M15 6l4.5 12.5"></path></svg>',
+      shield: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Z"></path></svg>',
+      cloud: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M4 19h16"></path></svg>'
+    };
+    const miniThemeMock = (cls) => `
+      <span class="tm-preview tm-ui-mock ${cls}" aria-hidden="true">
+        <span class="tm-mock-side"><i></i><i></i><i></i></span>
+        <span class="tm-mock-body">
+          <span class="tm-mock-top"></span>
+          <span class="tm-mock-cards"><i></i><i></i></span>
+          <span class="tm-mock-bar"><i></i></span>
+        </span>
+      </span>`;
 
     root.innerHTML = `
-      <div class="settings-page-wrap">
+      <div class="settings-page-wrap settings-studio-v2">
         <header class="settings-top-header">
           <div>
-            <p class="eyebrow">STEVSMEDIA · ПРЕМИУМ КОНФИГУРАЦИЯ</p>
+            <p class="eyebrow">STEVSMEDIA · СТУДИЯ НАСТРОЕК</p>
             <h1>Настройки</h1>
           </div>
           <label class="settings-search-box">
@@ -2005,39 +2028,54 @@
           </label>
         </header>
 
-        <!-- 1. ACCOUNT -->
-        <section class="settings-card" data-settings-section="аккаунт вход профиль google oauth регистрация">
-          <h2>Аккаунт</h2>
-          <div class="settings-row">
+        <nav class="settings-cat-nav" role="tablist" aria-label="Разделы настроек">
+          <button type="button" class="st-cat-pill selected" data-st-cat="all">Все разделы</button>
+          <button type="button" class="st-cat-pill" data-st-cat="account">Аккаунт</button>
+          <button type="button" class="st-cat-pill" data-st-cat="appearance">Оформление</button>
+          <button type="button" class="st-cat-pill" data-st-cat="audio">Звук и EQ</button>
+          <button type="button" class="st-cat-pill" data-st-cat="library">Медиатека</button>
+          <button type="button" class="st-cat-pill" data-st-cat="system">Система</button>
+        </nav>
+
+        <!-- 1. ACCOUNT & CONNECT -->
+        <section class="settings-card settings-card-hero" data-st-group="account" data-settings-section="аккаунт вход профиль google connect устройства регистрация">
+          <div class="settings-card-head">
+            <div class="st-card-title-group">
+              <span class="st-card-icon">${stIcons.account}</span>
+              <div>
+                <h2>Аккаунт и StevsMedia Connect</h2>
+                <p class="st-card-sub">Единый профиль и синхронизация на всех устройствах</p>
+              </div>
+            </div>
+            <span class="st-live-status-pill"><i aria-hidden="true"></i>${userProfile.signedIn ? `В сети · ${onlineDevicesCount} устр.` : 'Гостевой режим'}</span>
+          </div>
+
+          <div class="settings-row settings-account-hero-row">
             <div class="settings-account-mini">
               <span class="settings-avatar-mini">${safeImageUrl(userProfile.avatar) ? `<img src="${esc(safeImageUrl(userProfile.avatar))}" alt="">` : esc((getDisplayName().slice(0, 1) || 'S').toUpperCase())}</span>
               <div>
                 <b>${esc(getDisplayName())} ${userProfile.provider === 'google' ? `<span class="settings-provider-tag">${GOOGLE_G_SVG} Google</span>` : ''}</b>
-                <small>${esc(userProfile.signedIn ? (userProfile.email || 'Вход выполнен') : 'Гостевой режим — войди для синхронизации')}</small>
+                <small>${esc(userProfile.signedIn ? (userProfile.email || 'Вход выполнен') : 'Войди через Google или Gmail для прослушивания')}</small>
+                ${userProfile.signedIn ? `<small class="st-connect-subline">Активное устройство: ${esc(activeDev?.label || 'Это устройство')}</small>` : ''}
               </div>
             </div>
             <div class="settings-row-actions">
               <button type="button" class="settings-pill-btn" id="stOpenProfileBtn">Профиль</button>
-              <button type="button" class="settings-pill-btn" id="stOpenAuthBtn">Изменить вход ↗</button>
+              <button type="button" class="settings-pill-btn" id="stOpenAuthBtn">Сменить вход ↗</button>
             </div>
           </div>
-
-          <details class="oauth-setup-details settings-oauth-details">
-            <summary>Google OAuth (вход через браузер) · ${getGoogleOAuthConfig().clientId ? 'Подключён ✓' : 'Настроить Client ID'}</summary>
-            <div class="oauth-setup-body">
-              <p>Для официального входа через окно Google в браузере вставь <b>Desktop OAuth Client ID</b> из Google Cloud Console (redirect URI на <code>http://127.0.0.1</code> работает автоматически).</p>
-              <input id="stGoogleClientId" type="text" placeholder="1234567890-xxxx.apps.googleusercontent.com" value="${esc(getGoogleOAuthConfig().clientId)}">
-              <div class="settings-row-actions">
-                <button type="button" class="auth-primary-btn small" id="stSaveGoogleOAuth">Сохранить Google OAuth</button>
-              </div>
-            </div>
-          </details>
         </section>
 
-        <!-- 2. APPEARANCE, LIVE ACCENT COLOR & GLASS -->
-        <section class="settings-card" data-settings-section="внешний вид тема цвет акцент стекло палитра">
+        <!-- 2. APPEARANCE, 4 THEMES (INCLUDING LIGHT MODE!), ACCENT & GLASS -->
+        <section class="settings-card" data-st-group="appearance" data-settings-section="внешний вид тема светлая тёмная ночная графит цвет акцент стекло палитра">
           <div class="settings-card-head">
-            <h2>Внешний вид и цвет акцента</h2>
+            <div class="st-card-title-group">
+              <span class="st-card-icon">${stIcons.palette}</span>
+              <div>
+                <h2>Внешний вид и тема</h2>
+                <p class="st-card-sub">4 режима интерфейса, акцентный цвет и матовое стекло</p>
+              </div>
+            </div>
             <div class="active-color-pill" id="settingsActiveColorPill" title="Текущий акцентный цвет">
               <span class="active-color-dot" id="settingsActiveColorDot" style="background:${esc(activeAccent)}"></span>
               <b id="settingsActiveColorName">${esc(accentNameFor(activeAccent))}</b>
@@ -2045,15 +2083,26 @@
             </div>
           </div>
 
-          <div class="theme-mode-cards settings-theme-grid" role="group" aria-label="Тема оформления">
+          <div class="theme-mode-cards theme-mode-4 settings-theme-grid" role="group" aria-label="Тема оформления">
             <button type="button" class="theme-mode-card ${activeTheme === 'midnight' ? 'selected' : ''}" data-st-theme="midnight">
-              <i class="tm-preview tm-midnight"></i><span>Ночная (Midnight)</span>
+              ${miniThemeMock('tm-midnight')}
+              <span class="tm-title">Ночная</span>
+              <small class="tm-sub">Midnight</small>
             </button>
             <button type="button" class="theme-mode-card ${activeTheme === 'obsidian' ? 'selected' : ''}" data-st-theme="obsidian">
-              <i class="tm-preview tm-obsidian"></i><span>Тёмная (Obsidian)</span>
+              ${miniThemeMock('tm-obsidian')}
+              <span class="tm-title">Тёмная</span>
+              <small class="tm-sub">Obsidian</small>
             </button>
             <button type="button" class="theme-mode-card ${activeTheme === 'graphite' ? 'selected' : ''}" data-st-theme="graphite">
-              <i class="tm-preview tm-graphite"></i><span>Графит</span>
+              ${miniThemeMock('tm-graphite')}
+              <span class="tm-title">Графит</span>
+              <small class="tm-sub">Graphite</small>
+            </button>
+            <button type="button" class="theme-mode-card ${activeTheme === 'light' ? 'selected' : ''}" data-st-theme="light">
+              ${miniThemeMock('tm-light')}
+              <span class="tm-title">Светлая</span>
+              <small class="tm-sub">Frost Light</small>
             </button>
           </div>
 
@@ -2080,10 +2129,15 @@
           </label>
         </section>
 
-        <!-- 3. INTERFACE SCALE (Photo 8) -->
-        <section class="settings-card" data-settings-section="масштаб размер шрифт интерфейс зум">
-          <h2>Масштаб</h2>
-          <p class="settings-hint">Настрой расположение и размер элементов, чтобы использовать StevsMedia было ещё удобнее. Можно также нажать <kbd>⌘</kbd> <kbd>-</kbd> или <kbd>⌘</kbd> <kbd>+</kbd>.</p>
+        <!-- 3. INTERFACE SCALE -->
+        <section class="settings-card" data-st-group="appearance" data-settings-section="масштаб размер шрифт интерфейс зум">
+          <div class="st-card-title-group">
+            <span class="st-card-icon">${stIcons.scale}</span>
+            <div>
+              <h2>Масштаб интерфейса</h2>
+              <p class="st-card-sub">Подстрой плотность под экран MacBook или монитор (<kbd>⌘ -</kbd> / <kbd>⌘ +</kbd>)</p>
+            </div>
+          </div>
           <div class="scale-panel-box">
             <div class="scale-preset-cards">
               <button type="button" class="scale-preset-card ${appPrefs.uiScale <= 90 ? 'selected' : ''}" data-scale-preset="85">
@@ -2111,9 +2165,15 @@
           </div>
         </section>
 
-        <!-- 4. PLAYBACK & AUDIO QUALITY (Photos 6 & 9) -->
-        <section class="settings-card" data-settings-section="воспроизведение звук кроссфейд плавный переход качество моно громкость">
-          <h2>Воспроизведение и качество звука</h2>
+        <!-- 4. PLAYBACK & AUDIO QUALITY -->
+        <section class="settings-card" data-st-group="audio" data-settings-section="воспроизведение звук кроссфейд плавный переход качество моно громкость">
+          <div class="st-card-title-group">
+            <span class="st-card-icon">${stIcons.sound}</span>
+            <div>
+              <h2>Воспроизведение и звук</h2>
+              <p class="st-card-sub">Кроссфейд, битрейт, нормализация и каналы</p>
+            </div>
+          </div>
 
           <div class="settings-row">
             <div>
@@ -2182,10 +2242,16 @@
           </label>
         </section>
 
-        <!-- 5. LIVE 6-BAND WEB AUDIO EQUALIZER (Photo 10) -->
-        <section class="settings-card" data-settings-section="эквалайзер бас частоты eq звук">
+        <!-- 5. LIVE 6-BAND WEB AUDIO EQUALIZER -->
+        <section class="settings-card" data-st-group="audio" data-settings-section="эквалайзер бас частоты eq звук">
           <div class="settings-card-head">
-            <h2>Эквалайзер</h2>
+            <div class="st-card-title-group">
+              <span class="st-card-icon">${stIcons.eq}</span>
+              <div>
+                <h2>Эквалайзер</h2>
+                <p class="st-card-sub">6-полосная живая кривая Web Audio API</p>
+              </div>
+            </div>
             <label class="st-switch-only">
               <input type="checkbox" id="stEqToggle" ${appPrefs.eqEnabled ? 'checked' : ''}>
               <span class="st-switch" aria-hidden="true"></span>
@@ -2193,7 +2259,7 @@
           </div>
           <div class="eq-studio-box ${appPrefs.eqEnabled ? '' : 'eq-disabled'}" id="stEqBox">
             <div class="eq-studio-top">
-              <span class="eq-studio-label">Эффекты</span>
+              <span class="eq-studio-label">Пресет</span>
               <select class="settings-select" id="stEqPreset">
                 ${Object.entries(EQ_PRESETS).map(([key, p]) => `<option value="${key}" ${appPrefs.eqPreset === key ? 'selected' : ''}>${p.label}</option>`).join('')}
                 <option value="custom" ${appPrefs.eqPreset === 'custom' ? 'selected' : ''}>Пользовательский</option>
@@ -2211,9 +2277,15 @@
           </div>
         </section>
 
-        <!-- 6. LIBRARY & PINS (Photo 7 + User's Pins in Settings) -->
-        <section class="settings-card" data-settings-section="моя медиатека закреп плейлисты компактный импорт">
-          <h2>Моя медиатека и закреплённые</h2>
+        <!-- 6. LIBRARY & PINS -->
+        <section class="settings-card" data-st-group="library" data-settings-section="моя медиатека закреп плейлисты компактный импорт">
+          <div class="st-card-title-group">
+            <span class="st-card-icon">${stIcons.library}</span>
+            <div>
+              <h2>Медиатека и закреплённые</h2>
+              <p class="st-card-sub">Плотность списка, локальные треки и закрепления</p>
+            </div>
+          </div>
 
           <label class="settings-toggle-row" for="stCompactLibrary">
             <div>
@@ -2248,9 +2320,15 @@
           </div>
         </section>
 
-        <!-- 7. PRIVACY, DISPLAY & PROFILE VISIBILITY (Photos 7–9) -->
-        <section class="settings-card" data-settings-section="приватность уведомления вид профиль история">
-          <h2>Вид, уведомления и приватность</h2>
+        <!-- 7. PRIVACY, DISPLAY & PROFILE VISIBILITY -->
+        <section class="settings-card" data-st-group="system" data-settings-section="приватность уведомления вид профиль история">
+          <div class="st-card-title-group">
+            <span class="st-card-icon">${stIcons.shield}</span>
+            <div>
+              <h2>Вид, уведомления и приватность</h2>
+              <p class="st-card-sub">Контроль истории, панели «Сейчас играет» и уведомлений</p>
+            </div>
+          </div>
 
           <label class="settings-toggle-row" for="stShowNowPlaying">
             <div>
@@ -2298,9 +2376,15 @@
           </label>
         </section>
 
-        <!-- 8. STORAGE & GITHUB UPDATES (Photo 11) -->
-        <section class="settings-card" data-settings-section="хранилище кеш офлайн обновления github версия">
-          <h2>Хранилище и обновления</h2>
+        <!-- 8. STORAGE & GITHUB UPDATES -->
+        <section class="settings-card" data-st-group="system" data-settings-section="хранилище кеш офлайн обновления github версия">
+          <div class="st-card-title-group">
+            <span class="st-card-icon">${stIcons.cloud}</span>
+            <div>
+              <h2>Хранилище и обновления</h2>
+              <p class="st-card-sub">Офлайн-кэш, проверка SHA-256 и официальные релизы</p>
+            </div>
+          </div>
 
           <div class="settings-row">
             <div>
@@ -2322,7 +2406,7 @@
             <div class="settings-row">
               <div>
                 <b>Обновления StevsMedia (GitHub Releases)</b>
-                <small id="stUpdateStatusText">Текущая версия: v1.1.0 · нажми «Проверить обновления»</small>
+                <small id="stUpdateStatusText">Текущая версия: v1.1.0 · защищено проверкой SHA-256</small>
               </div>
               <div class="settings-row-actions">
                 <button type="button" class="auth-primary-btn small" id="stCheckUpdatesBtn">Проверить обновления</button>
@@ -2343,31 +2427,41 @@
   window.renderSettingsPage = renderSettingsPage;
 
   function wireSettingsEvents(root) {
-    // Live settings search
-    root.querySelector('#settingsSearchInput')?.addEventListener('input', e => {
-      const q = e.currentTarget.value.trim().toLocaleLowerCase('ru');
+    let activeCat = 'all';
+    const applyFilter = () => {
+      const q = (root.querySelector('#settingsSearchInput')?.value || '').trim().toLocaleLowerCase('ru');
       root.querySelectorAll('.settings-card').forEach(card => {
-        if (!q) { card.hidden = false; return; }
+        const catOk = activeCat === 'all' || card.dataset.stGroup === activeCat;
+        if (!q) {
+          card.hidden = !catOk;
+          return;
+        }
         const hay = `${card.dataset.settingsSection || ''} ${card.textContent || ''}`.toLocaleLowerCase('ru');
         card.hidden = !hay.includes(q);
       });
+    };
+
+    root.querySelector('#settingsSearchInput')?.addEventListener('input', applyFilter);
+    root.querySelectorAll('[data-st-cat]').forEach(btn => {
+      btn.onclick = () => {
+        activeCat = btn.dataset.stCat || 'all';
+        root.querySelectorAll('[data-st-cat]').forEach(b => b.classList.toggle('selected', b === btn));
+        const searchEl = root.querySelector('#settingsSearchInput');
+        if (searchEl && searchEl.value) searchEl.value = '';
+        applyFilter();
+      };
     });
 
     root.querySelector('#stOpenProfileBtn')?.addEventListener('click', () => setPage('profile'));
     root.querySelector('#stOpenAuthBtn')?.addEventListener('click', () => openAuthModal('signin'));
-    root.querySelector('#stSaveGoogleOAuth')?.addEventListener('click', () => {
-      const cid = (root.querySelector('#stGoogleClientId')?.value || '').trim();
-      saveGoogleOAuthCfg(cid);
-      toast(cid ? 'Google OAuth Client ID сохранён!' : 'Google OAuth сброшен');
-      renderSettingsPage();
-    });
 
     // Theme & Live Accent Color
     root.querySelectorAll('[data-st-theme]').forEach(btn => {
       btn.onclick = () => {
         window.stevsThemeApi?.applyTheme(btn.dataset.stTheme, true);
         root.querySelectorAll('[data-st-theme]').forEach(b => b.classList.toggle('selected', b === btn));
-        toast(`Тема: ${btn.textContent.trim()}`);
+        const label = btn.querySelector('.tm-title')?.textContent?.trim() || btn.textContent.trim();
+        toast(`Тема: ${label}`);
       };
     });
 
@@ -2604,8 +2698,9 @@
       const pts = getPoints(w, h);
       const midY = h / 2;
 
-      // Subtle grid lines
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+      // Subtle grid lines (adapts to Light & Dark modes)
+      const isLight = document.body.dataset.themeMode === 'light';
+      ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.12)' : 'rgba(255, 255, 255, 0.08)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(20, midY);
@@ -2750,6 +2845,7 @@
     });
 
     window.addEventListener('stevsmedia:accent-change', drawEq);
+    window.addEventListener('stevsmedia:theme-change', drawEq);
     window.addEventListener('resize', drawEq);
     drawEq();
   }
