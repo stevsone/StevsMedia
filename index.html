@@ -9,7 +9,7 @@
   <meta name="description" content="StevsMedia — твоя музыка, твои открытия.">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=96">
+  <link rel="stylesheet" href="./styles.css?v=97">
   <title>StevsMedia</title>
   <link rel="stylesheet" href="./web-platform.css?v=89">
 </head>
@@ -260,18 +260,17 @@
     <aside class="now-playing-panel" id="nowPlayingPanel" aria-label="Сейчас играет"></aside>
 
     <aside class="queue-drawer glass-popover" id="queueDrawer" aria-label="Очередь воспроизведения" aria-hidden="true" hidden>
-      <header>
-        <div><p class="eyebrow">ТВОЯ МУЗЫКА</p><h2>Очередь</h2></div>
-        <button class="queue-close" id="queueClose" aria-label="Закрыть очередь">
+      <header class="queue-drawer-head">
+        <nav class="queue-tabs" role="tablist" aria-label="Разделы очереди">
+          <button type="button" class="selected" id="queueTab" role="tab" aria-selected="true">Очередь</button>
+          <button type="button" id="recentTab" role="tab" aria-selected="false">Недавно прослушано</button>
+        </nav>
+        <button type="button" class="queue-close" id="queueClose" aria-label="Закрыть очередь" title="Закрыть очередь">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>
         </button>
       </header>
-      <nav class="queue-tabs" role="tablist">
-        <button class="selected" id="queueTab" role="tab" aria-selected="true">Очередь</button>
-        <button id="recentTab" role="tab" aria-selected="false">Недавно прослушано</button>
-      </nav>
-      <section id="queueTracks" class="queue-track-list"></section>
-      <section id="recentTracks" class="queue-track-list" hidden></section>
+      <section id="queueTracks" class="queue-track-list" role="tabpanel" aria-labelledby="queueTab"></section>
+      <section id="recentTracks" class="queue-track-list" role="tabpanel" aria-labelledby="recentTab" hidden></section>
     </aside>
 
     <div id="connectPopover" class="connect-popover glass-popover" hidden>
@@ -327,7 +326,7 @@
       </div>
 
       <div class="player-extra">
-        <button type="button" class="control-button secondary player-tool" id="queueButton" title="Очередь" aria-label="Очередь">
+        <button type="button" class="control-button secondary player-tool" id="queueButton" title="Очередь" aria-label="Очередь" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h11M4 18h7"></path><path d="m17 14.5 3.5 2.5-3.5 2.5v-5Z"></path></svg>
         </button>
         <button type="button" class="control-button secondary player-tool" id="connectButton" title="Подключиться к устройству (StevsMedia Connect)" aria-label="Подключиться к устройству" aria-expanded="false">
@@ -693,9 +692,9 @@
 
   <script src="./backend-config.js?v=92"></script>
   <script src="./bones-catalog.js?v=84"></script>
-  <script src="./app.js?v=96"></script>
+  <script src="./app.js?v=97"></script>
   <script src="./playback-sync.js?v=92"></script>
-  <script src="./features.js?v=92"></script>
+  <script src="./features.js?v=97"></script>
   <script src="./redesign.js?v=95"></script>
   <script src="./account-settings.js?v=96"></script>
   <script src="./web-platform.js?v=89"></script>
