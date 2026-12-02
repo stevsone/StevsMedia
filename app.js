@@ -1461,7 +1461,7 @@ window.stevsPlayerApi={
       title:remote.track_title||'Трек',
       artist:remote.track_artist||'StevsMedia',
       album:remote.track_album||'StevsMedia',
-      cover:remote.track_cover||'',
+      cover:/^(?:\.\/|https:\/\/|blob:|data:image\/(?:png|jpeg|jpg|webp|gif);base64,)/i.test(String(remote.track_cover||''))&&!/["'()\\<>]/.test(String(remote.track_cover||''))?String(remote.track_cover):'',
       duration:Number(remote.duration_sec)||0,
       art:0
     };
@@ -1485,4 +1485,4 @@ window.stevsPlayerApi={
 const hasSavedAuth=(()=>{try{const s=JSON.parse(localStorage.getItem('stevsmedia-auth-session')||'null');if(s?.access_token&&s?.user?.id)return true;const p=JSON.parse(localStorage.getItem('stevsmedia-user-profile-v1')||'null');return Boolean(p?.signedIn&&p?.email&&p.email!=='stevsone@stevsmedia.app');}catch{return false;}})();
 const rememberedTrackId=hasSavedAuth?localStorage.getItem('stevsmedia-current-track-v1'):null;if(rememberedTrackId){const rememberedTrack=trackById(rememberedTrackId);if(rememberedTrack){queue=allTracks().map(t=>t.id);queueBase=[...queue];queueIndex=queue.indexOf(rememberedTrack.id);setCurrentTrack(rememberedTrack);if(rememberedTrack.src&&!/^(?:blob:|data:)/i.test(rememberedTrack.src)){audio.src=new URL(rememberedTrack.src,document.baseURI).href;audio.load();audio.pause();applyTrackRate(audio,rememberedTrack);}}}
 void initializeCloudSession();
-if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./service-worker.js?v=91').catch(()=>{});
+if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./service-worker.js?v=92').catch(()=>{});
