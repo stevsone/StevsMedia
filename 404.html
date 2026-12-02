@@ -9,7 +9,7 @@
   <meta name="description" content="StevsMedia — твоя музыка, твои открытия.">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=93">
+  <link rel="stylesheet" href="./styles.css?v=94">
   <title>StevsMedia</title>
   <link rel="stylesheet" href="./web-platform.css?v=89">
 </head>
@@ -294,8 +294,11 @@
           <span id="playerArtist">Выбери трек из медиатеки</span>
           <small class="connect-remote-banner" id="connectRemoteBanner" hidden></small>
         </div>
-        <button class="heart-button" id="playerFavorite" aria-label="В любимые треки" title="Добавить в любимые">
-          <svg class="player-heart-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 8.8c0 5.2-8.8 10.4-8.8 10.4S3.2 14 3.2 8.8a4.4 4.4 0 0 1 8.8-.2 4.4 4.4 0 0 1 8.8.2Z"></path></svg>
+        <button class="heart-button player-save-btn" id="playerFavorite" aria-label="Добавить в любимые" title="Добавить в любимые">
+          <svg class="player-save-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9.2"></circle>
+            <path d="M12 8v8M8 12h8"></path>
+          </svg>
         </button>
       </div>
 
@@ -687,11 +690,11 @@
 
   <script src="./backend-config.js?v=92"></script>
   <script src="./bones-catalog.js?v=84"></script>
-  <script src="./app.js?v=93"></script>
+  <script src="./app.js?v=94"></script>
   <script src="./playback-sync.js?v=92"></script>
   <script src="./features.js?v=92"></script>
   <script src="./redesign.js?v=89"></script>
-  <script src="./account-settings.js?v=92"></script>
+  <script src="./account-settings.js?v=94"></script>
   <script src="./web-platform.js?v=89"></script>
 </body>
 </html>

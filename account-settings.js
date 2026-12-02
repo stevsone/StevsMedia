@@ -46,8 +46,36 @@
     marketingOptIn: false,
     personalizationOptIn: true,
     bio: 'Midnight Drift & Phonk',
-    avatar: ''
+    avatar: '',
+    avatarFrame: 'neon',
+    bannerPreset: 'porsche',
+    bannerImage: ''
   };
+
+  const AVATAR_PRESETS = [
+    { id: 'sm-obsidian', label: 'SM Chrome', url: './assets/avatars/sm-obsidian.svg' },
+    { id: 'neon-eclipse', label: 'Eclipse', url: './assets/avatars/neon-eclipse.svg' },
+    { id: 'cyber-pulse', label: 'Pulse', url: './assets/avatars/cyber-pulse.svg' },
+    { id: 'porsche', label: 'GT3RS', url: './assets/weekly-discoveries-cover.jpg' },
+    { id: 'bones', label: 'TeamSESH', url: './assets/artists/bones-avatar.jpg' }
+  ];
+
+  const AVATAR_FRAMES = [
+    { id: 'neon', label: 'Неон акцента' },
+    { id: 'cyber', label: 'Кибер-кольцо' },
+    { id: 'chrome', label: 'Платина' },
+    { id: 'violet', label: 'Ультрафиолет' },
+    { id: 'sunset', label: 'Закат' },
+    { id: 'none', label: 'Без рамки' }
+  ];
+
+  const BANNER_PRESETS = [
+    { id: 'porsche', label: 'Porsche GT3RS', url: './assets/weekly-discoveries-cover.jpg' },
+    { id: 'bones', label: 'Готика BONES', url: './assets/artists/bones-banner.jpg' },
+    { id: 'avatar', label: 'Из аватара', url: '' },
+    { id: 'accent', label: 'Неон-сияние', url: '' },
+    { id: 'obsidian', label: 'Обсидиан', url: '' }
+  ];
 
   const DEFAULT_PREFS = {
     language: 'ru',
@@ -459,10 +487,13 @@
    * 2. TOP-RIGHT AVATAR & PROFILE DROPDOWN MENU (Spotify Photo 5)
    * ------------------------------------------------------------------------- */
   function getDisplayName() {
-    if (typeof cloudUser !== 'undefined' && cloudUser) {
-      return cloudUser.user_metadata?.username || cloudUser.user_metadata?.display_name || cloudUser.email?.split('@')[0] || userProfile.name;
+    if (userProfile.signedIn && userProfile.name && userProfile.name.trim()) {
+      return userProfile.name.trim();
     }
-    return userProfile.signedIn ? (userProfile.name || 'StevsOnE') : 'Гость';
+    if (typeof cloudUser !== 'undefined' && cloudUser) {
+      return cloudUser.user_metadata?.username || cloudUser.user_metadata?.display_name || cloudUser.user_metadata?.full_name || cloudUser.email?.split('@')[0] || 'StevsMedia';
+    }
+    return userProfile.signedIn ? 'StevsMedia' : 'Гость';
   }
 
   function syncProfileAvatarUI() {
@@ -1570,6 +1601,34 @@
     });
   }
 
+  function readImageAsBannerDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const w = 960;
+          const h = 340;
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          const scale = Math.max(w / img.width, h / img.height);
+          const sw = w / scale;
+          const sh = h / scale;
+          const sx = (img.width - sw) / 2;
+          const sy = (img.height - sh) / 2;
+          ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', 0.84));
+        };
+        img.onerror = reject;
+        img.src = reader.result;
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+
   function renderProfilePage() {
     const root = $('#profilePageRoot');
     if (!root) return;
@@ -1578,6 +1637,31 @@
     const playlists = [...state.playlists];
     const recentIds = safeStoredArray('stevsmedia-recently-played-v1');
     const recentTracks = recentIds.map(trackById).filter(Boolean).slice(0, 6);
+    const frameId = AVATAR_FRAMES.some(f => f.id === userProfile.avatarFrame) ? userProfile.avatarFrame : 'neon';
+    const bannerId = userProfile.bannerPreset || 'porsche';
+    const currentAvatar = safeImageUrl(userProfile.avatar);
+    const googleMetaAvatar = safeImageUrl(
+      (typeof cloudUser !== 'undefined' && cloudUser?.user_metadata)
+        ? (cloudUser.user_metadata.avatar_url || cloudUser.user_metadata.picture || '')
+        : ''
+    );
+
+    let bannerBgUrl = '';
+    if (bannerId === 'custom' && safeImageUrl(userProfile.bannerImage)) {
+      bannerBgUrl = safeImageUrl(userProfile.bannerImage);
+    } else if (bannerId === 'avatar') {
+      bannerBgUrl = currentAvatar || './assets/weekly-discoveries-cover.jpg';
+    } else {
+      const preset = BANNER_PRESETS.find(b => b.id === bannerId);
+      bannerBgUrl = preset?.url || '';
+    }
+
+    const snap = window.stevsPlayerApi?.getSnapshot?.() || {};
+    const activeTrack = snap.track || (activeTrackId ? trackById(activeTrackId) : null);
+    const isNowPlaying = Boolean(snap.isPlaying || window.playbackSyncService?.remoteState?.is_playing);
+    const devicesList = window.playbackSyncService?.getDevicesList?.() || [];
+    const activeDev = devicesList.find(d => d.isActive) || devicesList[0];
+    const onlineCount = Math.max(1, devicesList.length);
 
     const playlistsHtml = appPrefs.profileShowPlaylists
       ? `<section class="profile-section">
@@ -1611,10 +1695,12 @@
           <div class="profile-section-head"><h2>Подписки</h2></div>
           ${followed.length
             ? `<div class="profile-cards-grid">${followed.map(artist => {
+                const prof = window.STEVSMEDIA_ARTIST_PROFILES?.[artist];
                 const sample = allTracks().find(t => String(t.artist || '').split(/,\s*/).includes(artist));
-                const bg = sample?.cover ? `background-image:url('${esc(sample.cover)}')` : '';
+                const artImg = prof?.avatar || sample?.cover || '';
+                const bg = artImg ? `background-image:url('${esc(artImg)}')` : '';
                 return `<article class="profile-media-card artist-card-round" data-open-artist="${esc(artist)}">
-                  <div class="profile-media-cover round" style="${bg}">${sample?.cover ? '' : `<span>${esc(artist.slice(0, 1).toUpperCase())}</span>`}</div>
+                  <div class="profile-media-cover round" style="${bg}">${artImg ? '' : `<span>${esc(artist.slice(0, 1).toUpperCase())}</span>`}</div>
                   <b>${esc(artist)}</b>
                   <small>Исполнитель</small>
                 </article>`;
@@ -1632,43 +1718,122 @@
         </section>`
       : '';
 
+    const wasEditOpen = Boolean(root.querySelector('#profileEditPanel') && !root.querySelector('#profileEditPanel').hidden);
+
     root.innerHTML = `
       <div class="profile-page-wrap">
-        <section class="profile-hero">
-          <label class="profile-avatar-picker" title="Изменить фото профиля">
-            <input type="file" id="profileAvatarFile" accept="image/*" hidden>
-            ${safeImageUrl(userProfile.avatar)
-              ? `<img src="${esc(safeImageUrl(userProfile.avatar))}" alt="${esc(name)}">`
-              : `<span class="profile-avatar-letter">${esc((name.slice(0, 1) || 'S').toUpperCase())}</span>`}
-            <span class="profile-avatar-overlay">
-              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
-              <span>Выбрать фото</span>
-            </span>
-          </label>
+        <section class="profile-hero profile-hero-v2 banner-${esc(bannerId)}">
+          ${bannerBgUrl ? `<div class="profile-hero-bg" style="background-image:url('${esc(bannerBgUrl)}')" aria-hidden="true"></div>` : ''}
+          <div class="profile-hero-scrim" aria-hidden="true"></div>
+
+          <div class="profile-avatar-stage frame-${esc(frameId)}">
+            <label class="profile-avatar-picker" title="Изменить фото профиля">
+              <input type="file" id="profileAvatarFile" accept="image/*" hidden>
+              ${currentAvatar
+                ? `<img src="${esc(currentAvatar)}" alt="${esc(name)}">`
+                : `<span class="profile-avatar-letter">${esc((name.slice(0, 1) || 'S').toUpperCase())}</span>`}
+              <span class="profile-avatar-overlay">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+                <span>Сменить фото</span>
+              </span>
+            </label>
+            <span class="profile-online-dot" title="В сети · StevsMedia Connect"></span>
+          </div>
+
           <div class="profile-hero-meta">
-            <span class="playlist-type">ПРОФИЛЬ</span>
+            <div class="profile-badges-row">
+              <span class="profile-kicker-pill">ПРОФИЛЬ STEVSMEDIA</span>
+              ${userProfile.provider === 'google' ? `<span class="profile-provider-chip">${GOOGLE_G_SVG} Google</span>` : ''}
+              ${activeTrack ? `<span class="profile-live-chip ${isNowPlaying ? 'is-live' : ''}">
+                <span class="profile-live-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span>${isNowPlaying ? 'Слушает' : 'На паузе'}: <b>${esc(activeTrack.title)}</b> · ${esc(String(activeTrack.artist || '').split(/,\s*/)[0])}</span>
+              </span>` : ''}
+            </div>
             <h1 id="profileHeroName">${esc(name)}</h1>
             ${userProfile.bio ? `<p class="profile-bio-line">${esc(userProfile.bio)}</p>` : ''}
-            <p class="profile-stats-line">${playlists.length} плейлистов · ${trackCountLabel(state.favorites.length)} в любимых · ${followed.length} подписок</p>
+            ${userProfile.email ? `<p class="profile-handle-line">${esc(userProfile.email)}</p>` : ''}
           </div>
         </section>
 
+        <div class="profile-bento-stats">
+          <button type="button" class="profile-stat-card" id="profileStatFavs">
+            <span class="profile-stat-label">Любимые треки</span>
+            <b>${state.favorites.length}</b>
+            <small>Открыть медиатеку ↗</small>
+          </button>
+          <button type="button" class="profile-stat-card" id="profileStatPlaylists">
+            <span class="profile-stat-label">Плейлисты</span>
+            <b>${playlists.length}</b>
+            <small>Создать новый ＋</small>
+          </button>
+          <div class="profile-stat-card static">
+            <span class="profile-stat-label">Подписки</span>
+            <b>${followed.length}</b>
+            <small>Исполнители</small>
+          </div>
+          <button type="button" class="profile-stat-card accent-card" id="profileStatConnect">
+            <span class="profile-stat-label">StevsMedia Connect</span>
+            <b>${onlineCount} ${onlineCount === 1 ? 'устройство' : 'устройства'}</b>
+            <small>${esc(activeDev?.label || 'Подключено · в сети')}</small>
+          </button>
+        </div>
+
         <div class="profile-toolbar">
           <button type="button" class="profile-icon-btn" id="profileOpenSettingsBtn" title="Настройки" aria-label="Настройки">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"></path></svg>
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"></path></svg>
           </button>
-          <button type="button" class="soft-button profile-edit-pill" id="profileEditToggle">Изменить профиль</button>
+          <button type="button" class="soft-button profile-edit-pill" id="profileEditToggle">${wasEditOpen ? 'Скрыть редактор' : 'Оформить профиль'}</button>
           <button type="button" class="soft-button profile-edit-pill" id="profileAccountBtn">Аккаунт и вход</button>
         </div>
 
-        <form class="profile-edit-panel" id="profileEditPanel" hidden>
+        <form class="profile-edit-panel" id="profileEditPanel" ${wasEditOpen ? '' : 'hidden'}>
           <div class="profile-edit-grid">
-            <label><span>Имя профиля</span><input id="editProfileName" type="text" maxlength="28" value="${esc(userProfile.name || '')}" required></label>
+            <label><span>Имя профиля</span><input id="editProfileName" type="text" maxlength="28" value="${esc(name)}" required></label>
             <label><span>Подпись / статус</span><input id="editProfileBio" type="text" maxlength="60" value="${esc(userProfile.bio || '')}" placeholder="Например, Midnight Drift & Phonk"></label>
           </div>
+
+          <div class="profile-studio-block">
+            <span class="profile-studio-title">Аватар профиля</span>
+            <div class="profile-avatar-presets">
+              ${AVATAR_PRESETS.map(p => `
+                <button type="button" class="profile-preset-thumb ${currentAvatar === p.url ? 'selected' : ''}" data-avatar-preset="${esc(p.url)}" title="${esc(p.label)}">
+                  <img src="${esc(p.url)}" alt="${esc(p.label)}">
+                  <span>${esc(p.label)}</span>
+                </button>`).join('')}
+              ${googleMetaAvatar ? `
+                <button type="button" class="profile-preset-thumb ${currentAvatar === googleMetaAvatar ? 'selected' : ''}" data-avatar-preset="${esc(googleMetaAvatar)}" title="Фото Google">
+                  <img src="${esc(googleMetaAvatar)}" alt="Google">
+                  <span>Google</span>
+                </button>` : ''}
+              <label class="profile-preset-upload" title="Загрузить своё фото">
+                <input type="file" id="profileAvatarFileStudio" accept="image/*" hidden>
+                <i>＋</i>
+                <span>Своё фото</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="profile-studio-block">
+            <span class="profile-studio-title">Рамка аватара</span>
+            <div class="profile-chip-row">
+              ${AVATAR_FRAMES.map(f => `<button type="button" class="profile-style-chip ${frameId === f.id ? 'selected' : ''}" data-avatar-frame="${esc(f.id)}">${esc(f.label)}</button>`).join('')}
+            </div>
+          </div>
+
+          <div class="profile-studio-block">
+            <span class="profile-studio-title">Фон шапки профиля</span>
+            <div class="profile-chip-row">
+              ${BANNER_PRESETS.map(b => `<button type="button" class="profile-style-chip ${bannerId === b.id ? 'selected' : ''}" data-banner-preset="${esc(b.id)}">${esc(b.label)}</button>`).join('')}
+              <label class="profile-style-chip upload-chip">
+                <input type="file" id="profileBannerFile" accept="image/*" hidden>
+                <span>＋ Свой фон</span>
+              </label>
+            </div>
+          </div>
+
           <div class="profile-edit-actions">
-            ${userProfile.avatar ? '<button type="button" class="soft-button" id="clearAvatarBtn">Удалить фото</button>' : ''}
-            <button type="button" class="soft-button" id="cancelProfileEdit">Отмена</button>
+            ${currentAvatar ? '<button type="button" class="soft-button" id="clearAvatarBtn">Убрать аватар</button>' : ''}
+            <button type="button" class="soft-button" id="cancelProfileEdit">Закрыть</button>
             <button type="submit" class="auth-primary-btn small">Сохранить</button>
           </div>
         </form>
@@ -1678,7 +1843,7 @@
         ${recentHtml}
       </div>`;
 
-    root.querySelector('#profileAvatarFile')?.addEventListener('change', async e => {
+    const handleAvatarUpload = async e => {
       const file = e.currentTarget.files?.[0];
       if (!file) return;
       try {
@@ -1689,16 +1854,64 @@
       } catch {
         toast('Не удалось загрузить изображение');
       }
+    };
+    root.querySelector('#profileAvatarFile')?.addEventListener('change', handleAvatarUpload);
+    root.querySelector('#profileAvatarFileStudio')?.addEventListener('change', handleAvatarUpload);
+    root.querySelector('#profileBannerFile')?.addEventListener('change', async e => {
+      const file = e.currentTarget.files?.[0];
+      if (!file) return;
+      try {
+        userProfile.bannerImage = await readImageAsBannerDataUrl(file);
+        userProfile.bannerPreset = 'custom';
+        saveProfile();
+        renderProfilePage();
+        toast('Обложка профиля обновлена');
+      } catch {
+        toast('Не удалось загрузить обложку');
+      }
     });
+
+    root.querySelectorAll('[data-avatar-preset]').forEach(btn => {
+      btn.onclick = () => {
+        userProfile.avatar = btn.dataset.avatarPreset || '';
+        saveProfile();
+        renderProfilePage();
+        toast('Аватар обновлён');
+      };
+    });
+    root.querySelectorAll('[data-avatar-frame]').forEach(btn => {
+      btn.onclick = () => {
+        userProfile.avatarFrame = btn.dataset.avatarFrame || 'neon';
+        saveProfile();
+        renderProfilePage();
+      };
+    });
+    root.querySelectorAll('[data-banner-preset]').forEach(btn => {
+      btn.onclick = () => {
+        userProfile.bannerPreset = btn.dataset.bannerPreset || 'porsche';
+        saveProfile();
+        renderProfilePage();
+      };
+    });
+
+    root.querySelector('#profileStatFavs')?.addEventListener('click', () => setPage('library'));
+    root.querySelector('#profileStatPlaylists')?.addEventListener('click', () => $('#createPlaylist')?.click());
+    root.querySelector('#profileStatConnect')?.addEventListener('click', () => $('#connectButton')?.click());
     root.querySelector('#profileOpenSettingsBtn')?.addEventListener('click', () => setPage('settings'));
     root.querySelector('#profileAccountBtn')?.addEventListener('click', () => openAuthModal('signin'));
     root.querySelector('#profileEditToggle')?.addEventListener('click', () => {
       const panel = root.querySelector('#profileEditPanel');
-      if (panel) panel.hidden = !panel.hidden;
+      const btn = root.querySelector('#profileEditToggle');
+      if (panel) {
+        panel.hidden = !panel.hidden;
+        if (btn) btn.textContent = panel.hidden ? 'Оформить профиль' : 'Скрыть редактор';
+      }
     });
     root.querySelector('#cancelProfileEdit')?.addEventListener('click', () => {
       const panel = root.querySelector('#profileEditPanel');
+      const btn = root.querySelector('#profileEditToggle');
       if (panel) panel.hidden = true;
+      if (btn) btn.textContent = 'Оформить профиль';
     });
     root.querySelector('#clearAvatarBtn')?.addEventListener('click', () => {
       userProfile.avatar = '';
@@ -1714,6 +1927,8 @@
       userProfile.bio = nextBio;
       userProfile.signedIn = true;
       saveProfile();
+      const panel = root.querySelector('#profileEditPanel');
+      if (panel) panel.hidden = true;
       renderProfilePage();
       toast('Профиль сохранён');
     });
