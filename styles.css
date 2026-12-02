@@ -9640,43 +9640,6 @@ dialog.auth-gate-dialog::backdrop {
   gap: 18px;
 }
 
-.settings-cat-nav {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 6px;
-  border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(18, 20, 26, 0.72);
-  backdrop-filter: blur(18px);
-}
-
-.st-cat-pill {
-  height: 34px;
-  padding: 0 15px;
-  border-radius: 11px;
-  border: 0;
-  background: transparent;
-  color: #a6acb9;
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
-}
-
-.st-cat-pill:hover {
-  background: rgba(255, 255, 255, 0.07);
-  color: #ffffff;
-}
-
-.st-cat-pill.selected {
-  background: var(--sm-accent, #e11d48);
-  color: #ffffff;
-  box-shadow: 0 6px 18px -6px var(--sm-accent-glow);
-}
-
 .st-card-title-group {
   display: flex;
   align-items: center;
@@ -10251,22 +10214,6 @@ body.sm-v2[data-theme-mode="light"] .guest-preview-copy span {
 }
 
 /* Settings Studio & Profile Page in Light Mode */
-body.sm-v2[data-theme-mode="light"] .settings-cat-nav {
-  background: rgba(255, 255, 255, 0.85) !important;
-  border-color: rgba(15, 23, 42, 0.09) !important;
-}
-
-body.sm-v2[data-theme-mode="light"] .st-cat-pill {
-  color: #525a6e;
-}
-body.sm-v2[data-theme-mode="light"] .st-cat-pill:hover {
-  background: rgba(15, 23, 42, 0.06);
-  color: #11141d;
-}
-body.sm-v2[data-theme-mode="light"] .st-cat-pill.selected {
-  color: #ffffff;
-}
-
 body.sm-v2[data-theme-mode="light"] .settings-card {
   background: rgba(255, 255, 255, 0.90) !important;
   border-color: rgba(15, 23, 42, 0.09) !important;

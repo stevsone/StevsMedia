@@ -2028,15 +2028,6 @@
           </label>
         </header>
 
-        <nav class="settings-cat-nav" role="tablist" aria-label="Разделы настроек">
-          <button type="button" class="st-cat-pill selected" data-st-cat="all">Все разделы</button>
-          <button type="button" class="st-cat-pill" data-st-cat="account">Аккаунт</button>
-          <button type="button" class="st-cat-pill" data-st-cat="appearance">Оформление</button>
-          <button type="button" class="st-cat-pill" data-st-cat="audio">Звук и EQ</button>
-          <button type="button" class="st-cat-pill" data-st-cat="library">Медиатека</button>
-          <button type="button" class="st-cat-pill" data-st-cat="system">Система</button>
-        </nav>
-
         <!-- 1. ACCOUNT & CONNECT -->
         <section class="settings-card settings-card-hero" data-st-group="account" data-settings-section="аккаунт вход профиль google connect устройства регистрация">
           <div class="settings-card-head">
@@ -2427,29 +2418,16 @@
   window.renderSettingsPage = renderSettingsPage;
 
   function wireSettingsEvents(root) {
-    let activeCat = 'all';
-    const applyFilter = () => {
-      const q = (root.querySelector('#settingsSearchInput')?.value || '').trim().toLocaleLowerCase('ru');
+    root.querySelector('#settingsSearchInput')?.addEventListener('input', e => {
+      const q = e.currentTarget.value.trim().toLocaleLowerCase('ru');
       root.querySelectorAll('.settings-card').forEach(card => {
-        const catOk = activeCat === 'all' || card.dataset.stGroup === activeCat;
         if (!q) {
-          card.hidden = !catOk;
+          card.hidden = false;
           return;
         }
         const hay = `${card.dataset.settingsSection || ''} ${card.textContent || ''}`.toLocaleLowerCase('ru');
         card.hidden = !hay.includes(q);
       });
-    };
-
-    root.querySelector('#settingsSearchInput')?.addEventListener('input', applyFilter);
-    root.querySelectorAll('[data-st-cat]').forEach(btn => {
-      btn.onclick = () => {
-        activeCat = btn.dataset.stCat || 'all';
-        root.querySelectorAll('[data-st-cat]').forEach(b => b.classList.toggle('selected', b === btn));
-        const searchEl = root.querySelector('#settingsSearchInput');
-        if (searchEl && searchEl.value) searchEl.value = '';
-        applyFilter();
-      };
     });
 
     root.querySelector('#stOpenProfileBtn')?.addEventListener('click', () => setPage('profile'));
