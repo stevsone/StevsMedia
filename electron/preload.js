@@ -65,5 +65,8 @@ contextBridge.exposeInMainWorld('stevsmediaDesktop', {
   },
   startGoogleOAuth(options) {
     return ipcRenderer.invoke('stevsmedia:google-oauth', options);
+  },
+  startSupabaseOAuth(options) {
+    return ipcRenderer.invoke('stevsmedia:supabase-oauth', options);
   }
 });

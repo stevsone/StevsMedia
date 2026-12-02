@@ -1,9 +1,7 @@
-// StevsMedia Auth & Sync Config
-// Optionally paste Google OAuth 2.0 Desktop Client ID (from Google Cloud Console)
-// and/or Supabase Project URL + public anon key.
+// StevsMedia Auth & Cloud Sync Config (Public Supabase Client Keys — protected by RLS)
 window.STEVSMEDIA_CONFIG = {
-  supabaseUrl: '',
-  supabaseAnonKey: '',
+  supabaseUrl: 'https://jscitftgeeghztswzbfg.supabase.co',
+  supabaseAnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpzY2l0ZnRnZWVnaHp0c3d6YmZnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxODE4NTYsImV4cCI6MjExMTc1Nzg1Nn0.4zvAJSSV2kJP70h4ATjUKsz3fabVGNSyb-yoY-V-4HM',
   googleClientId: '',
   googleClientSecret: ''
 };

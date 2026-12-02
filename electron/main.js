@@ -634,6 +634,157 @@ ipcMain.handle('stevsmedia:google-oauth', async (_event, options = {}) => {
   });
 });
 
+/* --- Supabase OAuth / Magic Link Loopback Receiver for Desktop (macOS & Windows) --- */
+ipcMain.handle('stevsmedia:supabase-oauth', async (_event, options = {}) => {
+  const supabaseUrl = String(options?.supabaseUrl || '').replace(/\/$/, '').trim();
+  const supabaseAnonKey = String(options?.supabaseAnonKey || '').trim();
+  const provider = String(options?.provider || 'google').trim();
+  if (!supabaseUrl || !supabaseAnonKey) {
+    return { ok: false, error: 'Не заданы ключи Supabase.' };
+  }
+
+  if (activeOAuthServer) {
+    try { activeOAuthServer.close(); } catch {}
+    activeOAuthServer = null;
+  }
+
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = payload => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (activeOAuthServer === server) activeOAuthServer = null;
+      try { server.close(); } catch {}
+      resolve(payload);
+    };
+
+    const callbackPage = `<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Вход в StevsMedia</title><style>
+      body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 0,#1f222d,#090a0e 65%);color:#fff;font-family:-apple-system,BlinkMacSystemFont,Inter,sans-serif}
+      .card{max-width:420px;padding:34px 30px;border-radius:22px;background:rgba(20,22,28,.9);border:1px solid rgba(255,255,255,.14);text-align:center;box-shadow:0 24px 70px rgba(0,0,0,.65)}
+      .badge{width:54px;height:54px;margin:0 auto 16px;border-radius:50%;display:grid;place-items:center;font-size:26px;background:rgba(16,185,129,.2);color:#34d399;border:1px solid rgba(16,185,129,.5)}
+      .badge.err{background:rgba(225,29,72,.2);color:#fb7185;border-color:rgba(225,29,72,.5)}
+      h1{margin:0 0 10px;font-size:22px}p{margin:0;color:#aeb3c2;font-size:14px;line-height:1.5}
+    </style></head><body><div class="card"><div class="badge" id="b">…</div><h1 id="t">Завершаем вход в StevsMedia…</h1><p id="s">Проверяем сессию аккаунта.</p></div>
+    <script>
+      (async () => {
+        const hash = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+        const qs = new URLSearchParams(location.search || '');
+        const payload = {
+          access_token: hash.get('access_token') || qs.get('access_token') || '',
+          refresh_token: hash.get('refresh_token') || qs.get('refresh_token') || '',
+          expires_in: Number(hash.get('expires_in') || qs.get('expires_in') || 3600),
+          error: hash.get('error_description') || qs.get('error_description') || hash.get('error') || qs.get('error') || ''
+        };
+        try {
+          const r = await fetch('/auth/finish', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+          const j = await r.json();
+          const b = document.getElementById('b'), t = document.getElementById('t'), s = document.getElementById('s');
+          if (j.ok) {
+            b.textContent = '✓'; t.textContent = 'Вход выполнен'; s.textContent = 'Возвращаемся в StevsMedia… Эту вкладку можно закрыть.';
+            setTimeout(() => window.close(), 1500);
+          } else {
+            b.classList.add('err'); b.textContent = '×'; t.textContent = 'Ошибка входа'; s.textContent = j.error || 'Попробуй ещё раз.';
+          }
+        } catch (e) {
+          document.getElementById('b').classList.add('err');
+          document.getElementById('b').textContent = '×';
+          document.getElementById('t').textContent = 'Ошибка связи';
+          document.getElementById('s').textContent = String(e && e.message || e);
+        }
+      })();
+    </script></body></html>`;
+
+    const server = http.createServer((req, res) => {
+      const reqUrl = new URL(req.url || '/', `http://127.0.0.1:${server.address().port}`);
+      if (reqUrl.pathname === '/auth/callback') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(callbackPage);
+        return;
+      }
+      if (reqUrl.pathname === '/auth/finish' && req.method === 'POST') {
+        const chunks = [];
+        req.on('data', c => chunks.push(c));
+        req.on('end', async () => {
+          try {
+            const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+            if (body.error || !body.access_token) {
+              const errMsg = body.error || 'Вход через Google отменён или не завершён.';
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ ok: false, error: errMsg }));
+              focusMainWindow();
+              finish({ ok: false, error: errMsg });
+              return;
+            }
+            const userRes = await httpsJsonRequest(`${supabaseUrl}/auth/v1/user`, {
+              headers: {
+                apikey: supabaseAnonKey,
+                Authorization: `Bearer ${body.access_token}`
+              }
+            });
+            if (userRes.status >= 400 || !userRes.data?.email) {
+              const errMsg = userRes.data?.msg || userRes.data?.message || 'Не удалось получить профиль пользователя.';
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ ok: false, error: errMsg }));
+              focusMainWindow();
+              finish({ ok: false, error: errMsg });
+              return;
+            }
+            const u = userRes.data;
+            const meta = u.user_metadata || {};
+            const session = {
+              access_token: body.access_token,
+              refresh_token: body.refresh_token || '',
+              expires_at: Math.floor(Date.now() / 1000) + (Number(body.expires_in) || 3600),
+              user: u
+            };
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: true }));
+            focusMainWindow();
+            finish({
+              ok: true,
+              session,
+              user: {
+                id: u.id,
+                email: u.email,
+                name: meta.full_name || meta.name || meta.username || u.email.split('@')[0],
+                avatar: meta.avatar_url || meta.picture || '',
+                provider: u.app_metadata?.provider || provider
+              }
+            });
+          } catch (err) {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: err?.message || 'Ошибка обработки входа.' }));
+            focusMainWindow();
+            finish({ ok: false, error: err?.message || 'Ошибка обработки входа.' });
+          }
+        });
+        return;
+      }
+      res.writeHead(404);
+      res.end('Not found');
+    });
+
+    activeOAuthServer = server;
+    const timer = setTimeout(() => {
+      finish({ ok: false, error: 'Время ожидания входа истекло. Попробуй ещё раз.' });
+    }, 180000);
+
+    server.listen(0, '127.0.0.1', () => {
+      const port = server.address().port;
+      const redirectUri = `http://127.0.0.1:${port}/auth/callback`;
+      const authUrl = `${supabaseUrl}/auth/v1/authorize?provider=${encodeURIComponent(provider)}&redirect_to=${encodeURIComponent(redirectUri)}`;
+      shell.openExternal(authUrl).catch(err => {
+        finish({ ok: false, error: err?.message || 'Не удалось открыть браузер.' });
+      });
+    });
+
+    server.on('error', err => {
+      finish({ ok: false, error: err?.message || 'Не удалось запустить локальный сервер входа.' });
+    });
+  });
+});
+
 ipcMain.handle('stevsmedia:check-for-updates', async () => {
   const currentVersion = app.getVersion();
   try {

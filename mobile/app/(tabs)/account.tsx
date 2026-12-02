@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { cloudConfigured, supabase } from '../../src/lib/supabase';
+import { cloudConfigured, getMobileRedirectUrl, supabase } from '../../src/lib/supabase';
 import { WEEKLY_COVER } from '../../src/data/tracks';
 import { useMusic } from '../../src/providers/MusicProvider';
 import { ACCENT_PRESETS, accentTextColor, theme } from '../../src/theme';
@@ -45,45 +45,128 @@ export default function AccountScreen() {
     setPrivateSession,
     localProfile,
     saveLocalProfile,
+    sendEmailOtp,
+    verifyEmailOtp,
+    signInWithGoogle,
     setConnectSheetOpen,
     setUpdatesModalOpen,
     markUpdatesRead,
     showToast,
   } = useMusic();
 
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [mode, setMode] = useState<'otp' | 'signin' | 'signup'>('otp');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [authMsg, setAuthMsg] = useState('');
+  const [busy, setBusy] = useState(false);
   const [qrCodeInput, setQrCodeInput] = useState('');
   const [pendingSecret, setPendingSecret] = useState<string | null>(null);
   const [totpCode, setTotpCode] = useState('');
+
+  const handleGooglePress = async () => {
+    setBusy(true);
+    setAuthMsg('');
+    const res = await signInWithGoogle();
+    setBusy(false);
+    if (!res.ok) {
+      if (res.needsProviderSetup) {
+        setMode('otp');
+      }
+      setAuthMsg(res.error || 'Не удалось войти через Google.');
+    }
+  };
+
+  const handleSendOtp = async () => {
+    setBusy(true);
+    setAuthMsg('');
+    const res = await sendEmailOtp(email);
+    setBusy(false);
+    if (!res.ok) {
+      setAuthMsg(res.error || 'Не удалось отправить письмо.');
+      return;
+    }
+    setOtpSent(true);
+    setAuthMsg(`Письмо отправлено на ${email.trim().toLowerCase()}. Нажми кнопку входа в письме Gmail или введи 6-значный код ниже.`);
+  };
+
+  const handleVerifyOtp = async () => {
+    setBusy(true);
+    setAuthMsg('');
+    const res = await verifyEmailOtp(email, otpCode);
+    setBusy(false);
+    if (!res.ok) {
+      setAuthMsg(res.error || 'Код не подошёл.');
+      return;
+    }
+    setOtpCode('');
+    setOtpSent(false);
+  };
 
   const handleAuth = async () => {
     const cleanEmail = email.trim().toLowerCase();
     const cleanUser = username.trim() || cleanEmail.split('@')[0] || 'StevsOnE';
     if (!cleanEmail || password.length < 6) {
-      Alert.alert('Проверь данные', 'Введи e-mail/логин и пароль (от 6 символов).');
+      setAuthMsg('Введи e-mail/Gmail и пароль (минимум 6 символов).');
       return;
     }
+    setBusy(true);
+    setAuthMsg('');
     if (cloudConfigured && supabase && cleanEmail.includes('@')) {
       try {
         if (mode === 'signup') {
-          await supabase.auth.signUp({ email: cleanEmail, password, options: { data: { username: cleanUser } } });
+          const { data, error } = await supabase.auth.signUp({
+            email: cleanEmail,
+            password,
+            options: {
+              data: { full_name: cleanUser, username: cleanUser },
+              emailRedirectTo: getMobileRedirectUrl(),
+            },
+          });
+          setBusy(false);
+          if (error) {
+            setAuthMsg(error.message);
+            return;
+          }
+          if (!data.session) {
+            setMode('otp');
+            setOtpSent(true);
+            setAuthMsg(`Мы отправили письмо подтверждения на ${cleanEmail}. Подтверди адрес по ссылке из письма или введи код ниже.`);
+            return;
+          }
+          setPassword('');
+          showToast(`Аккаунт создан · Привет, ${cleanUser}!`);
+          return;
         } else {
-          await supabase.auth.signInWithPassword({ email: cleanEmail, password });
+          const { error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
+          setBusy(false);
+          if (error) {
+            setAuthMsg(error.message === 'Invalid login credentials' ? 'Неверный e-mail или пароль.' : error.message);
+            return;
+          }
+          setPassword('');
+          showToast(`С возвращением, ${cleanUser}!`);
+          return;
         }
-      } catch {}
+      } catch (err) {
+        setBusy(false);
+        setAuthMsg(err instanceof Error ? err.message : 'Ошибка входа.');
+        return;
+      }
     }
+    setBusy(false);
     saveLocalProfile({
       id: `user-${Date.now()}`,
       username: cleanUser,
       email: cleanEmail,
+      provider: 'email',
       totpEnabled: false,
       totpSecret: null,
     });
     setPassword('');
-    showToast(mode === 'signup' ? `Аккаунт создан · Привет, ${cleanUser}!` : `С возвращением, ${cleanUser}!`);
+    showToast(`Добро пожаловать, ${cleanUser}!`);
   };
 
   const handleQrPair = () => {
@@ -96,6 +179,7 @@ export default function AccountScreen() {
       id: `paired-${Date.now()}`,
       username: 'StevsOnE',
       email: 'stevsone@stevsmedia.app',
+      provider: 'email',
       totpEnabled: false,
       totpSecret: null,
     });
@@ -125,6 +209,8 @@ export default function AccountScreen() {
     if (supabase) await supabase.auth.signOut().catch(() => {});
     saveLocalProfile(null);
     setPendingSecret(null);
+    setOtpSent(false);
+    setAuthMsg('');
     showToast('Ты вышел из аккаунта');
   };
 
@@ -144,7 +230,7 @@ export default function AccountScreen() {
           <View style={{ width: 38 }} />
         </View>
 
-        {/* Live Accent Color Picker (Syncs Across Entire Mobile App) */}
+        {/* Live Accent Color Picker */}
         <View style={styles.card}>
           <Text style={styles.eyebrow}>ОФОРМЛЕНИЕ · OBSIDIAN GLASS</Text>
           <Text style={styles.cardTitle}>Акцентный цвет интерфейса</Text>
@@ -171,14 +257,20 @@ export default function AccountScreen() {
 
         {/* Profile / Sign In Card */}
         <View style={[styles.card, { marginTop: 14 }]}>
-          <Text style={styles.eyebrow}>АККАУНТ STEVSMEDIA</Text>
+          <Text style={styles.eyebrow}>АККАУНТ STEVSMEDIA · ОБЛАЧНАЯ СИНХРОНИЗАЦИЯ</Text>
           {localProfile ? (
             <>
               <View style={styles.profileTop}>
-                <Image source={WEEKLY_COVER} style={styles.avatarLg} />
+                <Image
+                  source={localProfile.avatar ? { uri: localProfile.avatar } : WEEKLY_COVER}
+                  style={styles.avatarLg}
+                />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.userName}>{localProfile.username}</Text>
                   <Text style={styles.userEmail}>{localProfile.email}</Text>
+                  <Text style={styles.providerTag}>
+                    {localProfile.provider === 'google' ? 'Google Аккаунт · Облако' : 'StevsMedia Cloud'}
+                  </Text>
                 </View>
               </View>
 
@@ -256,55 +348,139 @@ export default function AccountScreen() {
             </>
           ) : (
             <>
+              {/* Real Google OAuth Button */}
+              <Pressable
+                onPress={handleGooglePress}
+                disabled={busy}
+                style={({ pressed }) => [styles.googleBtn, pressed && { opacity: 0.78 }]}
+              >
+                <Text style={styles.googleG}>G</Text>
+                <Text style={styles.googleBtnText}>Продолжить с Google</Text>
+              </Pressable>
+
+              <View style={styles.orRow}>
+                <View style={styles.orLine} />
+                <Text style={styles.orText}>или по почте Gmail</Text>
+                <View style={styles.orLine} />
+              </View>
+
               <View style={styles.switcher}>
-                <Pressable onPress={() => setMode('signin')} style={[styles.swBtn, mode === 'signin' && styles.swActive]}>
+                <Pressable
+                  onPress={() => { setMode('otp'); setAuthMsg(''); }}
+                  style={[styles.swBtn, mode === 'otp' && styles.swActive]}
+                >
+                  <Text style={[styles.swText, mode === 'otp' && styles.swTextActive]}>Gmail код</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => { setMode('signin'); setAuthMsg(''); }}
+                  style={[styles.swBtn, mode === 'signin' && styles.swActive]}
+                >
                   <Text style={[styles.swText, mode === 'signin' && styles.swTextActive]}>Вход</Text>
                 </Pressable>
-                <Pressable onPress={() => setMode('signup')} style={[styles.swBtn, mode === 'signup' && styles.swActive]}>
+                <Pressable
+                  onPress={() => { setMode('signup'); setAuthMsg(''); }}
+                  style={[styles.swBtn, mode === 'signup' && styles.swActive]}
+                >
                   <Text style={[styles.swText, mode === 'signup' && styles.swTextActive]}>Регистрация</Text>
                 </Pressable>
               </View>
 
-              {mode === 'signup' && (
+              {mode === 'otp' ? (
                 <>
-                  <Text style={styles.fieldLabel}>НИКНЕЙМ</Text>
+                  <Text style={styles.fieldLabel}>ПОЧТА GMAIL ИЛИ E-MAIL</Text>
                   <TextInput
-                    value={username}
-                    onChangeText={setUsername}
-                    placeholder="Например, StevsOnE"
+                    value={email}
+                    onChangeText={setEmail}
+                    placeholder="name@gmail.com"
                     placeholderTextColor={theme.dim}
+                    autoCapitalize="none"
+                    keyboardType="email-address"
                     style={styles.input}
                   />
+                  <Pressable
+                    onPress={handleSendOtp}
+                    disabled={busy}
+                    style={[styles.primaryBtn, { backgroundColor: accentColor }]}
+                  >
+                    <Text style={[styles.primaryBtnText, { color: accentTextColor(accentColor) }]}>
+                      {busy ? 'Отправляем…' : otpSent ? 'Отправить письмо ещё раз' : 'Отправить письмо / код на Gmail'}
+                    </Text>
+                  </Pressable>
+
+                  {otpSent && (
+                    <View style={styles.otpBox}>
+                      <Text style={styles.fieldLabel}>6-ЗНАЧНЫЙ КОД ИЗ ПИСЬМА (ЕСЛИ УКАЗАН)</Text>
+                      <View style={styles.totpRow}>
+                        <TextInput
+                          value={otpCode}
+                          onChangeText={setOtpCode}
+                          keyboardType="number-pad"
+                          maxLength={8}
+                          placeholder="000000"
+                          placeholderTextColor={theme.dim}
+                          style={[styles.input, { flex: 1, marginBottom: 0, textAlign: 'center', letterSpacing: 6, fontWeight: '800' }]}
+                        />
+                        <Pressable
+                          onPress={handleVerifyOtp}
+                          disabled={busy}
+                          style={[styles.primarySm, { backgroundColor: accentColor }]}
+                        >
+                          <Text style={[styles.primarySmText, { color: accentTextColor(accentColor) }]}>Войти</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  )}
+                </>
+              ) : (
+                <>
+                  {mode === 'signup' && (
+                    <>
+                      <Text style={styles.fieldLabel}>НИКНЕЙМ</Text>
+                      <TextInput
+                        value={username}
+                        onChangeText={setUsername}
+                        placeholder="Например, StevsOnE"
+                        placeholderTextColor={theme.dim}
+                        style={styles.input}
+                      />
+                    </>
+                  )}
+
+                  <Text style={styles.fieldLabel}>GMAIL ИЛИ E-MAIL</Text>
+                  <TextInput
+                    value={email}
+                    onChangeText={setEmail}
+                    placeholder="name@gmail.com"
+                    placeholderTextColor={theme.dim}
+                    autoCapitalize="none"
+                    keyboardType="email-address"
+                    style={styles.input}
+                  />
+
+                  <Text style={styles.fieldLabel}>ПАРОЛЬ</Text>
+                  <TextInput
+                    value={password}
+                    onChangeText={setPassword}
+                    placeholder="Минимум 6 символов"
+                    placeholderTextColor={theme.dim}
+                    secureTextEntry
+                    autoCapitalize="none"
+                    style={styles.input}
+                  />
+
+                  <Pressable
+                    onPress={handleAuth}
+                    disabled={busy}
+                    style={[styles.primaryBtn, { backgroundColor: accentColor }]}
+                  >
+                    <Text style={[styles.primaryBtnText, { color: accentTextColor(accentColor) }]}>
+                      {busy ? 'Загрузка…' : mode === 'signup' ? 'Создать аккаунт' : 'Войти в StevsMedia'}
+                    </Text>
+                  </Pressable>
                 </>
               )}
 
-              <Text style={styles.fieldLabel}>E-MAIL ИЛИ ЛОГИН</Text>
-              <TextInput
-                value={email}
-                onChangeText={setEmail}
-                placeholder="name@stevsmedia.app"
-                placeholderTextColor={theme.dim}
-                autoCapitalize="none"
-                keyboardType="email-address"
-                style={styles.input}
-              />
-
-              <Text style={styles.fieldLabel}>ПАРОЛЬ</Text>
-              <TextInput
-                value={password}
-                onChangeText={setPassword}
-                placeholder="Минимум 6 символов"
-                placeholderTextColor={theme.dim}
-                secureTextEntry
-                autoCapitalize="none"
-                style={styles.input}
-              />
-
-              <Pressable onPress={handleAuth} style={[styles.primaryBtn, { backgroundColor: accentColor }]}>
-                <Text style={[styles.primaryBtnText, { color: accentTextColor(accentColor) }]}>
-                  {mode === 'signup' ? 'Создать аккаунт' : 'Войти в StevsMedia'}
-                </Text>
-              </Pressable>
+              {Boolean(authMsg) && <Text style={styles.authMsgText}>{authMsg}</Text>}
 
               <View style={styles.qrDivider}>
                 <Text style={styles.fieldLabel}>СВЯЗАТЬ С MACBOOK ПО QR-КОДУ</Text>
@@ -436,12 +612,7 @@ const styles = StyleSheet.create({
   cardTitle: { color: '#ffffff', fontSize: 17, fontWeight: '800', marginBottom: 4 },
   cardSubTitle: { color: '#ffffff', fontSize: 14.5, fontWeight: '700' },
   mutedCopy: { color: theme.muted, fontSize: 12.5, marginTop: 2 },
-  swatchRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 14,
-  },
+  swatchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 },
   swatchBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -453,12 +624,57 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.1)',
   },
-  swatchDot: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-  },
+  swatchDot: { width: 14, height: 14, borderRadius: 7 },
   swatchLabel: { color: '#ffffff', fontSize: 12.5, fontWeight: '700' },
+  googleBtn: {
+    height: 48,
+    borderRadius: 999,
+    backgroundColor: '#ffffff',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    marginTop: 6,
+  },
+  googleG: {
+    color: '#08090c',
+    fontSize: 18,
+    fontWeight: '900',
+  },
+  googleBtnText: {
+    color: '#08090c',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  orRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginVertical: 14,
+  },
+  orLine: {
+    flex: 1,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+  },
+  orText: { color: theme.muted, fontSize: 12, fontWeight: '600' },
+  otpBox: {
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(255,255,255,0.1)',
+  },
+  authMsgText: {
+    color: theme.platinum,
+    fontSize: 12.5,
+    lineHeight: 18,
+    marginTop: 12,
+    padding: 11,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
   profileTop: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 6, marginBottom: 14 },
   avatarLg: {
     width: 56,
@@ -469,6 +685,7 @@ const styles = StyleSheet.create({
   },
   userName: { color: '#ffffff', fontSize: 20, fontWeight: '900' },
   userEmail: { color: theme.muted, fontSize: 13, marginTop: 2 },
+  providerTag: { color: theme.silver, fontSize: 11, fontWeight: '700', marginTop: 4 },
   statsRow: { flexDirection: 'row', gap: 8, marginBottom: 14 },
   statBox: {
     flex: 1,
@@ -489,12 +706,11 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.06)',
     borderRadius: 12,
     padding: 4,
-    marginTop: 6,
     marginBottom: 14,
   },
   swBtn: { flex: 1, paddingVertical: 9, borderRadius: 9, alignItems: 'center' },
   swActive: { backgroundColor: 'rgba(255,255,255,0.14)' },
-  swText: { color: theme.muted, fontSize: 13.5, fontWeight: '700' },
+  swText: { color: theme.muted, fontSize: 12.5, fontWeight: '700' },
   swTextActive: { color: '#ffffff' },
   fieldLabel: { color: theme.muted, fontSize: 10, fontWeight: '800', letterSpacing: 1, marginBottom: 6 },
   input: {
@@ -515,15 +731,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: 4,
   },
-  primaryBtnText: { fontSize: 14.5, fontWeight: '800' },
+  primaryBtnText: { fontSize: 14, fontWeight: '800' },
   primarySm: {
-    paddingHorizontal: 14,
-    height: 36,
+    paddingHorizontal: 16,
+    height: 40,
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primarySmText: { fontSize: 12.5, fontWeight: '800' },
+  primarySmText: { fontSize: 13, fontWeight: '800' },
   outlineBtn: {
     paddingHorizontal: 14,
     height: 38,

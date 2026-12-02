@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
+import * as WebBrowser from 'expo-web-browser';
 import {
   allCatalogWithVersions,
   baseArtistMonthlyListeners,
@@ -10,7 +11,13 @@ import {
   MusicTrack,
   tracks,
 } from '../data/tracks';
-import { cloudConfigured, localStore, supabase } from '../lib/supabase';
+import {
+  cloudConfigured,
+  fetchSupabaseAuthSettings,
+  getMobileRedirectUrl,
+  localStore,
+  supabase,
+} from '../lib/supabase';
 import { theme } from '../theme';
 
 export type Playlist = {
@@ -31,6 +38,8 @@ export type LocalUserProfile = {
   id: string;
   username: string;
   email: string;
+  avatar?: string;
+  provider?: 'email' | 'google';
   totpEnabled: boolean;
   totpSecret: string | null;
 };
@@ -142,6 +151,9 @@ type MusicContextValue = {
   getArtistListeners: (artistName: string) => number;
   getTrackPlays: (trackId: string) => number;
   saveLocalProfile: (profile: LocalUserProfile | null) => void;
+  sendEmailOtp: (email: string) => Promise<{ ok: boolean; error?: string }>;
+  verifyEmailOtp: (email: string, code: string) => Promise<{ ok: boolean; error?: string }>;
+  signInWithGoogle: () => Promise<{ ok: boolean; needsProviderSetup?: boolean; error?: string }>;
   importAudio: () => Promise<void>;
   toastText: string;
   showToast: (msg: string) => void;
@@ -295,8 +307,30 @@ export function MusicProvider({ children }: PropsWithChildren) {
       .finally(() => setLocalLoaded(true));
 
     if (supabase) {
-      void supabase.auth.getSession().then(({ data }) => setUserId(data.session?.user.id ?? null));
-      const { data } = supabase.auth.onAuthStateChange((_event, session) => setUserId(session?.user.id ?? null));
+      const syncFromSession = (session: { user?: { id: string; email?: string; app_metadata?: Record<string, unknown>; user_metadata?: Record<string, unknown> } } | null) => {
+        const u = session?.user;
+        setUserId(u?.id ?? null);
+        if (u?.email) {
+          const meta = u.user_metadata || {};
+          const rawName = String(meta.full_name || meta.name || meta.username || '').trim();
+          const avatarUrl = String(meta.avatar_url || meta.picture || '').trim() || undefined;
+          const provider = u.app_metadata?.provider === 'google' ? 'google' : 'email';
+          setLocalProfile((prev) => {
+            const sameUser = prev && prev.email === u.email ? prev : null;
+            return {
+              id: u.id,
+              username: sameUser?.username || rawName || u.email!.split('@')[0],
+              email: u.email!,
+              avatar: avatarUrl || sameUser?.avatar,
+              provider,
+              totpEnabled: sameUser ? sameUser.totpEnabled : false,
+              totpSecret: sameUser ? sameUser.totpSecret : null,
+            };
+          });
+        }
+      };
+      void supabase.auth.getSession().then(({ data }) => syncFromSession(data.session));
+      const { data } = supabase.auth.onAuthStateChange((_event, session) => syncFromSession(session));
       return () => data.subscription.unsubscribe();
     }
   }, []);
@@ -813,6 +847,91 @@ export function MusicProvider({ children }: PropsWithChildren) {
     setLocalProfile(profile);
   }, []);
 
+  const sendEmailOtp = useCallback(
+    async (rawEmail: string): Promise<{ ok: boolean; error?: string }> => {
+      const clean = rawEmail.trim().toLowerCase();
+      if (!clean || !clean.includes('@')) {
+        return { ok: false, error: 'Введи корректный адрес Gmail или e-mail.' };
+      }
+      if (!supabase) return { ok: false, error: 'Облако Supabase не настроено.' };
+      const { error } = await supabase.auth.signInWithOtp({
+        email: clean,
+        options: {
+          shouldCreateUser: true,
+          emailRedirectTo: getMobileRedirectUrl(),
+        },
+      });
+      if (error) return { ok: false, error: error.message };
+      showToast(`Письмо отправлено на ${clean}`);
+      return { ok: true };
+    },
+    [showToast]
+  );
+
+  const verifyEmailOtp = useCallback(
+    async (rawEmail: string, rawCode: string): Promise<{ ok: boolean; error?: string }> => {
+      const cleanEmail = rawEmail.trim().toLowerCase();
+      const token = rawCode.replace(/\s+/g, '').trim();
+      if (!cleanEmail || token.length < 6) {
+        return { ok: false, error: 'Введи 6-значный код из письма.' };
+      }
+      if (!supabase) return { ok: false, error: 'Облако Supabase не настроено.' };
+      let res = await supabase.auth.verifyOtp({ email: cleanEmail, token, type: 'email' });
+      if (res.error) {
+        res = await supabase.auth.verifyOtp({ email: cleanEmail, token, type: 'signup' });
+      }
+      if (res.error) return { ok: false, error: res.error.message || 'Неверный или устаревший код.' };
+      showToast('Почта подтверждена! Добро пожаловать в StevsMedia.');
+      return { ok: true };
+    },
+    [showToast]
+  );
+
+  const signInWithGoogle = useCallback(async (): Promise<{
+    ok: boolean;
+    needsProviderSetup?: boolean;
+    error?: string;
+  }> => {
+    if (!supabase) return { ok: false, error: 'Облако Supabase не настроено.' };
+    const settings = await fetchSupabaseAuthSettings();
+    if (!settings?.external?.google) {
+      return {
+        ok: false,
+        needsProviderSetup: true,
+        error: 'Кнопка Google активируется сразу после добавления ключей Google Cloud в Supabase. А пока можно войти через письмо на Gmail ниже!',
+      };
+    }
+    const redirectTo = getMobileRedirectUrl();
+    if (Platform.OS === 'web') {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo },
+      });
+      if (error) return { ok: false, error: error.message };
+      return { ok: true };
+    }
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo, skipBrowserRedirect: true },
+    });
+    if (error || !data?.url) return { ok: false, error: error?.message || 'Не удалось открыть Google.' };
+    const authRes = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+    if (authRes.type !== 'success' || !authRes.url) {
+      return { ok: false, error: 'Вход через Google отменён.' };
+    }
+    const hash = authRes.url.split('#')[1] || '';
+    const params = new URLSearchParams(hash);
+    const access_token = params.get('access_token');
+    const refresh_token = params.get('refresh_token');
+    if (access_token && refresh_token) {
+      const { error: sessErr } = await supabase.auth.setSession({ access_token, refresh_token });
+      if (sessErr) return { ok: false, error: sessErr.message };
+      showToast('Вход через Google выполнен!');
+      return { ok: true };
+    }
+    return { ok: false, error: 'Не удалось получить сессию Google.' };
+  }, [showToast]);
+
   const importAudio = useCallback(async () => {
     const selection = await DocumentPicker.getDocumentAsync({ type: 'audio/*', multiple: true, copyToCacheDirectory: true });
     if (selection.canceled) return;
@@ -938,6 +1057,9 @@ export function MusicProvider({ children }: PropsWithChildren) {
       getArtistListeners,
       getTrackPlays,
       saveLocalProfile,
+      sendEmailOtp,
+      verifyEmailOtp,
+      signInWithGoogle,
       importAudio,
       toastText,
       showToast,
@@ -1011,6 +1133,9 @@ export function MusicProvider({ children }: PropsWithChildren) {
       getArtistListeners,
       getTrackPlays,
       saveLocalProfile,
+      sendEmailOtp,
+      verifyEmailOtp,
+      signInWithGoogle,
       importAudio,
       toastText,
       showToast,
