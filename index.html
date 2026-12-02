@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=98">
+  <link rel="stylesheet" href="./styles.css?v=99">
   <title>StevsMedia</title>
   <link rel="stylesheet" href="./web-platform.css?v=98">
 </head>
@@ -167,7 +167,7 @@
           <div class="section-heading">
             <div>
               <h2 id="personalizedTitle">Только для тебя</h2>
-              <p class="home-rail-subtitle" id="personalizedSubtitle" hidden>Подборки из твоей музыки и каталога</p>
+              <p class="home-rail-subtitle" id="personalizedSubtitle" hidden>Любимые треки и персональные подборки</p>
             </div>
             <button class="text-button" data-page="trending">Показать все <span>›</span></button>
           </div>
@@ -175,6 +175,17 @@
             <button class="carousel-arrow prev" data-carousel="quickGrid" aria-label="Прокрутить рекомендации влево">‹</button>
             <div class="quick-grid home-carousel-track" id="quickGrid"></div>
             <button class="carousel-arrow next" data-carousel="quickGrid" aria-label="Прокрутить рекомендации вправо">›</button>
+          </div>
+        </section>
+
+        <section class="content-section home-rail home-artists-section" id="homeArtistsSection">
+          <div class="section-heading">
+            <div><h2>Исполнители</h2></div>
+          </div>
+          <div class="home-carousel">
+            <button class="carousel-arrow prev" data-carousel="homeArtistsRail" aria-label="Прокрутить исполнителей влево">‹</button>
+            <div class="home-carousel-track home-artists-grid" id="homeArtistsRail"></div>
+            <button class="carousel-arrow next" data-carousel="homeArtistsRail" aria-label="Прокрутить исполнителей вправо">›</button>
           </div>
         </section>
 
@@ -187,6 +198,29 @@
             <button class="carousel-arrow prev" data-carousel="newReleaseRail" aria-label="Прокрутить релизы влево">‹</button>
             <div class="home-carousel-track home-media-grid" id="newReleaseRail"></div>
             <button class="carousel-arrow next" data-carousel="newReleaseRail" aria-label="Прокрутить релизы вправо">›</button>
+          </div>
+        </section>
+
+        <section class="content-section home-rail home-recent-section" id="homeRecentSection" hidden>
+          <div class="section-heading">
+            <div><h2>Недавно прослушано</h2></div>
+          </div>
+          <div class="home-carousel">
+            <button class="carousel-arrow prev" data-carousel="recentRail" aria-label="Прокрутить недавние влево">‹</button>
+            <div class="home-carousel-track home-media-grid" id="recentRail"></div>
+            <button class="carousel-arrow next" data-carousel="recentRail" aria-label="Прокрутить недавние вправо">›</button>
+          </div>
+        </section>
+
+        <section class="content-section home-rail home-popular-section" id="homePopularSection">
+          <div class="section-heading">
+            <div><h2>Популярные альбомы и синглы</h2></div>
+            <button class="text-button" data-page="new">Показать все <span>›</span></button>
+          </div>
+          <div class="home-carousel">
+            <button class="carousel-arrow prev" data-carousel="popularAlbumsRail" aria-label="Прокрутить популярные альбомы влево">‹</button>
+            <div class="home-carousel-track home-media-grid" id="popularAlbumsRail"></div>
+            <button class="carousel-arrow next" data-carousel="popularAlbumsRail" aria-label="Прокрутить популярные альбомы вправо">›</button>
           </div>
         </section>
       </section>
@@ -722,9 +756,9 @@
 
   <script src="./backend-config.js?v=92"></script>
   <script src="./bones-catalog.js?v=84"></script>
-  <script src="./app.js?v=98"></script>
+  <script src="./app.js?v=99"></script>
   <script src="./playback-sync.js?v=92"></script>
-  <script src="./features.js?v=98"></script>
+  <script src="./features.js?v=99"></script>
   <script src="./redesign.js?v=95"></script>
   <script src="./account-settings.js?v=96"></script>
   <script src="./web-platform.js?v=98"></script>

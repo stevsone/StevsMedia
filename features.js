@@ -319,41 +319,13 @@
   }
 
   /* =========================================================================
-   * 3. AUTHENTIC CATALOG CLEANUP & CURATED MONTAGEM PLAYLIST SEEDING
+   * 3. AUTHENTIC CATALOG CLEANUP (Purge deprecated Montagem playlist)
    * ========================================================================= */
   try {
-    const followed = safeStoredArray(followedArtistsKey).filter(name => String(name || '').toUpperCase() !== 'BONES');
-    localStorage.setItem(followedArtistsKey, JSON.stringify(followed));
+    const beforeLen = state.playlists.length;
+    state.playlists = state.playlists.filter(p => p && p.id !== 'playlist-montagem-curated');
+    if (state.playlists.length !== beforeLen) save();
   } catch {}
-  const montagemSeedKey = 'stevsmedia-seeded-montagem-v3';
-  if (!localStorage.getItem(montagemSeedKey)) {
-    const curatedIds = [
-      'import-montagem-diosa',
-      'import-montagem-lunaye',
-      'import-montagem-ninay-speed',
-      'import-montagem-ninay-speed--slowed',
-      'import-montagem-rosae',
-      'import-mtg-diabolica-slowed',
-      'import-mtg-diabolica-slowed--super-slowed',
-      'import-tiki-tiki-slowed--ultra-slowed'
-    ].filter(id => Boolean(trackById(id)));
-    if (curatedIds.length && !state.playlists.some(p => p.id === 'playlist-montagem-curated')) {
-      const nowMs = Date.now();
-      const addedMap = {};
-      curatedIds.forEach((id, idx) => {
-        addedMap[id] = new Date(nowMs - (curatedIds.length - idx) * 86400000).toISOString();
-      });
-      state.playlists.push({
-        id: 'playlist-montagem-curated',
-        kind: 'playlist',
-        name: 'Montagem',
-        trackIds: curatedIds,
-        trackAddedAt: addedMap
-      });
-      save();
-    }
-    localStorage.setItem(montagemSeedKey, 'true');
-  }
   renderPlaylistNav();
 
   /* =========================================================================
