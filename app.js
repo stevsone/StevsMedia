@@ -1003,9 +1003,112 @@ function openRightsKey(){rightsTrackId=null;$('#rightsEditor').hidden=true;$('#r
 function cloudHeaders(token=cloudSession?.access_token){return {'apikey':cloudKey,'Authorization':`Bearer ${token||cloudKey}`,'Content-Type':'application/json'};}
 async function cloudRequest(path,options={},token=cloudSession?.access_token){if(!cloudConfigured)throw new Error('Сначала добавь ключи Supabase в backend-config.js.');const response=await fetch(`${cloudBase}${path}`,{...options,headers:{...cloudHeaders(token),...(options.headers||{})}});const body=await response.json().catch(()=>null);if(!response.ok)throw new Error(body?.msg||body?.message||body?.error_description||`Ошибка сервера (${response.status})`);return body;}
 async function cloudAuth(path,body){const response=await fetch(`${cloudBase}/auth/v1/${path}`,{method:'POST',headers:{apikey:cloudKey,'Content-Type':'application/json'},body:JSON.stringify(body)});const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.msg||result.message||result.error_description||'Не удалось войти.');return result;}
-function storeCloudSession(session){cloudSession=session;cloudUser=session?.user||null;if(session)localStorage.setItem('stevsmedia-auth-session',JSON.stringify(session));else localStorage.removeItem('stevsmedia-auth-session');scheduleCloudSave();}
+function storeCloudSession(session){if(session&&!session.expires_at&&session.expires_in){session={...session,expires_at:Math.floor(Date.now()/1000)+Number(session.expires_in)};}cloudSession=session;cloudUser=session?.user||null;if(session)localStorage.setItem('stevsmedia-auth-session',JSON.stringify(session));else localStorage.removeItem('stevsmedia-auth-session');scheduleCloudSave();}
 async function refreshCloudSession(){if(!cloudSession?.refresh_token)return false;try{const session=await cloudAuth('token?grant_type=refresh_token',{refresh_token:cloudSession.refresh_token});storeCloudSession(session);return true;}catch{storeCloudSession(null);return false;}}
-async function initializeCloudSession(){if(!cloudConfigured)return;try{const saved=JSON.parse(localStorage.getItem('stevsmedia-auth-session')||'null');if(!saved)return;cloudSession=saved;cloudUser=saved.user||null;if(Number(saved.expires_at||0)<Math.floor(Date.now()/1000)+90){if(!await refreshCloudSession())return;}if(!cloudUser){cloudUser=await cloudRequest('/auth/v1/user');}void loadCloudLibrary();}catch{storeCloudSession(null);}}
+async function consumeCloudUrlCallback(){
+  if(!cloudConfigured||typeof location==='undefined')return false;
+  const rawHash=(location.hash||'').replace(/^#/,'');
+  const rawSearch=(location.search||'').replace(/^\?/,'');
+  const hp=new URLSearchParams(rawHash);
+  const sp=new URLSearchParams(rawSearch);
+  const errDesc=hp.get('error_description')||sp.get('error_description')||hp.get('error')||sp.get('error');
+  if(errDesc){
+    try{history.replaceState(null,'',location.pathname+location.search);}catch{}
+    toast(`Ошибка входа: ${errDesc}`);
+    return false;
+  }
+  const accessToken=hp.get('access_token');
+  if(!accessToken)return false;
+  const refreshToken=hp.get('refresh_token')||'';
+  const expiresIn=Number(hp.get('expires_in')||3600);
+  try{history.replaceState(null,'',location.pathname+location.search);}catch{}
+  try{
+    const user=await cloudRequest('/auth/v1/user',{},accessToken);
+    if(user&&user.email){
+      const session={access_token:accessToken,refresh_token:refreshToken,expires_at:Math.floor(Date.now()/1000)+expiresIn,user};
+      storeCloudSession(session);
+      window.applySupabaseCloudUser?.(user);
+      await loadCloudLibrary();
+      return true;
+    }
+  }catch(err){
+    toast(err?.message||'Не удалось завершить вход.');
+  }
+  return false;
+}
+async function initializeCloudSession(){
+  if(!cloudConfigured)return;
+  if(await consumeCloudUrlCallback())return;
+  try{
+    const saved=JSON.parse(localStorage.getItem('stevsmedia-auth-session')||'null');
+    if(!saved)return;
+    cloudSession=saved;cloudUser=saved.user||null;
+    if(Number(saved.expires_at||0)<Math.floor(Date.now()/1000)+90){if(!await refreshCloudSession())return;}
+    if(!cloudUser){cloudUser=await cloudRequest('/auth/v1/user');}
+    if(cloudUser?.email)window.applySupabaseCloudUser?.(cloudUser,{silent:true});
+    void loadCloudLibrary();
+  }catch{storeCloudSession(null);}
+}
+window.stevsCloudAuth={
+  get configured(){return Boolean(cloudConfigured);},
+  get url(){return cloudBase;},
+  get anonKey(){return cloudKey;},
+  async fetchSettings(){
+    if(!cloudConfigured)return null;
+    const r=await fetch(`${cloudBase}/auth/v1/settings`,{headers:{apikey:cloudKey}});
+    return r.ok?r.json():null;
+  },
+  async sendEmailOtp(email,redirectTo){
+    const body={email:String(email||'').trim().toLowerCase(),create_user:true};
+    const headers={apikey:cloudKey,'Content-Type':'application/json'};
+    const url=redirectTo?`${cloudBase}/auth/v1/otp?redirect_to=${encodeURIComponent(redirectTo)}`:`${cloudBase}/auth/v1/otp`;
+    const response=await fetch(url,{method:'POST',headers,body:JSON.stringify(body)});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.msg||result.message||result.error_description||'Не удалось отправить письмо на почту.');
+    return result;
+  },
+  async verifyEmailOtp(email,token){
+    const cleanEmail=String(email||'').trim().toLowerCase();
+    const cleanToken=String(token||'').replace(/\s+/g,'').trim();
+    let res;
+    try{
+      res=await cloudAuth('verify',{email:cleanEmail,token:cleanToken,type:'email'});
+    }catch(firstErr){
+      res=await cloudAuth('verify',{email:cleanEmail,token:cleanToken,type:'signup'});
+    }
+    if(res?.access_token){
+      storeCloudSession(res);
+      const user=res.user||await cloudRequest('/auth/v1/user',{},res.access_token);
+      if(user)storeCloudSession({...res,user});
+      await loadCloudLibrary();
+      return {session:cloudSession,user};
+    }
+    throw new Error('Код не подошёл или устарел. Попробуй снова.');
+  },
+  async signInPassword(email,password){
+    const res=await cloudAuth('token?grant_type=password',{email:String(email||'').trim().toLowerCase(),password});
+    if(res?.access_token){
+      storeCloudSession(res);
+      await loadCloudLibrary();
+      return {session:cloudSession,user:res.user||cloudUser};
+    }
+    throw new Error('Неверный e-mail или пароль.');
+  },
+  async signUpPassword(email,password,name,redirectTo){
+    const url=redirectTo?`${cloudBase}/auth/v1/signup?redirect_to=${encodeURIComponent(redirectTo)}`:`${cloudBase}/auth/v1/signup`;
+    const response=await fetch(url,{method:'POST',headers:{apikey:cloudKey,'Content-Type':'application/json'},body:JSON.stringify({email:String(email||'').trim().toLowerCase(),password,data:{full_name:name||''}})});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.msg||result.message||result.error_description||'Не удалось создать аккаунт.');
+    if(result?.access_token){
+      storeCloudSession(result);
+      await loadCloudLibrary();
+    }
+    return result;
+  },
+  storeSession(session){storeCloudSession(session);},
+  loadLibrary(){return loadCloudLibrary();},
+  signOut(){storeCloudSession(null);}
+};
 async function loadCloudLibrary(){if(!cloudUser)return;try{const rows=await cloudRequest(`/rest/v1/user_library?select=favorites,playlists&user_id=eq.${encodeURIComponent(cloudUser.id)}`);const remote=rows?.[0];if(remote){state.favorites=[...new Set([...state.favorites,...(remote.favorites||[])])];const merged=new Map();[...state.playlists,...(remote.playlists||[])].forEach(p=>{const old=merged.get(p.id);merged.set(p.id,old?{...p,trackIds:[...new Set([...(old.trackIds||[]),...(p.trackIds||[])])]}:p);});state.playlists=[...merged.values()];}save();renderPlaylistNav();renderLibrary();renderQuickAccess();renderHomeRails();accountMessage='Медиатека синхронизирована.';if($('#profileDialog').open)renderAccount();}catch(error){accountMessage=error.message;}}
 function scheduleCloudSave(){if(!cloudUser||!cloudSession||!cloudConfigured)return;clearTimeout(cloudSaveTimer);cloudSaveTimer=setTimeout(async()=>{try{if(Number(cloudSession.expires_at||0)<Math.floor(Date.now()/1000)+90&&!await refreshCloudSession())return;await cloudRequest('/rest/v1/user_library?on_conflict=user_id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({user_id:cloudUser.id,favorites:state.favorites,playlists:state.playlists,updated_at:new Date().toISOString()})});accountMessage='Изменения сохранены в аккаунте.';}catch(error){accountMessage=error.message;}},600);}
 function renderAccount(){const box=$('#accountContent');if(!box)return;if(cloudUser){box.innerHTML=`<h2>Твой аккаунт</h2><p class="subtitle">${esc(cloudUser.email||'StevsMedia')}</p><p class="subtitle">Избранное: ${state.favorites.length} · Плейлисты: ${state.playlists.length}</p><p class="subtitle">${esc(accountMessage||'Медиатека аккаунта подключена.')}</p><div class="dialog-actions"><button id="signOutButton" class="soft-button">Выйти</button></div>`;$('#signOutButton').onclick=()=>{storeCloudSession(null);accountMessage='';renderAccount();toast('Ты вышел из аккаунта.');};return;}if(!cloudConfigured){box.innerHTML='<h2>Локальный режим</h2><p class="subtitle">Избранное и плейлисты пока хранятся в этом браузере. Для входа и синхронизации нужен общий проект Supabase.</p><p class="subtitle">Музыкальные файлы остаются на устройстве.</p><section class="qr-login-box"><div class="qr-login-head"><span class="qr-login-symbol">▦</span><div><b>Вход по QR-коду</b><small>Связать Mac с аккаунтом на телефоне</small></div></div><p>Добавлю сканирование после подключения общего аккаунта. Сейчас сервер входа не настроен, поэтому QR-код не сможет безопасно подтвердить личность.</p><span class="qr-lock-tag">ТРЕБУЕТСЯ НАСТРОЙКА АККАУНТА</span></section><div class="dialog-actions"><button class="play-cta" id="accountDone">Понятно</button></div>';$('#accountDone').onclick=()=>$('#profileDialog').close();return;}box.innerHTML=`<h2>${accountMode==='signin'?'Войти в StevsMedia':'Создать аккаунт'}</h2><div class="account-switch"><button type="button" data-account-mode="signin" class="${accountMode==='signin'?'active':''}">Войти</button><button type="button" data-account-mode="signup" class="${accountMode==='signup'?'active':''}">Регистрация</button></div><form id="accountForm"><label class="field-label" for="accountEmail">E-mail</label><input id="accountEmail" type="email" autocomplete="email" required placeholder="name@example.com"><label class="field-label" for="accountPassword">Пароль (минимум 8 символов)</label><input id="accountPassword" type="password" autocomplete="${accountMode==='signin'?'current-password':'new-password'}" minlength="8" required placeholder="••••••••"><p class="subtitle" id="accountMessage">${esc(accountMessage)}</p><div class="dialog-actions"><button class="play-cta" type="submit">${accountMode==='signin'?'Войти':'Создать аккаунт'}</button></div></form>`;$$('[data-account-mode]').forEach(button=>button.onclick=()=>{accountMode=button.dataset.accountMode;accountMessage='';renderAccount();});$('#accountForm').insertAdjacentHTML('afterend',`<section class="qr-login-box"><div class="qr-login-head"><span class="qr-login-symbol">▦</span><div><b>Вход по QR-коду</b><small>Подтвердить вход с телефона</small></div></div><p>QR-вход подключим вместе с подтверждением на телефоне. Сейчас телефонное приложение не меняем, поэтому кнопка сканирования пока не активна.</p><span class="qr-lock-tag">СКОРО</span></section>`);$('#accountForm').onsubmit=async event=>{event.preventDefault();const email=$('#accountEmail').value.trim(),password=$('#accountPassword').value;try{const result=await cloudAuth(accountMode==='signin'?'token?grant_type=password':'signup',{email,password});if(!result.access_token){accountMessage='Проверь почту и подтверди адрес e-mail, затем войди.';renderAccount();return;}storeCloudSession(result);accountMessage='Вход выполнен.';$('#profileDialog').close();await loadCloudLibrary();renderHomeRails();toast('Добро пожаловать в StevsMedia.');}catch(error){accountMessage=error.message;renderAccount();}};}
@@ -1324,4 +1427,4 @@ renderQuick();renderQuickAccess();renderHomeRails();renderCatalog();renderPlayli
 if(state.tracks.length){state.tracks=state.tracks.map(t=>({...t,objectUrl:null}));$('#playerTitle').textContent='Файлы сохранены в медиатеке';$('#playerArtist').textContent='Выбери их снова после перезапуска браузера';}
 const rememberedTrackId=localStorage.getItem('stevsmedia-current-track-v1');if(rememberedTrackId){const rememberedTrack=trackById(rememberedTrackId);if(rememberedTrack){queue=allTracks().map(t=>t.id);queueBase=[...queue];queueIndex=queue.indexOf(rememberedTrack.id);setCurrentTrack(rememberedTrack);if(rememberedTrack.src&&!/^(?:blob:|data:)/i.test(rememberedTrack.src)){audio.src=new URL(rememberedTrack.src,document.baseURI).href;audio.load();audio.pause();applyTrackRate(audio,rememberedTrack);}}}
 void initializeCloudSession();
-if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./service-worker.js?v=89').catch(()=>{});
+if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./service-worker.js?v=90').catch(()=>{});
