@@ -1,14 +1,24 @@
 import { useMemo, useState } from 'react';
-import { Alert, Image, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Image, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { TrackRow } from '../../components/TrackRow';
-import { MusicTrack } from '../../src/data/tracks';
+import { AppIcon } from '../../components/Icons';
+import { getArtistAvatar, getArtistProfile, getGroupedAlbums, MusicTrack } from '../../src/data/tracks';
 import { useMusic } from '../../src/providers/MusicProvider';
-import { formattedMetric, pluralizeListeners, theme, trackCountLabel } from '../../src/theme';
+import {
+  accentTextColor,
+  albumCountLabel,
+  formatCompactListeners,
+  formattedMetric,
+  pluralizeListeners,
+  theme,
+  trackCountLabel,
+} from '../../src/theme';
 
 export default function ArtistDetailScreen() {
+  const insets = useSafeAreaInsets();
   const { name } = useLocalSearchParams<{ name: string }>();
   const artistName = decodeURIComponent(String(name || '')).trim();
 
@@ -20,6 +30,7 @@ export default function ArtistDetailScreen() {
     playlists,
     followedArtists,
     shuffleMode,
+    accentColor,
     play,
     toggle,
     cycleShuffle,
@@ -34,7 +45,11 @@ export default function ArtistDetailScreen() {
 
   const [showAllTracks, setShowAllTracks] = useState(false);
   const [pickTrack, setPickTrack] = useState<MusicTrack | null>(null);
-  const [artistMenuOpen, setArtistMenuOpen] = useState(false);
+  const [verifiedModalOpen, setVerifiedModalOpen] = useState(false);
+  const [aboutModalOpen, setAboutModalOpen] = useState(false);
+
+  const profile = useMemo(() => getArtistProfile(artistName), [artistName]);
+  const avatar = useMemo(() => getArtistAvatar(artistName, allTracks), [artistName, allTracks]);
 
   const artistTracks = useMemo(() => {
     const target = artistName.toLowerCase();
@@ -46,99 +61,117 @@ export default function ArtistDetailScreen() {
     );
   }, [allTracks, artistName]);
 
-  const releases = useMemo(() => {
-    const seen = new Map<string, MusicTrack>();
-    for (const track of artistTracks) {
-      if (!seen.has(track.releaseKey)) seen.set(track.releaseKey, track);
-    }
-    return [...seen.values()];
-  }, [artistTracks]);
+  const popularTracks = useMemo(
+    () => [...artistTracks].sort((a, b) => (b.plays ?? 0) - (a.plays ?? 0)),
+    [artistTracks]
+  );
 
-  const visibleTracks = showAllTracks ? artistTracks : artistTracks.slice(0, 5);
-  const heroTrack = artistTracks[0];
+  const albums = useMemo(() => getGroupedAlbums(artistTracks), [artistTracks]);
+  const visibleTracks = showAllTracks ? popularTracks : popularTracks.slice(0, 5);
   const listeners = getArtistListeners(artistName);
   const isFollowing = followedArtists.includes(artistName);
   const isPlayingArtist = Boolean(current && artistTracks.some((t) => t.id === current.id));
 
   const onMainPlay = () => {
-    if (!artistTracks.length) return;
-    if (isPlayingArtist) {
-      toggle();
-    } else {
-      play(artistTracks[0], artistTracks);
-    }
+    if (!popularTracks.length) return;
+    if (isPlayingArtist) toggle();
+    else play(popularTracks[0], popularTracks);
   };
 
   return (
-    <SafeAreaView style={styles.screen} edges={['top']}>
+    <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <LinearGradient
-          colors={[heroTrack?.color || '#2a2d35', '#121318', theme.bg]}
-          locations={[0, 0.58, 1]}
-          style={styles.hero}
-        >
+        {/* Full-Bleed Gothic Moonlit Fog Banner Hero */}
+        <View style={[styles.heroStage, { paddingTop: Math.max(insets.top + 8, 16) }]}>
+          {profile?.banner ? (
+            <Image source={profile.banner} style={styles.bannerBg} />
+          ) : avatar ? (
+            <Image source={avatar} style={[styles.bannerBg, { opacity: 0.4 }]} />
+          ) : null}
+
+          <LinearGradient
+            colors={['rgba(8,9,12,0.35)', 'rgba(8,9,12,0.62)', 'rgba(8,9,12,0.96)', theme.bg]}
+            locations={[0, 0.45, 0.85, 1]}
+            style={StyleSheet.absoluteFill}
+          />
+
           <View style={styles.navBar}>
             <Pressable onPress={() => router.back()} style={styles.backBtn} hitSlop={10}>
-              <Text style={styles.backText}>← Назад</Text>
+              <AppIcon name="back" size={20} color="#ffffff" />
             </Pressable>
-            <View style={styles.verifiedPill}>
-              <Text style={styles.verifiedText}>✓ Подтверждено StevsMedia</Text>
-            </View>
+            <Pressable
+              onPress={() => void Share.share({ message: `${artistName} — StevsMedia` })}
+              style={styles.backBtn}
+              hitSlop={10}
+            >
+              <AppIcon name="share" size={18} color="#ffffff" />
+            </Pressable>
           </View>
 
-          <View style={styles.artistBanner}>
-            <View style={[styles.avatarWrap, { backgroundColor: heroTrack?.color || '#26282e' }]}>
-              {heroTrack?.cover ? (
-                <Image source={heroTrack.cover} style={styles.coverImg} />
+          <View style={styles.heroIdentity}>
+            <View style={styles.avatarRing}>
+              {avatar ? (
+                <Image source={avatar} style={styles.coverImg} />
               ) : (
                 <Text style={styles.avatarInitial}>{artistName.slice(0, 2).toUpperCase()}</Text>
               )}
             </View>
-            <View style={styles.heroInfo}>
-              <Text style={styles.artistTitle}>{artistName}</Text>
-              <Text style={styles.listenersText}>
-                {formattedMetric(listeners)} {pluralizeListeners(listeners)} за месяц
-              </Text>
-              <Text style={styles.metaText}>
-                {trackCountLabel(artistTracks.length)} · {releases.length} релиз(а)
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.actionRow}>
-            <Pressable onPress={onMainPlay} style={styles.playPill}>
-              <Text style={styles.playPillText}>
-                {isPlayingArtist && playing ? 'Ⅱ Пауза' : '▶ Слушать'}
-              </Text>
-            </Pressable>
+            <Text style={styles.artistTitle}>{artistName}</Text>
 
             <Pressable
-              onPress={cycleShuffle}
-              style={[styles.iconCircle, shuffleMode > 0 && styles.iconCircleActive]}
+              onPress={() => setVerifiedModalOpen(true)}
+              style={({ pressed }) => [styles.verifiedRow, pressed && { opacity: 0.72 }]}
             >
-              <Text style={[styles.iconCircleText, shuffleMode > 0 && styles.iconCircleTextActive]}>
-                {shuffleMode === 2 ? '✦' : '⇄'}
-              </Text>
+              <AppIcon name="verified" size={17} color={theme.verifiedGreen} />
+              <Text style={styles.verifiedText}>Подтверждено StevsMedia</Text>
             </Pressable>
 
-            <Pressable
-              onPress={() => toggleFollowArtist(artistName)}
-              style={[styles.followBtn, isFollowing && styles.followBtnActive]}
-            >
-              <Text style={styles.followBtnText}>
-                {isFollowing ? '✓ Уже подписаны' : 'Подписаться'}
-              </Text>
-            </Pressable>
-            <Pressable onPress={() => setArtistMenuOpen(true)} style={styles.artistMoreBtn} accessibilityLabel="Другие действия исполнителя">
-              <Text style={styles.artistMoreText}>•••</Text>
-            </Pressable>
+            <Text style={styles.listenersText}>
+              {formatCompactListeners(listeners)} слушателей за месяц · {trackCountLabel(artistTracks.length)}
+            </Text>
           </View>
-        </LinearGradient>
+        </View>
 
+        {/* Action Toolbar */}
+        <View style={styles.actionRow}>
+          <Pressable
+            onPress={() => toggleFollowArtist(artistName)}
+            style={[
+              styles.followBtn,
+              isFollowing && { borderColor: 'rgba(255,255,255,0.45)', backgroundColor: 'rgba(255,255,255,0.1)' },
+            ]}
+          >
+            <Text style={styles.followBtnText}>
+              {isFollowing ? 'Уже подписаны' : 'Подписаться'}
+            </Text>
+          </Pressable>
+
+          <View style={{ flex: 1 }} />
+
+          <Pressable
+            onPress={cycleShuffle}
+            style={[styles.iconCircle, shuffleMode > 0 && { borderColor: accentColor }]}
+          >
+            <AppIcon name="shuffle" size={20} color={shuffleMode > 0 ? accentColor : theme.white} />
+          </Pressable>
+
+          <Pressable
+            onPress={onMainPlay}
+            style={[styles.playCircle, { backgroundColor: accentColor }]}
+          >
+            <AppIcon
+              name={isPlayingArtist && playing ? 'pause' : 'play'}
+              size={22}
+              color={accentTextColor(accentColor)}
+            />
+          </Pressable>
+        </View>
+
+        {/* Popular Tracks */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Популярные треки</Text>
-            {artistTracks.length > 5 && (
+            {popularTracks.length > 5 && (
               <Pressable onPress={() => setShowAllTracks((v) => !v)} hitSlop={8}>
                 <Text style={styles.toggleMore}>{showAllTracks ? 'Свернуть' : 'Ещё'}</Text>
               </Pressable>
@@ -154,7 +187,7 @@ export default function ArtistDetailScreen() {
               playing={playing}
               plays={getTrackPlays(track.id)}
               favorite={favorites.includes(track.id)}
-              onPlay={() => play(track, artistTracks)}
+              onPlay={() => play(track, popularTracks)}
               onFavorite={() => toggleFavorite(track.id)}
               onAddPlaylist={() => setPickTrack(track)}
               onAddQueue={() => addToQueue(track)}
@@ -162,42 +195,85 @@ export default function ArtistDetailScreen() {
           ))}
         </View>
 
+        {/* Discography sorted by year */}
         <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { paddingHorizontal: 6, marginBottom: 12 }]}>
-            Релизы и версии
-          </Text>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Дискография</Text>
+            <Text style={styles.sectionMeta}>{albumCountLabel(albums.length)}</Text>
+          </View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.releaseRail}>
-            {releases.map((rel) => (
+            {albums.map((alb) => (
               <Pressable
-                key={rel.releaseKey}
-                onPress={() =>
-                  router.push(`/release/${encodeURIComponent(rel.releaseKey)}` as never)
-                }
-                style={styles.releaseCard}
+                key={alb.releaseKey}
+                onPress={() => router.push(`/release/${encodeURIComponent(alb.releaseKey)}` as never)}
+                style={({ pressed }) => [styles.releaseCard, pressed && { opacity: 0.74 }]}
               >
-                <View style={[styles.releaseCover, { backgroundColor: rel.color }]}>
-                  {rel.cover ? (
-                    <Image source={rel.cover} style={styles.coverImg} />
-                  ) : (
-                    <Text style={styles.releaseMark}>SM</Text>
-                  )}
+                <View style={[styles.releaseCover, { backgroundColor: alb.color }]}>
+                  {alb.cover ? <Image source={alb.cover} style={styles.coverImg} /> : null}
                 </View>
-                <Text numberOfLines={1} style={styles.releaseTitle}>{rel.releaseTitle}</Text>
-                <Text numberOfLines={1} style={styles.releaseSub}>Сингл · 5 версий</Text>
+                <Text numberOfLines={1} style={styles.releaseTitle}>
+                  {alb.title}
+                </Text>
+                <Text numberOfLines={1} style={styles.releaseSub}>
+                  {alb.year} · {alb.isAlbum ? `Альбом · ${alb.tracks.length} тр.` : 'Сингл'}
+                </Text>
               </Pressable>
             ))}
           </ScrollView>
         </View>
+
+        {/* «Об исполнителе» Atmospheric Fog Card */}
+        {profile && (
+          <View style={styles.section}>
+            <Text style={[styles.sectionTitle, { marginBottom: 12 }]}>Об исполнителе</Text>
+            <Pressable
+              onPress={() => setAboutModalOpen(true)}
+              style={({ pressed }) => [styles.aboutCard, pressed && { opacity: 0.85 }]}
+            >
+              <Image source={profile.banner} style={styles.aboutBg} />
+              <LinearGradient
+                colors={['rgba(8,9,12,0.18)', 'rgba(8,9,12,0.72)', 'rgba(8,9,12,0.95)']}
+                style={StyleSheet.absoluteFill}
+              />
+              <View style={styles.aboutTopBadge}>
+                <AppIcon name="verified" size={15} color={theme.verifiedGreen} />
+                <Text style={styles.aboutTopText}>ПОДТВЕРЖДЁННЫЙ ПРОФИЛЬ</Text>
+              </View>
+              <View>
+                <Text style={styles.aboutListeners}>
+                  {formattedMetric(listeners)} {pluralizeListeners(listeners)} за месяц
+                </Text>
+                <Text numberOfLines={3} style={styles.aboutBio}>
+                  {profile.bio}
+                </Text>
+              </View>
+            </Pressable>
+          </View>
+        )}
       </ScrollView>
 
+      {/* Floating Mini-Dock on stack screens */}
       {current && (
-        <Pressable onPress={() => setPlayerSheetOpen(true)} style={styles.miniDock}>
+        <Pressable
+          onPress={() => setPlayerSheetOpen(true)}
+          style={[styles.miniDock, { bottom: Math.max(insets.bottom + 10, 14) }]}
+        >
+          <LinearGradient
+            colors={[current.color || '#2c2018', '#15171d']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
           <View style={[styles.miniCover, { backgroundColor: current.color }]}>
-            {current.cover ? <Image source={current.cover} style={styles.coverImg} /> : <Text style={styles.miniBrand}>SM</Text>}
+            {current.cover ? <Image source={current.cover} style={styles.coverImg} /> : null}
           </View>
           <View style={styles.miniMeta}>
-            <Text numberOfLines={1} style={styles.miniTitle}>{current.title}</Text>
-            <Text numberOfLines={1} style={styles.miniArtist}>{current.artist}</Text>
+            <Text numberOfLines={1} style={styles.miniTitle}>
+              {current.title}
+            </Text>
+            <Text numberOfLines={1} style={styles.miniArtist}>
+              {current.artist}
+            </Text>
           </View>
           <Pressable
             onPress={(e) => {
@@ -206,18 +282,70 @@ export default function ArtistDetailScreen() {
             }}
             style={styles.miniPlayBtn}
           >
-            <Text style={styles.miniPlayGlyph}>{playing ? 'Ⅱ' : '▶'}</Text>
+            <AppIcon name={playing ? 'pause' : 'play'} size={20} color="#ffffff" />
           </Pressable>
         </Pressable>
       )}
 
+      {/* Verified Badges Modal (matches Desktop «Значки исполнителя») */}
+      <Modal visible={verifiedModalOpen} transparent animationType="fade" onRequestClose={() => setVerifiedModalOpen(false)}>
+        <Pressable style={styles.modalBackdrop} onPress={() => setVerifiedModalOpen(false)}>
+          <Pressable style={styles.modalCard} onPress={() => {}}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Значки исполнителя</Text>
+              <Pressable onPress={() => setVerifiedModalOpen(false)} style={styles.modalCloseBtn}>
+                <AppIcon name="close" size={18} color={theme.white} />
+              </Pressable>
+            </View>
+            <View style={styles.verifiedInfoCard}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                <AppIcon name="verified" size={19} color={theme.verifiedGreen} />
+                <Text style={styles.verifiedInfoTitle}>Подтверждено StevsMedia</Text>
+              </View>
+              <Text style={styles.verifiedInfoBody}>
+                Согласно требованиям StevsMedia у этого исполнителя достаточно активных поклонников, чтобы подтвердить подлинность профиля.
+              </Text>
+            </View>
+            {profile && (
+              <View style={styles.factsBox}>
+                <Text style={styles.factLine}>• Выпускает музыку с {profile.since} года, более 100 релизов.</Text>
+                <Text style={styles.factLine}>• {profile.playlistsNote}</Text>
+                <Text style={styles.factLine}>• {profile.concertsNote}</Text>
+              </View>
+            )}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* About Artist Full Bio Modal */}
+      <Modal visible={aboutModalOpen} transparent animationType="slide" onRequestClose={() => setAboutModalOpen(false)}>
+        <Pressable style={styles.modalBackdrop} onPress={() => setAboutModalOpen(false)}>
+          <Pressable style={styles.modalCard} onPress={() => {}}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>{artistName}</Text>
+              <Pressable onPress={() => setAboutModalOpen(false)} style={styles.modalCloseBtn}>
+                <AppIcon name="close" size={18} color={theme.white} />
+              </Pressable>
+            </View>
+            {profile?.banner && <Image source={profile.banner} style={styles.modalBanner} />}
+            <Text style={styles.aboutModalStat}>
+              {formattedMetric(listeners)} слушателей за месяц
+            </Text>
+            <Text style={styles.aboutModalBody}>{profile?.bio}</Text>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Add to Playlist Modal */}
       <Modal visible={Boolean(pickTrack)} transparent animationType="fade" onRequestClose={() => setPickTrack(null)}>
         <Pressable style={styles.modalBackdrop} onPress={() => setPickTrack(null)}>
           <Pressable style={styles.modalCard} onPress={() => {}}>
             <Text style={styles.modalTitle}>Добавить в плейлист</Text>
-            <Text style={styles.modalSub} numberOfLines={1}>{pickTrack?.title}</Text>
+            <Text style={styles.modalSub} numberOfLines={1}>
+              {pickTrack?.title}
+            </Text>
             {playlists.length === 0 ? (
-              <Text style={styles.modalEmpty}>Создай плейлист во вкладке «Медиатека».</Text>
+              <Text style={styles.modalEmpty}>Создай плейлист через «＋ Создать» на нижней панели.</Text>
             ) : (
               playlists.map((pl) => (
                 <Pressable
@@ -236,195 +364,308 @@ export default function ArtistDetailScreen() {
           </Pressable>
         </Pressable>
       </Modal>
-      <Modal visible={artistMenuOpen} transparent animationType="fade" onRequestClose={() => setArtistMenuOpen(false)}>
-        <Pressable style={styles.modalBackdrop} onPress={() => setArtistMenuOpen(false)}>
-          <Pressable style={styles.modalCard} onPress={() => {}}>
-            <Text style={styles.modalTitle}>{artistName}</Text>
-            <Text style={styles.modalSub}>Действия исполнителя</Text>
-            <Pressable style={styles.modalRow} onPress={() => { toggleFollowArtist(artistName); setArtistMenuOpen(false); }}>
-              <Text style={styles.modalRowText}>{isFollowing ? 'Отписаться' : 'Подписаться'}</Text>
-            </Pressable>
-            <Pressable style={styles.modalRow} onPress={() => { if (artistTracks.length) play(artistTracks[0], artistTracks); setArtistMenuOpen(false); }}>
-              <Text style={styles.modalRowText}>К радио по исполнителю</Text>
-            </Pressable>
-            <Pressable style={styles.modalRow} onPress={() => { setArtistMenuOpen(false); void Share.share({ message: `${artistName} — StevsMedia` }); }}>
-              <Text style={styles.modalRowText}>Поделиться</Text>
-            </Pressable>
-            <Pressable style={styles.modalRow} onPress={() => { setArtistMenuOpen(false); Alert.alert('Пожаловаться', 'Обращение не отправлено: в приложении пока нет подключённого сервиса поддержки.'); }}>
-              <Text style={styles.modalRowText}>Пожаловаться</Text>
-            </Pressable>
-          </Pressable>
-        </Pressable>
-      </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: theme.bg },
   scroll: { paddingBottom: 110 },
-  hero: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 22 },
+  heroStage: {
+    minHeight: 300,
+    paddingHorizontal: 16,
+    paddingBottom: 18,
+    justifyContent: 'space-between',
+    overflow: 'hidden',
+  },
+  bannerBg: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: '100%',
+    height: '100%',
+  },
   navBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 18,
+    marginBottom: 16,
   },
   backBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: 'rgba(12, 13, 17, 0.72)',
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(10, 11, 15, 0.68)',
     borderWidth: 1,
-    borderColor: theme.glassBorder,
-  },
-  backText: { color: theme.white, fontSize: 13, fontWeight: '700' },
-  verifiedPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    borderWidth: 1,
-    borderColor: theme.glassBorderStrong,
-  },
-  verifiedText: { color: theme.platinum, fontSize: 10.5, fontWeight: '700' },
-  artistBanner: { flexDirection: 'row', alignItems: 'center', gap: 16 },
-  avatarWrap: {
-    width: 96,
-    height: 96,
-    borderRadius: 48,
-    overflow: 'hidden',
+    borderColor: 'rgba(255,255,255,0.14)',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.22)',
   },
-  coverImg: { width: '100%', height: '100%' },
-  avatarInitial: { color: '#fff', fontSize: 28, fontWeight: '900' },
-  heroInfo: { flex: 1, minWidth: 0 },
-  artistTitle: { color: theme.white, fontSize: 30, fontWeight: '900', letterSpacing: -0.7 },
-  listenersText: { color: theme.platinum, fontSize: 13, fontWeight: '700', marginTop: 4 },
-  metaText: { color: theme.muted, fontSize: 12, marginTop: 4 },
+  heroIdentity: {
+    alignItems: 'flex-start',
+  },
+  avatarRing: {
+    width: 108,
+    height: 108,
+    borderRadius: 54,
+    overflow: 'hidden',
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.25)',
+    backgroundColor: '#1a1c22',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  avatarInitial: { color: '#fff', fontSize: 30, fontWeight: '900' },
+  artistTitle: {
+    color: '#ffffff',
+    fontSize: 38,
+    fontWeight: '900',
+    letterSpacing: -1,
+  },
+  verifiedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 6,
+  },
+  verifiedText: {
+    color: theme.platinum,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  listenersText: {
+    color: theme.muted,
+    fontSize: 13,
+    marginTop: 6,
+  },
   actionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    marginTop: 20,
-    flexWrap: 'wrap',
-  },
-  playPill: {
-    paddingHorizontal: 22,
-    height: 44,
-    borderRadius: 999,
-    backgroundColor: theme.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  playPillText: { color: '#08090c', fontSize: 14, fontWeight: '900' },
-  iconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderWidth: 1,
-    borderColor: theme.glassBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconCircleActive: { backgroundColor: theme.white, borderColor: theme.white },
-  iconCircleText: { color: theme.white, fontSize: 18, fontWeight: '800' },
-  iconCircleTextActive: { color: '#08090c' },
-  followBtn: {
+    gap: 12,
     paddingHorizontal: 16,
-    height: 44,
+    marginBottom: 18,
+  },
+  followBtn: {
+    height: 36,
+    paddingHorizontal: 18,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: theme.glassBorderStrong,
+    borderColor: 'rgba(255,255,255,0.28)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  followBtnText: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  iconCircle: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
     backgroundColor: 'rgba(255,255,255,0.06)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  followBtnActive: {
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    borderColor: theme.white,
+  playCircle: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingLeft: 2,
   },
-  followBtnText: { color: theme.white, fontSize: 12.5, fontWeight: '700' },
-  artistMoreBtn: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 21 },
-  artistMoreText: { color: theme.platinum, fontSize: 20, fontWeight: '800', letterSpacing: 2 },
-  section: { paddingHorizontal: 12, marginTop: 14 },
+  section: {
+    paddingHorizontal: 16,
+    marginBottom: 26,
+  },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 6,
-    marginBottom: 8,
+    marginBottom: 10,
   },
-  sectionTitle: { color: theme.white, fontSize: 18, fontWeight: '800' },
-  toggleMore: { color: theme.platinum, fontSize: 13, fontWeight: '700' },
-  releaseRail: { gap: 12, paddingHorizontal: 6, paddingBottom: 8 },
+  sectionTitle: {
+    color: '#ffffff',
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+  },
+  sectionMeta: {
+    color: theme.muted,
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  toggleMore: {
+    color: theme.silver,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  releaseRail: {
+    gap: 12,
+    paddingRight: 8,
+  },
   releaseCard: {
-    width: 146,
-    padding: 10,
-    borderRadius: 16,
-    backgroundColor: theme.glass,
-    borderWidth: 1,
-    borderColor: theme.glassBorder,
+    width: 148,
   },
   releaseCover: {
-    width: '100%',
-    aspectRatio: 1,
-    borderRadius: 11,
+    width: 148,
+    height: 148,
+    borderRadius: 10,
     overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.12)',
+    marginBottom: 7,
   },
-  releaseMark: { color: '#fff', fontSize: 20, fontWeight: '900', fontStyle: 'italic' },
-  releaseTitle: { color: theme.white, fontSize: 13, fontWeight: '800' },
-  releaseSub: { color: theme.muted, fontSize: 11, marginTop: 3 },
+  releaseTitle: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  releaseSub: {
+    color: theme.muted,
+    fontSize: 12,
+    marginTop: 2,
+  },
+  aboutCard: {
+    height: 220,
+    borderRadius: 16,
+    overflow: 'hidden',
+    padding: 16,
+    justifyContent: 'space-between',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+  },
+  aboutBg: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: '100%',
+    height: '100%',
+  },
+  aboutTopBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(8,9,12,0.68)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+  },
+  aboutTopText: {
+    color: '#ffffff',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.9,
+  },
+  aboutListeners: {
+    color: '#ffffff',
+    fontSize: 17,
+    fontWeight: '800',
+    marginBottom: 6,
+  },
+  aboutBio: {
+    color: 'rgba(232,235,244,0.85)',
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  coverImg: { width: '100%', height: '100%' },
   miniDock: {
     position: 'absolute',
-    left: 14,
-    right: 14,
-    bottom: 18,
+    left: 10,
+    right: 10,
     height: 60,
-    borderRadius: 16,
-    backgroundColor: 'rgba(22, 24, 30, 0.96)',
+    borderRadius: 12,
+    overflow: 'hidden',
     borderWidth: 1,
-    borderColor: theme.glassBorderStrong,
+    borderColor: 'rgba(255,255,255,0.14)',
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 10,
     gap: 10,
   },
-  miniCover: { width: 42, height: 42, borderRadius: 8, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  miniBrand: { color: '#fff', fontSize: 10, fontWeight: '900', fontStyle: 'italic' },
+  miniCover: { width: 42, height: 42, borderRadius: 7, overflow: 'hidden' },
   miniMeta: { flex: 1, minWidth: 0 },
-  miniTitle: { color: theme.white, fontSize: 13, fontWeight: '700' },
-  miniArtist: { color: theme.muted, fontSize: 11, marginTop: 2 },
-  miniPlayBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: theme.white, alignItems: 'center', justifyContent: 'center' },
-  miniPlayGlyph: { color: '#08090c', fontSize: 13, fontWeight: '900' },
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.72)', justifyContent: 'center', padding: 20 },
+  miniTitle: { color: '#ffffff', fontSize: 13.5, fontWeight: '700' },
+  miniArtist: { color: 'rgba(230,232,238,0.75)', fontSize: 12, marginTop: 1 },
+  miniPlayBtn: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.74)',
+    justifyContent: 'center',
+    padding: 20,
+  },
   modalCard: {
     backgroundColor: '#15171d',
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: theme.glassBorderStrong,
+    borderColor: 'rgba(255,255,255,0.14)',
     padding: 18,
-    gap: 10,
   },
-  modalTitle: { color: theme.white, fontSize: 17, fontWeight: '800' },
-  modalSub: { color: theme.muted, fontSize: 12, marginBottom: 4 },
-  modalEmpty: { color: theme.muted, fontSize: 13, paddingVertical: 8 },
-  modalRow: {
+  modalHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    marginBottom: 14,
   },
-  modalRowText: { color: theme.white, fontSize: 14, fontWeight: '700' },
-  modalRowCount: { color: theme.muted, fontSize: 12 },
+  modalTitle: { color: '#ffffff', fontSize: 19, fontWeight: '800' },
+  modalCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.09)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalSub: { color: theme.muted, fontSize: 13, marginBottom: 12 },
+  modalEmpty: { color: theme.muted, fontSize: 13.5, paddingVertical: 12 },
+  modalRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(255,255,255,0.09)',
+  },
+  modalRowText: { color: '#ffffff', fontSize: 15, fontWeight: '600' },
+  modalRowCount: { color: theme.muted, fontSize: 12.5 },
+  verifiedInfoCard: {
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    marginBottom: 14,
+  },
+  verifiedInfoTitle: { color: '#ffffff', fontSize: 15, fontWeight: '800' },
+  verifiedInfoBody: { color: theme.silver, fontSize: 13, lineHeight: 19 },
+  factsBox: { gap: 8 },
+  factLine: { color: theme.muted, fontSize: 13, lineHeight: 19 },
+  modalBanner: {
+    width: '100%',
+    height: 150,
+    borderRadius: 12,
+    marginBottom: 14,
+  },
+  aboutModalStat: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '800',
+    marginBottom: 8,
+  },
+  aboutModalBody: {
+    color: theme.silver,
+    fontSize: 13.5,
+    lineHeight: 20,
+  },
 });

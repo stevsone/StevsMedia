@@ -3,282 +3,330 @@ import { Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensio
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { artistNames, getReleaseVersions, MusicTrack, tracks } from '../../src/data/tracks';
+import {
+  ArtistAlbum,
+  artistNames,
+  BONES_AVATAR,
+  buildWeeklyDiscoveriesTracks,
+  getArtistAvatar,
+  getGroupedAlbums,
+  WEEKLY_COVER,
+  WEEKLY_DISCOVERIES_ID,
+} from '../../src/data/tracks';
 import { useMusic } from '../../src/providers/MusicProvider';
-import { theme, trackCountLabel } from '../../src/theme';
+import { accentTextColor, hexToRgba, theme } from '../../src/theme';
+import { AppIcon, SmLogoMark } from '../../components/Icons';
 
 type HomeFilter = 'all' | 'music' | 'followed';
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
-  const quickTileWidth = windowWidth > 760 ? '24%' : windowWidth <= 350 ? '100%' : '48.6%';
-  const releaseCardWidth = Math.min(180, Math.max(128, windowWidth * (windowWidth > 760 ? 0.22 : 0.39)));
+  const horizontalPad = Math.max(14, Math.min(20, Math.round(windowWidth * 0.04)));
+  const cardWidth = Math.min(168, Math.max(138, Math.round(windowWidth * 0.39)));
+  const artistSize = Math.min(144, Math.max(122, Math.round(windowWidth * 0.35)));
+
   const {
     play,
     favorites,
     playlists,
     recentTracks,
     followedArtists,
-    localProfile,
     allTracks,
-    setQueueSheetOpen,
-    setConnectSheetOpen,
+    accentColor,
+    updatesUnread,
+    setProfileDrawerOpen,
   } = useMusic();
 
   const [filter, setFilter] = useState<HomeFilter>('all');
 
-  const uniqueReleases = useMemo(() => {
-    const map = new Map<string, MusicTrack>();
-    for (const tr of allTracks) {
-      if (!map.has(tr.releaseKey)) map.set(tr.releaseKey, tr);
-    }
-    return [...map.values()];
-  }, [allTracks]);
+  const albums = useMemo(() => getGroupedAlbums(allTracks), [allTracks]);
+  const weeklyTracks = useMemo(() => buildWeeklyDiscoveriesTracks(allTracks), [allTracks]);
 
-  const followedTracks = useMemo(
+  const followedAlbums = useMemo(
     () =>
-      uniqueReleases.filter((t) =>
-        t.artist.split(/,\s*/).some((name) => followedArtists.includes(name))
+      albums.filter((alb) =>
+        alb.artist.split(/,\s*/).some((name) => followedArtists.includes(name.trim()))
       ),
-    [uniqueReleases, followedArtists]
+    [albums, followedArtists]
   );
 
-  const favoriteTracks = useMemo(
-    () => allTracks.filter((t) => favorites.includes(t.id)),
-    [allTracks, favorites]
-  );
+  // Build Spotify-style 2-column compact quick access tiles (6 max)
+  const quickTiles = useMemo(() => {
+    const tiles: {
+      id: string;
+      title: string;
+      cover?: any;
+      isFavorite?: boolean;
+      color: string;
+      onPress: () => void;
+    }[] = [
+      {
+        id: 'quick-bones',
+        title: 'BONES',
+        cover: BONES_AVATAR,
+        color: '#1b1d24',
+        onPress: () => router.push('/artist/BONES' as never),
+      },
+      {
+        id: 'quick-weekly',
+        title: 'Открытия недели',
+        cover: WEEKLY_COVER,
+        color: '#20222a',
+        onPress: () => router.push(`/playlist/${WEEKLY_DISCOVERIES_ID}` as never),
+      },
+    ];
 
-  const username = localProfile?.username;
-  const avatarLetter = username ? username.slice(0, 1).toUpperCase() : 'S';
+    if (favorites.length > 0) {
+      tiles.push({
+        id: 'quick-favs',
+        title: 'Любимые треки',
+        isFavorite: true,
+        color: '#34244d',
+        onPress: () => router.navigate('/(tabs)/library'),
+      });
+    }
 
-  const renderReleaseRail = (eyebrow: string, heading: string, list: MusicTrack[]) => {
-    if (!list.length) return null;
-    return (
-      <View style={styles.section}>
-        <View style={styles.sectionHead}>
-          <View>
-            <Text style={styles.eyebrow}>{eyebrow}</Text>
-            <Text style={styles.sectionTitle}>{heading}</Text>
-          </View>
-        </View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
-          {list.map((tr) => (
-            <Pressable
-              key={tr.id}
-              onPress={() => router.push(`/release/${encodeURIComponent(tr.releaseKey)}` as never)}
-              style={({ pressed }) => [styles.mediaCard, { width: releaseCardWidth }, pressed && styles.pressed]}
-            >
-              <View style={[styles.mediaCover, { width: releaseCardWidth, height: releaseCardWidth, backgroundColor: tr.color }]}>
-                {tr.cover ? (
-                  <Image source={tr.cover} style={styles.coverImg} />
-                ) : (
-                  <Text style={styles.coverMonogram}>SM</Text>
-                )}
-                <Pressable
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    const versions = getReleaseVersions(tr.releaseKey, allTracks);
-                    play(tr, versions.length ? versions : list);
-                  }}
-                  style={styles.cardPlayBtn}
-                  hitSlop={6}
-                >
-                  <Text style={styles.playGlyph}>▶</Text>
-                </Pressable>
-              </View>
-              <Text numberOfLines={1} style={styles.cardTitle}>
-                {tr.releaseTitle}
-              </Text>
-              <Text numberOfLines={1} style={styles.cardSub}>
-                {tr.artist}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
+    for (const pl of playlists.slice(0, 2)) {
+      const first = allTracks.find((t) => pl.trackIds.includes(t.id));
+      tiles.push({
+        id: `quick-pl-${pl.id}`,
+        title: pl.name,
+        cover: first?.cover,
+        color: first?.color || '#22242c',
+        onPress: () => router.push(`/playlist/${encodeURIComponent(pl.id)}` as never),
+      });
+    }
+
+    for (const alb of albums) {
+      if (tiles.length >= 6) break;
+      tiles.push({
+        id: `quick-alb-${alb.releaseKey}`,
+        title: alb.title,
+        cover: alb.cover,
+        color: alb.color,
+        onPress: () => router.push(`/release/${encodeURIComponent(alb.releaseKey)}` as never),
+      });
+    }
+
+    return tiles.slice(0, 6);
+  }, [favorites.length, playlists, allTracks, albums]);
+
+  const featuredArtists = useMemo(() => artistNames.slice(0, 10), []);
+
+  const similarToBonesCards = useMemo(() => {
+    const classics = albums.filter((a) => a.tracks.length >= 2).slice(0, 10);
+    return classics.length ? classics : albums.slice(0, 10);
+  }, [albums]);
+
+  const renderAlbumCard = (alb: ArtistAlbum) => (
+    <Pressable
+      key={alb.releaseKey}
+      onPress={() => router.push(`/release/${encodeURIComponent(alb.releaseKey)}` as never)}
+      style={({ pressed }) => [styles.albumCard, { width: cardWidth }, pressed && styles.pressed]}
+    >
+      <View style={[styles.albumCover, { width: cardWidth, height: cardWidth, backgroundColor: alb.color }]}>
+        {alb.cover ? (
+          <Image source={alb.cover} style={styles.coverImg} />
+        ) : (
+          <AppIcon name="music" size={30} color={theme.silver} />
+        )}
       </View>
-    );
-  };
+      <Text style={styles.albumType}>{alb.isAlbum ? 'Альбом' : 'Сингл'}</Text>
+      <Text numberOfLines={1} style={styles.albumTitle}>
+        {alb.title}
+      </Text>
+      <Text numberOfLines={1} style={styles.albumArtist}>
+        {alb.artist}
+      </Text>
+    </Pressable>
+  );
 
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top + 8, 20), paddingHorizontal: Math.max(12, Math.min(20, windowWidth * 0.045)) }]}
+      contentContainerStyle={[
+        styles.content,
+        { paddingTop: Math.max(insets.top + 8, 16), paddingHorizontal: horizontalPad },
+      ]}
       showsVerticalScrollIndicator={false}
     >
-      {/* Top Bar: compact SM monogram + quick actions + avatar */}
-      <View style={[styles.topbar, windowWidth <= 350 && styles.topbarCompact]}>
-        <View style={styles.smMark}>
-          <Text style={styles.smMarkText}>SM</Text>
-        </View>
-        <View style={styles.topPills}>
-          {(['all', 'music', 'followed'] as HomeFilter[]).map((item) => (
+      {/* Top Bar: Left Avatar (opens Spotify-style Slide-Out Profile Drawer) + Filter Pills */}
+      <View style={styles.topbar}>
+        <Pressable
+          onPress={() => setProfileDrawerOpen(true)}
+          style={({ pressed }) => [styles.avatarBtn, pressed && styles.pressed]}
+          accessibilityLabel="Открыть меню профиля"
+        >
+          <Image source={WEEKLY_COVER} style={styles.avatarImg} />
+          {updatesUnread && <View style={[styles.avatarUnreadDot, { backgroundColor: accentColor }]} />}
+        </Pressable>
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pillRow}>
+          {(['all', 'music', 'followed'] as HomeFilter[]).map((item) => {
+            const active = filter === item;
+            return (
+              <Pressable
+                key={item}
+                onPress={() => setFilter(item)}
+                style={[
+                  styles.filterPill,
+                  active && { backgroundColor: accentColor, borderColor: accentColor },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.filterPillText,
+                    active && { color: accentTextColor(accentColor), fontWeight: '800' },
+                  ]}
+                >
+                  {item === 'all' ? 'Все' : item === 'music' ? 'Музыка' : 'Подписки'}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      {/* Spotify-style 2-Column Compact Quick Access Grid */}
+      {filter === 'all' && (
+        <View style={styles.quickGrid}>
+          {quickTiles.map((tile) => (
             <Pressable
-              key={item}
-              onPress={() => setFilter(item)}
-              style={[styles.filterPill, windowWidth <= 350 && styles.filterPillCompact, filter === item && styles.filterPillActive]}
+              key={tile.id}
+              onPress={tile.onPress}
+              style={({ pressed }) => [styles.quickTile, pressed && styles.pressed]}
             >
-              <Text style={[styles.filterPillText, windowWidth <= 350 && styles.filterPillTextCompact, filter === item && styles.filterPillTextActive]}>
-                {item === 'all' ? 'Все' : item === 'music' ? 'Музыка' : 'Подписки'}
+              {tile.isFavorite ? (
+                <LinearGradient
+                  colors={[accentColor, '#3a1a3d', '#15171d']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.quickThumb}
+                >
+                  <AppIcon name="heart" size={20} color="#ffffff" />
+                </LinearGradient>
+              ) : (
+                <View style={[styles.quickThumb, { backgroundColor: tile.color }]}>
+                  {tile.cover ? (
+                    <Image source={tile.cover} style={styles.coverImg} />
+                  ) : (
+                    <AppIcon name="music" size={20} color={theme.silver} />
+                  )}
+                </View>
+              )}
+              <Text numberOfLines={2} style={styles.quickTitle}>
+                {tile.title}
               </Text>
             </Pressable>
           ))}
         </View>
-        <Pressable onPress={() => router.navigate('/(tabs)/account')} style={[styles.avatar, windowWidth <= 350 && styles.avatarCompact]}>
-          <Text style={styles.avatarText}>{avatarLetter}</Text>
-        </Pressable>
-      </View>
+      )}
 
-      {/* Hero Banner */}
+      {/* Signature StevsMedia Obsidian Glass Banner (Porsche GT3RS + Chrome SM Mark) */}
       {filter === 'all' && (
         <Pressable
-          onPress={() => {
-            if (allTracks.length) {
-              play(allTracks[0], allTracks);
-            } else {
-              router.navigate('/(tabs)/library');
-            }
-          }}
-          style={({ pressed }) => [styles.hero, windowWidth <= 350 && styles.heroCompact, pressed && styles.pressed]}
+          onPress={() => router.push(`/playlist/${WEEKLY_DISCOVERIES_ID}` as never)}
+          style={({ pressed }) => [styles.heroCard, pressed && styles.pressed]}
         >
-          <Image source={require('../../assets/stevsmedia-hero.png')} style={styles.heroBg} />
+          <Image source={WEEKLY_COVER} style={styles.heroBgImg} />
           <LinearGradient
-            colors={['rgba(7,8,10,0.28)', 'rgba(7,8,10,0.88)']}
+            colors={['rgba(8,9,12,0.22)', 'rgba(8,9,12,0.72)', 'rgba(8,9,12,0.95)']}
+            start={{ x: 0.7, y: 0 }}
+            end={{ x: 0.2, y: 1 }}
             style={StyleSheet.absoluteFill}
           />
-          <View style={styles.heroInner}>
-            <Text style={styles.eyebrow}>ТВОЙ ЗВУК · ТВОИ ПРАВИЛА</Text>
-            <Text style={[styles.heroTitle, windowWidth <= 350 && styles.heroTitleCompact]}>Включай свой ритм.</Text>
-            <View style={styles.heroActions}>
-              <View style={styles.heroPlayPill}>
-                <Text style={styles.heroPlayText}>▶  Слушать</Text>
-              </View>
-              <Pressable
-                onPress={(e) => {
-                  e.stopPropagation();
-                  setConnectSheetOpen(true);
-                }}
-                style={styles.heroGlassPill}
-              >
-                <Text style={styles.heroGlassText}>◎ Connect</Text>
-              </Pressable>
-              <Pressable
-                onPress={(e) => {
-                  e.stopPropagation();
-                  setQueueSheetOpen(true);
-                }}
-                style={styles.heroGlassPill}
-              >
-                <Text style={styles.heroGlassText}>≡ Очередь</Text>
-              </Pressable>
+          <View style={styles.heroTopRow}>
+            <View style={styles.heroBrandChip}>
+              <SmLogoMark height={15} />
+              <Text style={styles.heroBrandText}>STEVSMEDIA</Text>
             </View>
+            <View style={[styles.heroTagPill, { borderColor: hexToRgba(accentColor, 0.55) }]}>
+              <Text style={styles.heroTagText}>30 ТРЕКОВ</Text>
+            </View>
+          </View>
+
+          <View style={styles.heroBottomRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.heroKicker}>ОТКРЫТИЯ НЕДЕЛИ</Text>
+              <Text style={styles.heroHeading}>Твой ночной драйв.</Text>
+              <Text style={styles.heroSub}>BONES, Xavier Wulf, TeamSESH и редкие альбомы</Text>
+            </View>
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation();
+                if (weeklyTracks.length) play(weeklyTracks[0], weeklyTracks);
+              }}
+              style={[styles.heroPlayCircle, { backgroundColor: accentColor }]}
+              accessibilityLabel="Включить Открытия недели"
+            >
+              <AppIcon name="play" size={21} color={accentTextColor(accentColor)} />
+            </Pressable>
           </View>
         </Pressable>
       )}
 
-      {/* Quick Access Grid (2 columns): Liked Songs strictly hidden when count === 0 */}
-      {filter === 'all' && (
-        <View style={[styles.quickGrid, { gap: windowWidth <= 350 ? 6 : 8 }]}>
-          {favoriteTracks.length > 0 && (
-            <Pressable
-              onPress={() => router.navigate('/(tabs)/library')}
-              style={({ pressed }) => [styles.quickTile, { width: quickTileWidth }, pressed && styles.pressed]}
-            >
-              <LinearGradient
-                colors={['#dfe2e7', '#676a72', '#23252a']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={styles.quickThumb}
-              >
-                <Text style={styles.quickHeart}>♥</Text>
-              </LinearGradient>
-              <View style={styles.quickCopy}>
-                <Text numberOfLines={1} style={styles.quickTitle}>Любимые треки</Text>
-                <Text numberOfLines={1} style={styles.quickSub}>{trackCountLabel(favoriteTracks.length)}</Text>
-              </View>
-            </Pressable>
-          )}
-
-          {playlists.slice(0, 3).map((pl) => {
-            const first = allTracks.find((t) => pl.trackIds.includes(t.id));
-            return (
-              <Pressable
-                key={pl.id}
-                onPress={() => router.push(`/playlist/${encodeURIComponent(pl.id)}` as never)}
-                style={({ pressed }) => [styles.quickTile, { width: quickTileWidth }, pressed && styles.pressed]}
-              >
-                <View style={[styles.quickThumb, { backgroundColor: first?.color || '#25272d' }]}>
-                  {first?.cover ? <Image source={first.cover} style={styles.coverImg} /> : <Text style={styles.coverMonogram}>♫</Text>}
-                </View>
-                <View style={styles.quickCopy}>
-                  <Text numberOfLines={1} style={styles.quickTitle}>{pl.name}</Text>
-                  <Text numberOfLines={1} style={styles.quickSub}>{trackCountLabel(pl.trackIds.length)}</Text>
-                </View>
-              </Pressable>
-            );
-          })}
-
-          <Pressable
-            onPress={() => router.push('/artist/BONES' as never)}
-            style={({ pressed }) => [styles.quickTile, { width: quickTileWidth }, pressed && styles.pressed]}
-          >
-            <View style={[styles.quickThumb, { backgroundColor: '#26242a' }]}>
-              <Image source={require('../../assets/covers/MTG DIABOLICA (Slowed).jpg')} style={styles.coverImg} />
-            </View>
-            <View style={styles.quickCopy}>
-              <Text numberOfLines={1} style={styles.quickTitle}>BONES</Text>
-              <Text numberOfLines={1} style={styles.quickSub}>Исполнитель</Text>
-            </View>
-          </Pressable>
-        </View>
-      )}
-
-      {/* Followed filter view */}
+      {/* Followed Filter View */}
       {filter === 'followed' && (
         <View style={styles.section}>
-          <Text style={styles.eyebrow}>ПОДПИСКИ</Text>
           <Text style={styles.sectionTitle}>Релизы любимых артистов</Text>
-          {followedTracks.length ? (
-            renderReleaseRail('', '', followedTracks)
+          {followedAlbums.length ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
+              {followedAlbums.slice(0, 14).map(renderAlbumCard)}
+            </ScrollView>
           ) : (
             <View style={styles.emptyCard}>
               <Text style={styles.emptyTitle}>Пока нет подписок</Text>
-              <Text style={styles.emptySub}>
-                Открой страницу исполнителя (например, BONES) и нажми «Подписаться».
-              </Text>
-              <Pressable onPress={() => router.push('/artist/BONES' as never)} style={styles.emptyCta}>
-                <Text style={styles.emptyCtaText}>Открыть BONES →</Text>
+              <Text style={styles.emptySub}>Открой страницу BONES и нажми «Подписаться».</Text>
+              <Pressable
+                onPress={() => router.push('/artist/BONES' as never)}
+                style={[styles.emptyCta, { backgroundColor: accentColor }]}
+              >
+                <Text style={[styles.emptyCtaText, { color: accentTextColor(accentColor) }]}>Открыть BONES</Text>
               </Pressable>
             </View>
           )}
         </View>
       )}
 
-      {/* Personalized rail */}
+      {/* Top Releases Rail (exact Screenshot 1 typography: Альбом / Title / Artist) */}
       {filter !== 'followed' && (
         <View style={styles.section}>
-          <Text style={styles.eyebrow}>ПЕРСОНАЛЬНЫЕ ПОДБОРКИ</Text>
-          <Text style={styles.sectionTitle}>
-            {username ? `Только для тебя, ${username}` : 'Только для тебя'}
-          </Text>
+          <Text style={styles.sectionTitle}>Новые релизы</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
-            {artistNames.slice(0, 6).map((name) => {
-              const sample = tracks.find((t) => t.artist.includes(name));
+            {albums.slice(0, 12).map(renderAlbumCard)}
+          </ScrollView>
+        </View>
+      )}
+
+      {/* «Любимые исполнители» — LARGE Circular Avatars (exact Screenshot 1 centerpiece!) */}
+      {filter !== 'followed' && (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Любимые исполнители</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
+            {featuredArtists.map((name) => {
+              const avatar = getArtistAvatar(name, allTracks);
               return (
                 <Pressable
                   key={name}
                   onPress={() => router.push(`/artist/${encodeURIComponent(name)}` as never)}
-                  style={({ pressed }) => [styles.artistCard, pressed && styles.pressed]}
+                  style={({ pressed }) => [styles.artistCard, { width: artistSize }, pressed && styles.pressed]}
                 >
-                  <View style={[styles.artistAvatar, { backgroundColor: sample?.color || '#25272d' }]}>
-                    {sample?.cover ? (
-                      <Image source={sample.cover} style={styles.coverImg} />
+                  <View
+                    style={[
+                      styles.artistCircle,
+                      { width: artistSize, height: artistSize, borderRadius: artistSize / 2 },
+                    ]}
+                  >
+                    {avatar ? (
+                      <Image source={avatar} style={styles.coverImg} />
                     ) : (
                       <Text style={styles.artistInitial}>{name.slice(0, 1).toUpperCase()}</Text>
                     )}
                   </View>
-                  <Text numberOfLines={1} style={styles.artistName}>{name}</Text>
-                  <Text style={styles.artistRole}>Исполнитель</Text>
+                  <Text numberOfLines={1} style={styles.artistName}>
+                    {name}
+                  </Text>
                 </Pressable>
               );
             })}
@@ -286,174 +334,392 @@ export default function HomeScreen() {
         </View>
       )}
 
-      {filter !== 'followed' && renderReleaseRail('НОВОЕ В ТВОЕЙ МУЗЫКЕ', 'Новые релизы для тебя', uniqueReleases.slice(0, 8))}
-      {filter !== 'followed' && renderReleaseRail('ПОД ТВОЁ НАСТРОЕНИЕ', 'Послушай сегодня', uniqueReleases.slice(4, 12))}
-      {filter !== 'followed' && recentTracks.length > 0 && renderReleaseRail('ТВОЯ ИСТОРИЯ', 'Недавно прослушано', recentTracks.slice(0, 8))}
+      {/* «Похоже на: BONES» — exact Screenshot 1 bottom section! */}
+      {filter !== 'followed' && (
+        <View style={styles.section}>
+          <Pressable
+            onPress={() => router.push('/artist/BONES' as never)}
+            style={({ pressed }) => [styles.similarHeader, pressed && styles.pressed]}
+          >
+            <Image source={BONES_AVATAR} style={styles.similarAvatar} />
+            <View>
+              <Text style={styles.similarKicker}>Похоже на:</Text>
+              <Text style={styles.similarTitle}>BONES</Text>
+            </View>
+          </Pressable>
+
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
+            {/* First card: Weekly Discoveries Porsche GT3RS */}
+            <Pressable
+              onPress={() => router.push(`/playlist/${WEEKLY_DISCOVERIES_ID}` as never)}
+              style={({ pressed }) => [styles.albumCard, { width: cardWidth }, pressed && styles.pressed]}
+            >
+              <View style={[styles.albumCover, { width: cardWidth, height: cardWidth, backgroundColor: '#191b22' }]}>
+                <Image source={WEEKLY_COVER} style={styles.coverImg} />
+              </View>
+              <Text style={styles.albumType}>Плейлист</Text>
+              <Text numberOfLines={1} style={styles.albumTitle}>
+                Открытия недели
+              </Text>
+              <Text numberOfLines={1} style={styles.albumArtist}>
+                StevsMedia · 30 треков
+              </Text>
+            </Pressable>
+
+            {similarToBonesCards.map(renderAlbumCard)}
+          </ScrollView>
+        </View>
+      )}
+
+      {/* Recent Tracks Rail */}
+      {filter !== 'followed' && recentTracks.length > 0 && (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Недавно прослушано</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
+            {recentTracks.slice(0, 10).map((tr) => (
+              <Pressable
+                key={`rec-${tr.id}`}
+                onPress={() => play(tr, recentTracks)}
+                style={({ pressed }) => [styles.albumCard, { width: cardWidth - 16 }, pressed && styles.pressed]}
+              >
+                <View
+                  style={[
+                    styles.albumCover,
+                    { width: cardWidth - 16, height: cardWidth - 16, backgroundColor: tr.color },
+                  ]}
+                >
+                  {tr.cover ? (
+                    <Image source={tr.cover} style={styles.coverImg} />
+                  ) : (
+                    <AppIcon name="music" size={26} color={theme.silver} />
+                  )}
+                </View>
+                <Text numberOfLines={1} style={[styles.albumTitle, { marginTop: 8 }]}>
+                  {tr.title}
+                </Text>
+                <Text numberOfLines={1} style={styles.albumArtist}>
+                  {tr.artist}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      )}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: theme.bg },
-  content: { paddingHorizontal: 16, paddingBottom: 32 },
-  topbar: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 16 },
-  topbarCompact: { gap: 6 },
-  smMark: {
+  screen: {
+    flex: 1,
+    backgroundColor: theme.bg,
+  },
+  content: {
+    paddingBottom: 32,
+  },
+  topbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 16,
+  },
+  avatarBtn: {
     width: 36,
     height: 36,
-    borderRadius: 10,
-    backgroundColor: '#1a1c22',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  smMarkText: { color: '#ffffff', fontSize: 13, fontWeight: '900', fontStyle: 'italic', letterSpacing: -1 },
-  topPills: { flex: 1, flexDirection: 'row', gap: 6 },
-  filterPill: {
-    paddingVertical: 7,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.07)',
-  },
-  filterPillCompact: { paddingHorizontal: 8, paddingVertical: 6 },
-  filterPillActive: { backgroundColor: theme.platinum, borderColor: theme.platinum },
-  filterPillText: { color: theme.silver, fontSize: 11.5, fontWeight: '700' },
-  filterPillTextCompact: { fontSize: 10 },
-  filterPillTextActive: { color: '#090a0d' },
-  avatar: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: '#1e2027',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarText: { color: theme.white, fontSize: 13, fontWeight: '800' },
-  avatarCompact: { width: 30, height: 30, borderRadius: 15 },
-
-  hero: {
-    height: 176,
     borderRadius: 18,
-    overflow: 'hidden',
+    overflow: 'visible',
+    position: 'relative',
+  },
+  avatarImg: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
-    marginBottom: 16,
-    justifyContent: 'flex-end',
+    borderColor: 'rgba(255,255,255,0.22)',
   },
-  heroCompact: { height: 190 },
-  heroBg: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: '100%', opacity: 0.72 },
-  heroInner: { padding: 16 },
-  heroTitle: { color: '#ffffff', fontSize: 25, fontWeight: '900', letterSpacing: -0.6, marginTop: 4 },
-  heroTitleCompact: { fontSize: 21, letterSpacing: -0.4 },
-  heroActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
-  heroPlayPill: {
-    paddingVertical: 8,
-    paddingHorizontal: 15,
-    borderRadius: 999,
-    backgroundColor: '#f4f5f7',
+  avatarUnreadDot: {
+    position: 'absolute',
+    top: -1,
+    right: -1,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    borderWidth: 2,
+    borderColor: theme.bg,
   },
-  heroPlayText: { color: '#0b0c0f', fontSize: 12, fontWeight: '800' },
-  heroGlassPill: {
-    paddingVertical: 8,
-    paddingHorizontal: 12,
+  pillRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  filterPill: {
+    height: 34,
+    paddingHorizontal: 16,
     borderRadius: 999,
-    backgroundColor: 'rgba(18, 20, 25, 0.72)',
+    backgroundColor: 'rgba(255, 255, 255, 0.09)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  heroGlassText: { color: theme.white, fontSize: 11.5, fontWeight: '700' },
+  filterPillText: {
+    color: theme.white,
+    fontSize: 13.5,
+    fontWeight: '600',
+  },
 
-  quickGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
+  /* 2-Column Compact Quick Grid */
+  quickGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 18,
+  },
   quickTile: {
-    width: '48.6%',
-    height: 58,
-    borderRadius: 11,
-    backgroundColor: 'rgba(25, 27, 33, 0.9)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    width: '48.7%',
+    height: 56,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
     flexDirection: 'row',
     alignItems: 'center',
     overflow: 'hidden',
+    paddingRight: 10,
+    gap: 10,
   },
-  quickThumb: { width: 56, height: 58, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  quickHeart: { color: '#ffffff', fontSize: 22 },
-  quickCopy: { flex: 1, paddingHorizontal: 10 },
-  quickTitle: { color: theme.white, fontSize: 12, fontWeight: '800' },
-  quickSub: { color: theme.muted, fontSize: 10, marginTop: 2 },
+  quickThumb: {
+    width: 56,
+    height: 56,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  quickTitle: {
+    flex: 1,
+    color: theme.white,
+    fontSize: 12.5,
+    fontWeight: '700',
+    lineHeight: 16,
+  },
 
-  section: { marginTop: 22 },
-  sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 12 },
-  eyebrow: { color: theme.muted, fontSize: 9, fontWeight: '800', letterSpacing: 1.5 },
-  sectionTitle: { color: theme.white, fontSize: 19, fontWeight: '900', letterSpacing: -0.4, marginTop: 3 },
-  rail: { gap: 12, paddingRight: 16 },
-  mediaCard: { width: 146 },
-  mediaCover: {
-    width: 146,
-    height: 146,
-    borderRadius: 12,
+  /* Obsidian Glass Porsche Hero Banner */
+  heroCard: {
+    height: 164,
+    borderRadius: 16,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 8,
+    borderColor: 'rgba(255, 255, 255, 0.13)',
+    padding: 15,
+    justifyContent: 'space-between',
+    marginBottom: 24,
   },
-  coverImg: { width: '100%', height: '100%' },
-  coverMonogram: { color: 'rgba(255,255,255,0.75)', fontSize: 22, fontWeight: '900', fontStyle: 'italic' },
-  cardPlayBtn: {
+  heroBgImg: {
     position: 'absolute',
-    right: 8,
-    bottom: 8,
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: 'rgba(244, 245, 248, 0.95)',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: '100%',
+    height: '100%',
+  },
+  heroTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  heroBrandChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(8, 9, 12, 0.65)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  heroBrandText: {
+    color: theme.white,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+  },
+  heroTagPill: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: 'rgba(8, 9, 12, 0.65)',
+    borderWidth: 1,
+  },
+  heroTagText: {
+    color: theme.platinum,
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.9,
+  },
+  heroBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 12,
+  },
+  heroKicker: {
+    color: theme.silver,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+  },
+  heroHeading: {
+    color: '#ffffff',
+    fontSize: 22,
+    fontWeight: '900',
+    letterSpacing: -0.5,
+    marginTop: 2,
+  },
+  heroSub: {
+    color: 'rgba(226, 229, 238, 0.78)',
+    fontSize: 12,
+    marginTop: 2,
+  },
+  heroPlayCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingLeft: 2,
   },
-  playGlyph: { color: '#0b0c0f', fontSize: 12, fontWeight: '900', marginLeft: 2 },
-  cardTitle: { color: theme.white, fontSize: 13, fontWeight: '700' },
-  cardSub: { color: theme.muted, fontSize: 11, marginTop: 2 },
 
-  artistCard: { width: 112, alignItems: 'center' },
-  artistAvatar: {
-    width: 104,
-    height: 104,
-    borderRadius: 52,
+  /* Sections & Rails */
+  section: {
+    marginBottom: 26,
+  },
+  sectionTitle: {
+    color: '#ffffff',
+    fontSize: 22,
+    fontWeight: '800',
+    letterSpacing: -0.45,
+    marginBottom: 14,
+  },
+  rail: {
+    gap: 14,
+    paddingRight: 8,
+  },
+  albumCard: {
+    gap: 3,
+  },
+  albumCover: {
+    borderRadius: 10,
     overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.1)',
+    marginBottom: 5,
+  },
+  albumType: {
+    color: theme.muted,
+    fontSize: 11.5,
+    fontWeight: '500',
+  },
+  albumTitle: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  albumArtist: {
+    color: theme.muted,
+    fontSize: 12.5,
+  },
+
+  /* Large Circular Favorite Artists (Screenshot 1) */
+  artistCard: {
+    alignItems: 'center',
+  },
+  artistCircle: {
+    overflow: 'hidden',
+    backgroundColor: '#191b22',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.12)',
+    marginBottom: 9,
+  },
+  artistInitial: {
+    color: theme.white,
+    fontSize: 34,
+    fontWeight: '800',
+  },
+  artistName: {
+    color: '#ffffff',
+    fontSize: 13.5,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+
+  /* «Похоже на: BONES» Header (Screenshot 1) */
+  similarHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 14,
+  },
+  similarAvatar: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.16)',
+  },
+  similarKicker: {
+    color: theme.muted,
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  similarTitle: {
+    color: '#ffffff',
+    fontSize: 22,
+    fontWeight: '800',
+    letterSpacing: -0.4,
+  },
+
+  coverImg: {
+    width: '100%',
+    height: '100%',
+  },
+  emptyCard: {
+    padding: 20,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.09)',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  emptyTitle: {
+    color: theme.white,
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  emptySub: {
+    color: theme.muted,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  emptyCta: {
+    marginTop: 6,
+    paddingHorizontal: 18,
+    height: 40,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 8,
   },
-  artistInitial: { color: '#fff', fontSize: 32, fontWeight: '900' },
-  artistName: { color: theme.white, fontSize: 12.5, fontWeight: '700' },
-  artistRole: { color: theme.muted, fontSize: 10.5, marginTop: 2 },
-
-  emptyCard: {
-    marginTop: 12,
-    padding: 18,
-    borderRadius: 16,
-    backgroundColor: theme.panel,
-    borderWidth: 1,
-    borderColor: theme.glassBorder,
+  emptyCtaText: {
+    fontSize: 13.5,
+    fontWeight: '800',
   },
-  emptyTitle: { color: theme.white, fontSize: 16, fontWeight: '800' },
-  emptySub: { color: theme.muted, fontSize: 12, lineHeight: 18, marginTop: 6 },
-  emptyCta: {
-    alignSelf: 'flex-start',
-    marginTop: 14,
-    paddingVertical: 9,
-    paddingHorizontal: 14,
-    borderRadius: 999,
-    backgroundColor: theme.platinum,
+  pressed: {
+    opacity: 0.74,
   },
-  emptyCtaText: { color: '#0a0b0e', fontSize: 12, fontWeight: '800' },
-  pressed: { opacity: 0.78 },
 });

@@ -1,6 +1,8 @@
 import { DarkTheme, ThemeProvider, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { CreateSheet } from '../components/CreateSheet';
 import { NowPlayingModal } from '../components/NowPlayingModal';
+import { ProfileDrawer } from '../components/ProfileDrawer';
 import { QueueAndConnectModals } from '../components/QueueAndConnectModals';
 import { MusicProvider } from '../src/providers/MusicProvider';
 import { theme } from '../src/theme';
@@ -28,6 +30,8 @@ export default function RootLayout() {
           <Stack.Screen name="artist/[name]" />
           <Stack.Screen name="playlist/[id]" />
         </Stack>
+        <ProfileDrawer />
+        <CreateSheet />
         <NowPlayingModal />
         <QueueAndConnectModals />
       </ThemeProvider>

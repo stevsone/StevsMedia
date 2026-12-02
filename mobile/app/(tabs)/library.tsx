@@ -1,14 +1,22 @@
 import { useMemo, useState } from 'react';
-import { Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { artistNames, MusicTrack } from '../../src/data/tracks';
+import {
+  artistNames,
+  buildWeeklyDiscoveriesTracks,
+  getArtistAvatar,
+  getGroupedAlbums,
+  WEEKLY_COVER,
+  WEEKLY_DISCOVERIES_ID,
+} from '../../src/data/tracks';
 import { TrackRow } from '../../components/TrackRow';
+import { AppIcon } from '../../components/Icons';
 import { useMusic } from '../../src/providers/MusicProvider';
-import { theme, trackCountLabel } from '../../src/theme';
+import { accentTextColor, theme, trackCountLabel } from '../../src/theme';
 
-type TabKind = 'playlists' | 'favorites' | 'releases' | 'artists';
+type TabKind = 'all' | 'playlists' | 'artists' | 'albums' | 'favorites';
 
 export default function LibraryScreen() {
   const insets = useSafeAreaInsets();
@@ -20,496 +28,498 @@ export default function LibraryScreen() {
     savedReleaseKeys,
     followedArtists,
     shuffleMode,
+    accentColor,
     play,
     cycleShuffle,
     toggleFavorite,
-    createPlaylist,
-    addToPlaylist,
     addToQueue,
     allTracks,
     allSearchableTracks,
-    importAudio,
+    setProfileDrawerOpen,
+    setCreateSheetOpen,
   } = useMusic();
 
-  const [tab, setTab] = useState<TabKind>('playlists');
+  const [tab, setTab] = useState<TabKind>('all');
+  const [showSearch, setShowSearch] = useState(false);
   const [query, setQuery] = useState('');
-  const [showCreate, setShowCreate] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [addTrack, setAddTrack] = useState<MusicTrack | null>(null);
 
   const favTracks = useMemo(
     () => allSearchableTracks.filter((t) => favorites.includes(t.id)),
     [allSearchableTracks, favorites]
   );
 
-  const savedReleases = useMemo(() => {
-    const unique = new Map<string, MusicTrack>();
-    for (const tr of allTracks) {
-      if (savedReleaseKeys.includes(tr.releaseKey) && !unique.has(tr.releaseKey)) {
-        unique.set(tr.releaseKey, tr);
-      }
-    }
-    return [...unique.values()];
-  }, [allTracks, savedReleaseKeys]);
+  const weeklyTracks = useMemo(() => buildWeeklyDiscoveriesTracks(allTracks), [allTracks]);
+  const allAlbums = useMemo(() => getGroupedAlbums(allTracks), [allTracks]);
+  const savedAlbums = useMemo(
+    () => allAlbums.filter((a) => savedReleaseKeys.includes(a.releaseKey)),
+    [allAlbums, savedReleaseKeys]
+  );
+
+  const q = query.trim().toLowerCase();
 
   const libraryArtists = useMemo(() => {
-    const set = new Set<string>([...followedArtists]);
-    for (const name of artistNames.slice(0, 6)) set.add(name);
-    return [...set].filter((n) => n.toLowerCase().includes(query.trim().toLowerCase()));
-  }, [followedArtists, query]);
-
-  const handleCreate = () => {
-    if (!newName.trim()) return;
-    createPlaylist(newName.trim(), addTrack?.id);
-    setNewName('');
-    setAddTrack(null);
-    setShowCreate(false);
-    setTab('playlists');
-  };
+    const set = new Set<string>([...followedArtists, ...artistNames.slice(0, 6)]);
+    return [...set].filter((n) => !q || n.toLowerCase().includes(q));
+  }, [followedArtists, q]);
 
   return (
-    <View style={styles.screen}>
-      <ScrollView
-        contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top + 10, 22) }]}
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={styles.head}>
-          <View>
-            <Text style={styles.eyebrow}>ТВОЯ КОЛЛЕКЦИЯ</Text>
-            <Text style={styles.title}>Моя медиатека</Text>
-          </View>
-          <View style={styles.headActions}>
-            <Pressable
-              onPress={() =>
-                void importAudio().catch((err) =>
-                  Alert.alert('Ошибка импорта', err instanceof Error ? err.message : 'Попробуй ещё раз.')
-                )
-              }
-              style={styles.pillAction}
-            >
-              <Text style={styles.pillActionText}>Импорт MP3</Text>
-            </Pressable>
-            <Pressable onPress={() => setShowCreate(true)} style={styles.plusBtn}>
-              <Text style={styles.plusGlyph}>＋</Text>
-            </Pressable>
-          </View>
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top + 8, 16) }]}
+      showsVerticalScrollIndicator={false}
+    >
+      {/* Spotify Mobile Header: Avatar + Моя медиатека + Search + Plus */}
+      <View style={styles.topbar}>
+        <Pressable onPress={() => setProfileDrawerOpen(true)} style={styles.avatarBtn}>
+          <Image source={WEEKLY_COVER} style={styles.avatarImg} />
+        </Pressable>
+        <Text style={styles.pageTitle}>Моя медиатека</Text>
+        <View style={styles.topActions}>
+          <Pressable onPress={() => setShowSearch((v) => !v)} style={styles.iconActionBtn} hitSlop={8}>
+            <AppIcon name="search" size={22} color={showSearch ? accentColor : theme.white} />
+          </Pressable>
+          <Pressable onPress={() => setCreateSheetOpen(true)} style={styles.iconActionBtn} hitSlop={8}>
+            <AppIcon name="plus" size={25} color={theme.white} />
+          </Pressable>
         </View>
+      </View>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
-          {(
-            [
-              ['playlists', 'Плейлисты'],
-              ['favorites', `Любимые (${favTracks.length})`],
-              ['releases', 'Релизы'],
-              ['artists', 'Исполнители'],
-            ] as [TabKind, string][]
-          ).map(([id, label]) => (
+      {/* Filter Chips */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+        {(
+          [
+            ['all', 'Все'],
+            ['playlists', 'Плейлисты'],
+            ['artists', 'Исполнители'],
+            ['albums', 'Альбомы'],
+            ['favorites', `Любимые (${favTracks.length})`],
+          ] as [TabKind, string][]
+        ).map(([id, label]) => {
+          const active = tab === id;
+          return (
             <Pressable
               key={id}
               onPress={() => setTab(id)}
-              style={[styles.filterChip, tab === id && styles.filterChipActive]}
+              style={[styles.filterChip, active && { backgroundColor: accentColor, borderColor: accentColor }]}
             >
-              <Text style={[styles.filterChipText, tab === id && styles.filterChipTextActive]}>{label}</Text>
+              <Text
+                style={[
+                  styles.filterChipText,
+                  active && { color: accentTextColor(accentColor), fontWeight: '800' },
+                ]}
+              >
+                {label}
+              </Text>
             </Pressable>
-          ))}
-        </ScrollView>
+          );
+        })}
+      </ScrollView>
 
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Искать в медиатеке…"
-          placeholderTextColor={theme.dim}
-          style={styles.searchInput}
-        />
+      {showSearch && (
+        <View style={styles.searchWrap}>
+          <AppIcon name="search" size={18} color={theme.muted} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Фильтр в медиатеке…"
+            placeholderTextColor={theme.dim}
+            autoFocus
+            style={styles.searchInput}
+          />
+          {Boolean(query) && (
+            <Pressable onPress={() => setQuery('')} hitSlop={8}>
+              <AppIcon name="close" size={16} color={theme.muted} />
+            </Pressable>
+          )}
+        </View>
+      )}
 
-        {tab === 'playlists' && (
-          <View style={styles.listSection}>
-            {favTracks.length > 0 && (
-              <Pressable onPress={() => setTab('favorites')} style={styles.itemRow}>
-                <LinearGradient colors={['#e2e4e8', '#686b73', '#23252a']} style={styles.itemThumb}>
-                  <Text style={styles.heartGlyph}>♥</Text>
-                </LinearGradient>
-                <View style={styles.itemInfo}>
-                  <Text style={styles.itemTitle}>Любимые треки</Text>
-                  <Text style={styles.itemSub}>Закреплено · {trackCountLabel(favTracks.length)}</Text>
-                </View>
-                <Text style={styles.chevron}>›</Text>
-              </Pressable>
-            )}
+      {/* Favorites Dedicated View */}
+      {tab === 'favorites' ? (
+        <View>
+          <View style={styles.favHero}>
+            <LinearGradient colors={[accentColor, '#3b1838', '#14161c']} style={styles.favCover}>
+              <AppIcon name="heart" size={38} color="#ffffff" />
+            </LinearGradient>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.eyebrow}>ПЛЕЙЛИСТ</Text>
+              <Text style={styles.favTitle}>Любимые треки</Text>
+              <Text style={styles.itemSub}>{trackCountLabel(favTracks.length)} · StevsMedia</Text>
+            </View>
+          </View>
 
-            {playlists
-              .filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()))
+          <View style={styles.favToolbar}>
+            <Pressable
+              onPress={() => favTracks[0] && play(favTracks[0], favTracks)}
+              style={[styles.bigPlayBtn, { backgroundColor: accentColor }]}
+            >
+              <AppIcon name="play" size={21} color={accentTextColor(accentColor)} />
+            </Pressable>
+            <Pressable
+              onPress={cycleShuffle}
+              style={[styles.toolBtn, shuffleMode > 0 && { borderColor: accentColor }]}
+            >
+              <AppIcon name="shuffle" size={17} color={shuffleMode > 0 ? accentColor : theme.white} />
+              <Text style={[styles.toolText, shuffleMode > 0 && { color: accentColor }]}>
+                {shuffleMode === 2 ? 'Smart Shuffle' : 'Перемешать'}
+              </Text>
+            </Pressable>
+          </View>
+
+          {favTracks.length ? (
+            favTracks
+              .filter((t) => !q || `${t.title} ${t.artist}`.toLowerCase().includes(q))
+              .map((track, i) => (
+                <TrackRow
+                  key={track.id}
+                  track={track}
+                  index={i}
+                  active={current?.id === track.id}
+                  playing={playing}
+                  onPlay={() => play(track, favTracks)}
+                  favorite
+                  onFavorite={() => toggleFavorite(track.id)}
+                  onAddQueue={() => addToQueue(track)}
+                />
+              ))
+          ) : (
+            <Text style={styles.empty}>
+              Пока 0 любимых треков. Нажми на «＋» рядом с любым треком — он появится здесь.
+            </Text>
+          )}
+        </View>
+      ) : (
+        <View style={styles.listSection}>
+          {/* Liked Songs Pinned Row */}
+          {(tab === 'all' || tab === 'playlists') && (!q || 'любимые треки'.includes(q)) && (
+            <Pressable
+              onPress={() => setTab('favorites')}
+              style={({ pressed }) => [styles.itemRow, pressed && styles.pressed]}
+            >
+              <LinearGradient colors={[accentColor, '#3b1838', '#15171d']} style={styles.itemThumb}>
+                <AppIcon name="heart" size={24} color="#ffffff" />
+              </LinearGradient>
+              <View style={styles.itemInfo}>
+                <Text style={styles.itemTitle}>Любимые треки</Text>
+                <Text style={styles.itemSub}>Плейлист · {trackCountLabel(favTracks.length)}</Text>
+              </View>
+            </Pressable>
+          )}
+
+          {/* Weekly Discoveries (Porsche GT3RS) Pinned Row */}
+          {(tab === 'all' || tab === 'playlists') && (!q || 'открытия недели'.includes(q)) && (
+            <Pressable
+              onPress={() => router.push(`/playlist/${WEEKLY_DISCOVERIES_ID}` as never)}
+              style={({ pressed }) => [styles.itemRow, pressed && styles.pressed]}
+            >
+              <View style={styles.itemThumb}>
+                <Image source={WEEKLY_COVER} style={styles.coverImg} />
+              </View>
+              <View style={styles.itemInfo}>
+                <Text style={styles.itemTitle}>Открытия недели</Text>
+                <Text style={styles.itemSub}>Плейлист · StevsMedia · {trackCountLabel(weeklyTracks.length)}</Text>
+              </View>
+            </Pressable>
+          )}
+
+          {/* User Playlists */}
+          {(tab === 'all' || tab === 'playlists') &&
+            playlists
+              .filter((p) => !q || p.name.toLowerCase().includes(q))
               .map((pl) => {
                 const first = allSearchableTracks.find((t) => pl.trackIds.includes(t.id));
                 return (
                   <Pressable
                     key={pl.id}
                     onPress={() => router.push(`/playlist/${encodeURIComponent(pl.id)}` as never)}
-                    style={styles.itemRow}
+                    style={({ pressed }) => [styles.itemRow, pressed && styles.pressed]}
                   >
-                    <View style={[styles.itemThumb, { backgroundColor: first?.color || '#25272d' }]}>
+                    <View style={[styles.itemThumb, { backgroundColor: first?.color || '#22242c' }]}>
                       {first?.cover ? (
                         <Image source={first.cover} style={styles.coverImg} />
                       ) : (
-                        <Text style={styles.thumbGlyph}>♫</Text>
+                        <AppIcon name="music" size={24} color={theme.silver} />
                       )}
                     </View>
                     <View style={styles.itemInfo}>
                       <Text style={styles.itemTitle}>{pl.name}</Text>
                       <Text style={styles.itemSub}>Плейлист · {trackCountLabel(pl.trackIds.length)}</Text>
                     </View>
-                    <Text style={styles.chevron}>›</Text>
                   </Pressable>
                 );
               })}
 
-            <Pressable onPress={() => setShowCreate(true)} style={styles.createRow}>
-              <View style={styles.createIconBox}>
-                <Text style={styles.createIconGlyph}>＋</Text>
-              </View>
-              <Text style={styles.itemTitle}>Создать новый плейлист</Text>
-            </Pressable>
-          </View>
-        )}
-
-        {tab === 'favorites' && (
-          <View>
-            <View style={styles.favHero}>
-              <LinearGradient colors={['#e2e4e8', '#666a72', '#202227']} style={styles.favCover}>
-                <Text style={styles.favHeart}>♥</Text>
-              </LinearGradient>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.eyebrow}>ПЛЕЙЛИСТ</Text>
-                <Text style={styles.favTitle}>Любимые треки</Text>
-                <Text style={styles.itemSub}>{trackCountLabel(favTracks.length)} · StevsMedia</Text>
-              </View>
-            </View>
-
-            <View style={styles.favToolbar}>
-              <Pressable
-                onPress={() => favTracks[0] && play(favTracks[0], favTracks)}
-                style={styles.bigPlayBtn}
-              >
-                <Text style={styles.bigPlayGlyph}>▶</Text>
-              </Pressable>
-              <Pressable
-                onPress={cycleShuffle}
-                style={[styles.toolBtn, shuffleMode > 0 && styles.toolBtnActive]}
-              >
-                <Text style={styles.toolText}>
-                  {shuffleMode === 2 ? '⇄ Smart Shuffle' : shuffleMode === 1 ? '⇄ Перемешивание' : '⇄ Перемешать'}
-                </Text>
-              </Pressable>
-            </View>
-
-            {favTracks.length ? (
-              favTracks
-                .filter((t) => `${t.title} ${t.artist}`.toLowerCase().includes(query.trim().toLowerCase()))
-                .map((track, i) => (
-                  <TrackRow
-                    key={track.id}
-                    track={track}
-                    index={i}
-                    active={current?.id === track.id}
-                    playing={playing}
-                    onPlay={() => play(track, favTracks)}
-                    favorite
-                    onFavorite={() => toggleFavorite(track.id)}
-                    onAddPlaylist={() => setAddTrack(track)}
-                    onAddQueue={() => addToQueue(track)}
-                  />
-                ))
-            ) : (
-              <Text style={styles.empty}>
-                Пока 0 треков. Нажми ♡ на любом треке — и «Любимые треки» появятся в Быстром доступе и здесь.
-              </Text>
-            )}
-          </View>
-        )}
-
-        {tab === 'releases' && (
-          <View style={styles.listSection}>
-            {savedReleases.length ? (
-              savedReleases.map((rel) => (
-                <Pressable
-                  key={rel.releaseKey}
-                  onPress={() => router.push(`/release/${encodeURIComponent(rel.releaseKey)}` as never)}
-                  style={styles.itemRow}
-                >
-                  <View style={[styles.itemThumb, { backgroundColor: rel.color }]}>
-                    {rel.cover ? <Image source={rel.cover} style={styles.coverImg} /> : <Text style={styles.thumbGlyph}>SM</Text>}
-                  </View>
-                  <View style={styles.itemInfo}>
-                    <Text style={styles.itemTitle}>{rel.releaseTitle}</Text>
-                    <Text style={styles.itemSub}>Сингл · {rel.artist} · 5 версий</Text>
-                  </View>
-                  <Text style={styles.chevron}>›</Text>
-                </Pressable>
-              ))
-            ) : (
-              <Text style={styles.empty}>
-                Открой любой релиз и нажми «＋», чтобы сохранить его со всеми версиями в медиатеку.
-              </Text>
-            )}
-          </View>
-        )}
-
-        {tab === 'artists' && (
-          <View style={styles.listSection}>
-            {libraryArtists.map((name) => {
-              const sample = allTracks.find((t) => t.artist.includes(name));
+          {/* Artists */}
+          {(tab === 'all' || tab === 'artists') &&
+            libraryArtists.map((name) => {
+              const avatar = getArtistAvatar(name, allTracks);
               const isFollowed = followedArtists.includes(name);
               return (
                 <Pressable
-                  key={name}
+                  key={`art-${name}`}
                   onPress={() => router.push(`/artist/${encodeURIComponent(name)}` as never)}
-                  style={styles.itemRow}
+                  style={({ pressed }) => [styles.itemRow, pressed && styles.pressed]}
                 >
-                  <View style={[styles.artistThumb, { backgroundColor: sample?.color || '#25272d' }]}>
-                    {sample?.cover ? (
-                      <Image source={sample.cover} style={styles.coverImg} />
+                  <View style={styles.artistThumb}>
+                    {avatar ? (
+                      <Image source={avatar} style={styles.coverImg} />
                     ) : (
-                      <Text style={styles.thumbGlyph}>{name.slice(0, 1).toUpperCase()}</Text>
+                      <Text style={styles.thumbInitial}>{name.slice(0, 1).toUpperCase()}</Text>
                     )}
                   </View>
                   <View style={styles.itemInfo}>
                     <Text style={styles.itemTitle}>{name}</Text>
                     <Text style={styles.itemSub}>
-                      {isFollowed ? '✓ Вы подписаны · Исполнитель' : 'Подтверждено StevsMedia'}
+                      Исполнитель{isFollowed ? ' · Вы подписаны' : ''}
                     </Text>
                   </View>
-                  <Text style={styles.chevron}>›</Text>
                 </Pressable>
               );
             })}
-          </View>
-        )}
-      </ScrollView>
 
-      {/* Create Playlist Modal */}
-      <Modal visible={showCreate} transparent animationType="fade" onRequestClose={() => setShowCreate(false)}>
-        <View style={styles.scrim}>
-          <View style={styles.modalCard}>
-            <Text style={styles.eyebrow}>НОВАЯ КОЛЛЕКЦИЯ</Text>
-            <Text style={styles.modalTitle}>Создать плейлист</Text>
-            <TextInput
-              value={newName}
-              onChangeText={setNewName}
-              placeholder="Например, Ночной драйв"
-              placeholderTextColor={theme.dim}
-              style={styles.modalInput}
-              maxLength={40}
-              autoFocus
-            />
-            <View style={styles.modalActions}>
-              <Pressable onPress={() => setShowCreate(false)} style={styles.cancelBtn}>
-                <Text style={styles.cancelText}>Отмена</Text>
-              </Pressable>
-              <Pressable onPress={handleCreate} style={styles.confirmBtn}>
-                <Text style={styles.confirmText}>Создать</Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
+          {/* Saved Albums / Discography Albums */}
+          {(tab === 'all' || tab === 'albums') &&
+            (savedAlbums.length ? savedAlbums : tab === 'albums' ? allAlbums.slice(0, 16) : [])
+              .filter((a) => !q || `${a.title} ${a.artist}`.toLowerCase().includes(q))
+              .map((alb) => (
+                <Pressable
+                  key={alb.releaseKey}
+                  onPress={() => router.push(`/release/${encodeURIComponent(alb.releaseKey)}` as never)}
+                  style={({ pressed }) => [styles.itemRow, pressed && styles.pressed]}
+                >
+                  <View style={[styles.itemThumb, { backgroundColor: alb.color }]}>
+                    {alb.cover ? <Image source={alb.cover} style={styles.coverImg} /> : null}
+                  </View>
+                  <View style={styles.itemInfo}>
+                    <Text numberOfLines={1} style={styles.itemTitle}>
+                      {alb.title}
+                    </Text>
+                    <Text numberOfLines={1} style={styles.itemSub}>
+                      {alb.isAlbum ? 'Альбом' : 'Сингл'} · {alb.year} · {alb.artist}
+                    </Text>
+                  </View>
+                </Pressable>
+              ))}
 
-      {/* Pick Playlist Modal */}
-      <Modal visible={Boolean(addTrack)} transparent animationType="slide" onRequestClose={() => setAddTrack(null)}>
-        <View style={styles.scrim}>
-          <View style={styles.modalCard}>
-            <Text style={styles.eyebrow}>ДОБАВИТЬ В ПЛЕЙЛИСТ</Text>
-            <Text style={styles.modalTitle}>{addTrack?.title}</Text>
-            {playlists.map((pl) => (
-              <Pressable
-                key={pl.id}
-                onPress={() => {
-                  if (addTrack) addToPlaylist(pl.id, addTrack.id);
-                  setAddTrack(null);
-                }}
-                style={styles.pickRow}
-              >
-                <Text style={styles.itemTitle}>{pl.name}</Text>
-                <Text style={styles.plusGlyph}>＋</Text>
-              </Pressable>
-            ))}
+          {/* Add Artist / Playlist Footer CTA */}
+          {(tab === 'all' || tab === 'playlists') && (
             <Pressable
-              onPress={() => {
-                setShowCreate(true);
-              }}
-              style={styles.cancelBtn}
+              onPress={() => setCreateSheetOpen(true)}
+              style={({ pressed }) => [styles.itemRow, pressed && styles.pressed]}
             >
-              <Text style={styles.cancelText}>＋ Создать новый плейлист</Text>
+              <View style={styles.createThumb}>
+                <AppIcon name="plus" size={24} color={theme.white} />
+              </View>
+              <View style={styles.itemInfo}>
+                <Text style={styles.itemTitle}>Создать плейлист или импортировать MP3</Text>
+              </View>
             </Pressable>
-          </View>
+          )}
         </View>
-      </Modal>
-    </View>
+      )}
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: theme.bg },
   content: { paddingHorizontal: 16, paddingBottom: 32 },
-  head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
-  headActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  eyebrow: { color: theme.muted, fontSize: 9, fontWeight: '800', letterSpacing: 1.5 },
-  title: { color: theme.white, fontSize: 27, fontWeight: '900', letterSpacing: -0.5, marginTop: 3 },
-  pillAction: {
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+  topbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 14,
   },
-  pillActionText: { color: theme.white, fontSize: 11, fontWeight: '700' },
-  plusBtn: {
+  avatarBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.09)',
+    overflow: 'hidden',
+  },
+  avatarImg: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+  },
+  pageTitle: {
+    flex: 1,
+    color: '#ffffff',
+    fontSize: 23,
+    fontWeight: '800',
+    letterSpacing: -0.4,
+  },
+  topActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  iconActionBtn: {
+    width: 36,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  plusGlyph: { color: theme.white, fontSize: 21, lineHeight: 23 },
-
-  filterRow: { gap: 8, marginBottom: 12 },
-  filterChip: {
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.07)',
-  },
-  filterChipActive: { backgroundColor: theme.platinum },
-  filterChipText: { color: theme.silver, fontSize: 12, fontWeight: '700' },
-  filterChipTextActive: { color: '#090a0d' },
-
-  searchInput: {
-    backgroundColor: theme.panel,
-    borderWidth: 1,
-    borderColor: theme.glassBorder,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    minHeight: 42,
-    color: theme.white,
-    fontSize: 13,
+  filterRow: {
+    flexDirection: 'row',
+    gap: 8,
     marginBottom: 14,
   },
-
-  listSection: { gap: 4 },
+  filterChip: {
+    height: 34,
+    paddingHorizontal: 15,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.09)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterChipText: {
+    color: theme.white,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  searchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: 'rgba(28, 30, 38, 0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 44,
+    marginBottom: 14,
+  },
+  searchInput: {
+    flex: 1,
+    color: '#ffffff',
+    fontSize: 14,
+  },
+  listSection: {
+    gap: 4,
+  },
   itemRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingVertical: 8,
-    paddingHorizontal: 6,
-    borderRadius: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
   },
   itemThumb: {
-    width: 54,
-    height: 54,
-    borderRadius: 10,
+    width: 60,
+    height: 60,
+    borderRadius: 8,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: '#1a1c22',
   },
   artistThumb: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: '#1a1c22',
   },
-  coverImg: { width: '100%', height: '100%' },
-  heartGlyph: { color: '#ffffff', fontSize: 24 },
-  thumbGlyph: { color: '#ffffff', fontSize: 20, fontWeight: '800' },
-  itemInfo: { flex: 1, gap: 3 },
-  itemTitle: { color: theme.white, fontSize: 14.5, fontWeight: '700' },
-  itemSub: { color: theme.muted, fontSize: 11.5 },
-  chevron: { color: theme.dim, fontSize: 24, paddingHorizontal: 4 },
-
-  createRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 6 },
-  createIconBox: {
-    width: 54,
-    height: 54,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+  createThumb: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: 'rgba(255,255,255,0.08)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.12)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  createIconGlyph: { color: theme.white, fontSize: 24 },
-
+  thumbInitial: {
+    color: '#ffffff',
+    fontSize: 22,
+    fontWeight: '800',
+  },
+  coverImg: {
+    width: '100%',
+    height: '100%',
+  },
+  itemInfo: {
+    flex: 1,
+    minWidth: 0,
+  },
+  itemTitle: {
+    color: '#ffffff',
+    fontSize: 15.5,
+    fontWeight: '700',
+  },
+  itemSub: {
+    color: theme.muted,
+    fontSize: 12.5,
+    marginTop: 2,
+  },
+  eyebrow: {
+    color: theme.muted,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+  },
   favHero: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    padding: 16,
-    borderRadius: 16,
-    backgroundColor: theme.panel,
-    borderWidth: 1,
-    borderColor: theme.glassBorder,
-    marginBottom: 14,
+    marginBottom: 16,
   },
-  favCover: { width: 64, height: 64, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  favHeart: { color: '#ffffff', fontSize: 30 },
-  favTitle: { color: theme.white, fontSize: 21, fontWeight: '900', marginTop: 3 },
-  favToolbar: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
-  bigPlayBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#f4f5f8',
+  favCover: {
+    width: 84,
+    height: 84,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  bigPlayGlyph: { color: '#0a0b0e', fontSize: 16, fontWeight: '900', marginLeft: 2 },
+  favTitle: {
+    color: '#ffffff',
+    fontSize: 24,
+    fontWeight: '900',
+    marginTop: 2,
+  },
+  favToolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 16,
+  },
+  bigPlayBtn: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingLeft: 2,
+  },
   toolBtn: {
-    paddingVertical: 10,
-    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    height: 40,
     borderRadius: 999,
     backgroundColor: 'rgba(255,255,255,0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: 'rgba(255,255,255,0.12)',
   },
-  toolBtnActive: { backgroundColor: 'rgba(255,255,255,0.18)', borderColor: 'rgba(255,255,255,0.34)' },
-  toolText: { color: theme.white, fontSize: 12, fontWeight: '700' },
-
-  empty: { color: theme.muted, textAlign: 'center', paddingVertical: 28, fontSize: 12.5, lineHeight: 19 },
-  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.72)' },
-  modalCard: {
-    backgroundColor: '#14161b',
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    borderTopWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
-    padding: 22,
-    paddingBottom: 34,
-  },
-  modalTitle: { color: theme.white, fontSize: 21, fontWeight: '900', marginTop: 4, marginBottom: 14 },
-  modalInput: {
-    minHeight: 46,
-    borderRadius: 11,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
-    backgroundColor: '#0c0d10',
+  toolText: {
     color: theme.white,
-    paddingHorizontal: 14,
-    marginBottom: 16,
+    fontSize: 13.5,
+    fontWeight: '700',
   },
-  modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10 },
-  cancelBtn: { paddingVertical: 11, paddingHorizontal: 14 },
-  cancelText: { color: theme.silver, fontSize: 13, fontWeight: '700' },
-  confirmBtn: { backgroundColor: theme.platinum, borderRadius: 999, paddingVertical: 11, paddingHorizontal: 18 },
-  confirmText: { color: '#090a0d', fontSize: 13, fontWeight: '800' },
-  pickRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 13,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.line,
+  empty: {
+    color: theme.muted,
+    fontSize: 13.5,
+    textAlign: 'center',
+    paddingVertical: 28,
+    lineHeight: 20,
   },
+  pressed: { opacity: 0.72 },
 });

@@ -1,49 +1,71 @@
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Tabs } from 'expo-router';
 import type { ComponentProps } from 'react';
 import { useMusic } from '../src/providers/MusicProvider';
 import { theme } from '../src/theme';
-
-const tabGlyphs: Record<string, { outline: string; filled: string }> = {
-  index: { outline: '⌂', filled: '⌂' },
-  search: { outline: '⌕', filled: '⌕' },
-  library: { outline: '▤', filled: '▥' },
-  account: { outline: '◯', filled: '◉' },
-};
+import { AppIcon, IconName } from './Icons';
 
 type MobileTabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 
-export function MobileTabBar({ state, descriptors, navigateToTab }: MobileTabBarProps) {
+type VisibleTab = {
+  routeName: string;
+  label: string;
+  icon: IconName;
+  activeIcon: IconName;
+  isCreate?: boolean;
+};
+
+const VISIBLE_TABS: VisibleTab[] = [
+  { routeName: 'index', label: 'Главная', icon: 'home-outline', activeIcon: 'home' },
+  { routeName: 'search', label: 'Поиск', icon: 'search', activeIcon: 'search' },
+  { routeName: 'library', label: 'Медиатека', icon: 'library-outline', activeIcon: 'library' },
+  { routeName: '__create__', label: 'Создать', icon: 'plus', activeIcon: 'plus', isCreate: true },
+];
+
+export function MobileTabBar({ state, navigateToTab }: MobileTabBarProps) {
   const insets = useSafeAreaInsets();
   const {
     current,
     playing,
     progress,
     duration,
+    favorites,
+    accentColor,
     toggle,
-    next,
+    toggleFavorite,
     setPlayerSheetOpen,
     setConnectSheetOpen,
+    setCreateSheetOpen,
     connectDevices,
     activeDeviceId,
     toastText,
   } = useMusic();
 
   const activeDevice = connectDevices.find((d) => d.id === activeDeviceId);
-  const isRemote = activeDevice && activeDevice.kind !== 'mobile';
+  const isRemote = Boolean(activeDevice && activeDevice.kind !== 'mobile');
   const pct = duration > 0 ? Math.min(100, (progress / duration) * 100) : 0;
+  const liked = Boolean(current && favorites.includes(current.id));
+  const currentRouteName = state.routes[state.index]?.name;
 
   return (
-    <View style={[styles.wrap, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+    <View style={[styles.wrap, { paddingBottom: Math.max(insets.bottom, 8) }]}>
       {Boolean(toastText) && (
         <View style={styles.toast} pointerEvents="none">
           <Text style={styles.toastText}>{toastText}</Text>
         </View>
       )}
 
+      {/* Floating Tinted Glass Mini-Player (exact Spotify Mobile Screenshot 1 ergonomics) */}
       {current && (
         <View style={styles.playerDock}>
+          <LinearGradient
+            colors={[current.color || '#2c2018', '#15171d']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
           <Pressable
             style={styles.nowPlaying}
             onPress={() => setPlayerSheetOpen(true)}
@@ -62,19 +84,40 @@ export function MobileTabBar({ state, descriptors, navigateToTab }: MobileTabBar
                 {current.title}
               </Text>
               <Text numberOfLines={1} style={styles.artist}>
-                {isRemote ? `Connect · ${activeDevice.label}` : current.artist}
+                {isRemote ? `Connect · ${activeDevice?.label}` : current.artist}
               </Text>
             </View>
           </Pressable>
 
-          <Pressable onPress={() => setConnectSheetOpen(true)} hitSlop={10} style={styles.ctrlBtn}>
-            <Text style={[styles.connectIcon, isRemote && styles.connectActive]}>◎</Text>
+          <Pressable
+            onPress={() => setConnectSheetOpen(true)}
+            hitSlop={10}
+            style={styles.ctrlBtn}
+            accessibilityLabel="Устройства Connect"
+          >
+            <AppIcon name="devices" size={20} color={isRemote ? accentColor : 'rgba(245,246,248,0.85)'} />
           </Pressable>
-          <Pressable onPress={toggle} hitSlop={10} style={styles.playBtn}>
-            <Text style={styles.playGlyph}>{playing ? 'Ⅱ' : '▶'}</Text>
+
+          <Pressable
+            onPress={() => toggleFavorite(current.id)}
+            hitSlop={10}
+            style={styles.ctrlBtn}
+            accessibilityLabel="Добавить в любимые"
+          >
+            <AppIcon
+              name={liked ? 'check-circle' : 'plus-circle'}
+              size={22}
+              color={liked ? accentColor : 'rgba(245,246,248,0.9)'}
+            />
           </Pressable>
-          <Pressable onPress={() => next(1)} hitSlop={10} style={styles.ctrlBtn}>
-            <Text style={styles.skipGlyph}>⏭</Text>
+
+          <Pressable
+            onPress={toggle}
+            hitSlop={10}
+            style={styles.playBtn}
+            accessibilityLabel={playing ? 'Пауза' : 'Играть'}
+          >
+            <AppIcon name={playing ? 'pause' : 'play'} size={21} color="#ffffff" />
           </Pressable>
 
           <View style={styles.progressTrack}>
@@ -83,26 +126,31 @@ export function MobileTabBar({ state, descriptors, navigateToTab }: MobileTabBar
         </View>
       )}
 
+      {/* Clean 4-item Spotify-Style Bottom Navigation */}
       <View style={styles.tabs}>
-        {state.routes.map((route, index) => {
-          const { options } = descriptors[route.key];
-          const focused = state.index === index;
-          const label = options.tabBarLabel ?? options.title ?? route.name;
-          const glyphSet = tabGlyphs[route.name] ?? { outline: '♫', filled: '♫' };
+        {VISIBLE_TABS.map((item) => {
+          const routeObj = state.routes.find((r) => r.name === item.routeName);
+          const focused = !item.isCreate && currentRouteName === item.routeName;
           return (
             <Pressable
-              key={route.key}
+              key={item.routeName}
               accessibilityRole="tab"
               accessibilityState={focused ? { selected: true } : {}}
               onPress={() => {
-                if (!focused) navigateToTab(route.key);
+                if (item.isCreate) {
+                  setCreateSheetOpen(true);
+                  return;
+                }
+                if (routeObj && !focused) navigateToTab(routeObj.key);
               }}
-              style={styles.tab}
+              style={({ pressed }) => [styles.tab, pressed && { opacity: 0.72 }]}
             >
-              <Text style={[styles.icon, focused && styles.activeIcon]}>
-                {focused ? glyphSet.filled : glyphSet.outline}
-              </Text>
-              <Text style={[styles.label, focused && styles.activeLabel]}>{String(label)}</Text>
+              <AppIcon
+                name={focused ? item.activeIcon : item.icon}
+                size={23}
+                color={focused ? '#ffffff' : theme.muted}
+              />
+              <Text style={[styles.label, focused && styles.activeLabel]}>{item.label}</Text>
             </Pressable>
           );
         })}
@@ -113,40 +161,39 @@ export function MobileTabBar({ state, descriptors, navigateToTab }: MobileTabBar
 
 const styles = StyleSheet.create({
   wrap: {
-    backgroundColor: 'rgba(10, 11, 14, 0.96)',
+    backgroundColor: 'rgba(8, 9, 12, 0.96)',
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(255, 255, 255, 0.1)',
+    borderTopColor: 'rgba(255, 255, 255, 0.08)',
   },
   toast: {
     position: 'absolute',
     top: -54,
     alignSelf: 'center',
-    backgroundColor: 'rgba(26, 28, 34, 0.96)',
+    backgroundColor: 'rgba(22, 24, 30, 0.96)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.16)',
-    paddingHorizontal: 14,
+    paddingHorizontal: 15,
     paddingVertical: 9,
     borderRadius: 999,
     zIndex: 50,
   },
   toastText: {
     color: theme.white,
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '600',
   },
   playerDock: {
-    height: 64,
-    marginHorizontal: 12,
-    marginTop: 8,
+    height: 60,
+    marginHorizontal: 8,
+    marginTop: 6,
     marginBottom: 4,
-    borderRadius: 16,
-    backgroundColor: 'rgba(24, 26, 32, 0.95)',
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.12)',
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
-    gap: 8,
+    paddingHorizontal: 9,
+    gap: 6,
     overflow: 'hidden',
   },
   nowPlaying: {
@@ -157,9 +204,9 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   miniCover: {
-    width: 44,
-    height: 44,
-    borderRadius: 9,
+    width: 42,
+    height: 42,
+    borderRadius: 7,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
@@ -179,63 +226,46 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   song: {
-    color: theme.white,
-    fontSize: 13,
+    color: '#ffffff',
+    fontSize: 13.5,
     fontWeight: '700',
   },
   artist: {
-    color: theme.muted,
-    fontSize: 11,
-    marginTop: 2,
+    color: 'rgba(230, 232, 238, 0.75)',
+    fontSize: 12,
+    marginTop: 1,
   },
   ctrlBtn: {
-    width: 30,
-    height: 34,
+    width: 34,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },
   playBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: theme.white,
+    width: 36,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  playGlyph: {
-    color: '#0a0b0e',
-    fontSize: 13,
-    fontWeight: '900',
-  },
-  skipGlyph: {
-    color: theme.platinum,
-    fontSize: 15,
-  },
-  connectIcon: {
-    color: theme.muted,
-    fontSize: 17,
-  },
-  connectActive: {
-    color: theme.white,
   },
   progressTrack: {
     position: 'absolute',
     bottom: 0,
     left: 10,
     right: 10,
-    height: 2.5,
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    height: 2.2,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
     borderRadius: 2,
   },
   progressFill: {
-    height: 2.5,
-    backgroundColor: theme.platinum,
+    height: 2.2,
+    backgroundColor: '#ffffff',
     borderRadius: 2,
   },
   tabs: {
     height: 54,
     flexDirection: 'row',
     justifyContent: 'space-around',
+    paddingHorizontal: 6,
   },
   tab: {
     flex: 1,
@@ -243,20 +273,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 3,
   },
-  icon: {
-    color: theme.muted,
-    fontSize: 19,
-  },
-  activeIcon: {
-    color: '#ffffff',
-  },
   label: {
     color: theme.muted,
-    fontSize: 10,
+    fontSize: 10.5,
     fontWeight: '600',
   },
   activeLabel: {
     color: '#ffffff',
-    fontWeight: '800',
+    fontWeight: '700',
   },
 });

@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import { Image, Modal, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { router } from 'expo-router';
 import { MusicTrack } from '../src/data/tracks';
+import { useMusic } from '../src/providers/MusicProvider';
 import { formattedMetric, theme } from '../src/theme';
+import { AppIcon } from './Icons';
 
 type TrackRowProps = {
   track: MusicTrack;
@@ -16,7 +19,6 @@ type TrackRowProps = {
   onAddPlaylist?: () => void;
   onAddQueue?: () => void;
   onToggleHide?: () => void;
-  onPressArtist?: () => void;
 };
 
 export function TrackRow({
@@ -34,94 +36,84 @@ export function TrackRow({
   onToggleHide,
 }: TrackRowProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const { accentColor } = useMusic();
+  const primaryArtist = track.artist.split(/,\s*/)[0]?.trim() || track.artist;
+
   return (
     <>
-    <Pressable
-      onPress={hidden ? undefined : onPlay}
-      style={({ pressed }) => [
-        styles.row,
-        active && styles.activeRow,
-        hidden && styles.hiddenRow,
-        pressed && !hidden && styles.pressed,
-      ]}
-    >
-      {typeof index === 'number' && (
-        <View style={styles.indexCol}>
-          {active && playing ? (
-            <View style={styles.eq}>
-              <View style={[styles.eqBar, { height: 11 }]} />
-              <View style={[styles.eqBar, { height: 15 }]} />
-              <View style={[styles.eqBar, { height: 8 }]} />
-            </View>
+      <Pressable
+        onPress={hidden ? undefined : onPlay}
+        style={({ pressed }) => [
+          styles.row,
+          active && styles.activeRow,
+          hidden && styles.hiddenRow,
+          pressed && !hidden && styles.pressed,
+        ]}
+      >
+        {typeof index === 'number' && (
+          <View style={styles.indexCol}>
+            {active && playing ? (
+              <View style={styles.eq}>
+                <View style={[styles.eqBar, { height: 11, backgroundColor: accentColor }]} />
+                <View style={[styles.eqBar, { height: 15, backgroundColor: accentColor }]} />
+                <View style={[styles.eqBar, { height: 8, backgroundColor: accentColor }]} />
+              </View>
+            ) : (
+              <Text style={[styles.indexText, active && { color: accentColor }]}>{index + 1}</Text>
+            )}
+          </View>
+        )}
+
+        <View style={[styles.coverWrap, { backgroundColor: track.color }]}>
+          {track.cover ? (
+            <Image source={track.cover} style={styles.coverImg} />
           ) : (
-            <Text style={[styles.indexText, active && styles.activeText]}>{index + 1}</Text>
+            <AppIcon name="music" size={18} color={theme.silver} />
           )}
         </View>
-      )}
 
-      <View style={[styles.coverWrap, { backgroundColor: track.color }]}>
-        {track.cover ? (
-          <Image source={track.cover} style={styles.coverImg} />
-        ) : (
-          <Text style={styles.coverMark}>SM</Text>
-        )}
-      </View>
-
-      <View style={styles.info}>
-        <View style={styles.titleRow}>
-          <Text numberOfLines={1} style={[styles.title, active && styles.activeText]}>
-            {track.title}
-          </Text>
-          {track.versionLabel && track.versionLabel !== 'Original' && (
-            <View style={styles.versionPill}>
-              <Text style={styles.versionText}>{track.versionLabel}</Text>
-            </View>
-          )}
+        <View style={styles.info}>
+          <View style={styles.titleRow}>
+            <Text numberOfLines={1} style={[styles.title, active && { color: accentColor }]}>
+              {track.title}
+            </Text>
+            {track.versionLabel && track.versionLabel !== 'Original' && (
+              <View style={styles.versionPill}>
+                <Text style={styles.versionText}>{track.versionLabel}</Text>
+              </View>
+            )}
+          </View>
+          <View style={styles.subRow}>
+            {track.explicit && (
+              <View style={styles.explicitBadge}>
+                <Text style={styles.explicitText}>E</Text>
+              </View>
+            )}
+            <Text numberOfLines={1} style={styles.artist}>
+              {track.artist}
+              {typeof plays === 'number' ? ` · ${formattedMetric(plays)}` : ''}
+            </Text>
+          </View>
         </View>
-        <Text numberOfLines={1} style={styles.artist}>
-          {track.artist}
-          {typeof plays === 'number' ? ` · ${formattedMetric(plays)}` : ''}
-        </Text>
-      </View>
 
-      <View style={styles.actions}>
-        {onToggleHide && (
-          <Pressable
-            hitSlop={8}
-            onPress={(e) => {
-              e.stopPropagation();
-              onToggleHide();
-            }}
-            style={styles.iconBtn}
-          >
-            <Text style={styles.actionGlyph}>{hidden ? '◉' : '⊖'}</Text>
-          </Pressable>
-        )}
-        {onAddPlaylist && (
-          <Pressable
-            hitSlop={8}
-            onPress={(e) => {
-              e.stopPropagation();
-              onAddPlaylist();
-            }}
-            style={styles.iconBtn}
-          >
-            <Text style={styles.actionGlyph}>＋</Text>
-          </Pressable>
-        )}
-        {onFavorite && (
-          <Pressable
-            hitSlop={8}
-            onPress={(e) => {
-              e.stopPropagation();
-              onFavorite();
-            }}
-            style={styles.iconBtn}
-          >
-            <Text style={[styles.heart, favorite && styles.hearted]}>{favorite ? '♥' : '♡'}</Text>
-          </Pressable>
-        )}
-        {onAddQueue && (
+        <View style={styles.actions}>
+          {onFavorite && (
+            <Pressable
+              hitSlop={8}
+              onPress={(e) => {
+                e.stopPropagation();
+                onFavorite();
+              }}
+              style={styles.iconBtn}
+              accessibilityLabel={favorite ? 'Убрать из любимых' : 'Добавить в любимые'}
+            >
+              <AppIcon
+                name={favorite ? 'check-circle' : 'plus-circle'}
+                size={20}
+                color={favorite ? accentColor : theme.muted}
+              />
+            </Pressable>
+          )}
           <Pressable
             hitSlop={8}
             onPress={(e) => {
@@ -129,49 +121,139 @@ export function TrackRow({
               setMenuOpen(true);
             }}
             style={styles.iconBtn}
+            accessibilityLabel="Действия трека"
           >
-            <Text style={styles.actionGlyph}>⋯</Text>
+            <AppIcon name="more" size={19} color={theme.muted} />
           </Pressable>
-        )}
-        <Text style={styles.duration}>{track.duration}</Text>
-      </View>
-    </Pressable>
-    <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
-      <Pressable style={styles.menuBackdrop} onPress={() => setMenuOpen(false)}>
-        <Pressable style={styles.menuCard} onPress={() => {}}>
-          <Text style={styles.menuTitle} numberOfLines={1}>{track.title}</Text>
-          <Text style={styles.menuSubtitle} numberOfLines={1}>{track.artist}</Text>
-          {onAddQueue && <MenuAction label="Добавить в очередь" onPress={() => { onAddQueue(); setMenuOpen(false); }} />}
-          {onAddPlaylist && <MenuAction label="Добавить в плейлист" onPress={() => { onAddPlaylist(); setMenuOpen(false); }} />}
-          {onFavorite && <MenuAction label={favorite ? 'Убрать из любимых' : 'Добавить в любимые'} onPress={() => { onFavorite(); setMenuOpen(false); }} />}
-          <MenuAction label="Поделиться" onPress={() => { setMenuOpen(false); void Share.share({ message: `${track.title} — ${track.artist}` }); }} />
-          {onToggleHide && <MenuAction label={hidden ? 'Показать в плейлисте' : 'Скрыть в плейлисте'} onPress={() => { onToggleHide(); setMenuOpen(false); }} />}
-        </Pressable>
+        </View>
       </Pressable>
-    </Modal>
+
+      <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
+        <Pressable style={styles.menuBackdrop} onPress={() => setMenuOpen(false)}>
+          <Pressable style={styles.menuCard} onPress={() => {}}>
+            <View style={styles.menuTrackHead}>
+              <View style={[styles.menuArt, { backgroundColor: track.color }]}>
+                {track.cover ? <Image source={track.cover} style={styles.coverImg} /> : null}
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.menuTitle} numberOfLines={1}>
+                  {track.title}
+                </Text>
+                <Text style={styles.menuSubtitle} numberOfLines={1}>
+                  {track.artist} · {track.duration}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.menuDivider} />
+
+            {onFavorite && (
+              <MenuAction
+                icon={favorite ? 'check-circle' : 'plus-circle'}
+                iconColor={favorite ? accentColor : theme.white}
+                label={favorite ? 'Убрать из любимых' : 'Добавить в любимые'}
+                onPress={() => {
+                  onFavorite();
+                  setMenuOpen(false);
+                }}
+              />
+            )}
+            {onAddPlaylist && (
+              <MenuAction
+                icon="plus"
+                label="Добавить в плейлист"
+                onPress={() => {
+                  onAddPlaylist();
+                  setMenuOpen(false);
+                }}
+              />
+            )}
+            {onAddQueue && (
+              <MenuAction
+                icon="queue"
+                label="Добавить в очередь"
+                onPress={() => {
+                  onAddQueue();
+                  setMenuOpen(false);
+                }}
+              />
+            )}
+            <MenuAction
+              icon="user"
+              label={`К исполнителю: ${primaryArtist}`}
+              onPress={() => {
+                setMenuOpen(false);
+                router.push(`/artist/${encodeURIComponent(primaryArtist)}` as never);
+              }}
+            />
+            <MenuAction
+              icon="music"
+              label={`К альбому: ${track.releaseTitle}`}
+              onPress={() => {
+                setMenuOpen(false);
+                router.push(`/release/${encodeURIComponent(track.releaseKey)}` as never);
+              }}
+            />
+            <MenuAction
+              icon="share"
+              label="Поделиться"
+              onPress={() => {
+                setMenuOpen(false);
+                void Share.share({ message: `${track.title} — ${track.artist} · StevsMedia` });
+              }}
+            />
+            {onToggleHide && (
+              <MenuAction
+                icon="eye-off"
+                label={hidden ? 'Показать в плейлисте' : 'Скрыть в плейлисте'}
+                onPress={() => {
+                  onToggleHide();
+                  setMenuOpen(false);
+                }}
+              />
+            )}
+          </Pressable>
+        </Pressable>
+      </Modal>
     </>
   );
 }
 
-function MenuAction({ label, onPress }: { label: string; onPress: () => void }) {
-  return <Pressable onPress={onPress} style={styles.menuAction}><Text style={styles.menuActionText}>{label}</Text></Pressable>;
+function MenuAction({
+  icon,
+  iconColor = theme.white,
+  label,
+  onPress,
+}: {
+  icon: Parameters<typeof AppIcon>[0]['name'];
+  iconColor?: string;
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.menuAction, pressed && { opacity: 0.65 }]}>
+      <AppIcon name={icon} size={19} color={iconColor} />
+      <Text numberOfLines={1} style={styles.menuActionText}>
+        {label}
+      </Text>
+    </Pressable>
+  );
 }
 
 const styles = StyleSheet.create({
   row: {
-    minHeight: 64,
+    minHeight: 62,
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 7,
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
     borderRadius: 12,
-    gap: 10,
+    gap: 11,
   },
   activeRow: {
-    backgroundColor: 'rgba(255, 255, 255, 0.075)',
+    backgroundColor: 'rgba(255, 255, 255, 0.065)',
   },
   hiddenRow: {
-    opacity: 0.4,
+    opacity: 0.38,
   },
   pressed: {
     backgroundColor: 'rgba(255, 255, 255, 0.05)',
@@ -182,9 +264,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   indexText: {
-    color: theme.dim,
-    fontSize: 12,
-    fontWeight: '700',
+    color: theme.muted,
+    fontSize: 13,
+    fontWeight: '600',
   },
   eq: {
     flexDirection: 'row',
@@ -195,32 +277,23 @@ const styles = StyleSheet.create({
   eqBar: {
     width: 2.5,
     borderRadius: 2,
-    backgroundColor: theme.white,
   },
   coverWrap: {
     width: 48,
     height: 48,
-    borderRadius: 8,
+    borderRadius: 7,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.14)',
   },
   coverImg: {
     width: '100%',
     height: '100%',
   },
-  coverMark: {
-    color: 'rgba(255,255,255,0.8)',
-    fontSize: 11,
-    fontWeight: '900',
-    fontStyle: 'italic',
-  },
   info: {
     flex: 1,
     minWidth: 0,
-    gap: 4,
+    gap: 3,
   },
   titleRow: {
     flexDirection: 'row',
@@ -229,64 +302,107 @@ const styles = StyleSheet.create({
   },
   title: {
     color: theme.white,
-    fontSize: 13.5,
-    fontWeight: '700',
+    fontSize: 15,
+    fontWeight: '600',
     flexShrink: 1,
-  },
-  activeText: {
-    color: '#ffffff',
   },
   versionPill: {
     paddingHorizontal: 6,
     paddingVertical: 2,
-    borderRadius: 99,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 5,
+    backgroundColor: 'rgba(255,255,255,0.1)',
   },
   versionText: {
-    color: theme.platinum,
-    fontSize: 9,
+    color: theme.silver,
+    fontSize: 9.5,
     fontWeight: '700',
+  },
+  subRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  explicitBadge: {
+    width: 15,
+    height: 15,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  explicitText: {
+    color: '#08090c',
+    fontSize: 9.5,
+    fontWeight: '900',
   },
   artist: {
     color: theme.muted,
-    fontSize: 11.5,
+    fontSize: 12.5,
+    flex: 1,
   },
   actions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 2,
   },
   iconBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 34,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  actionGlyph: {
-    color: theme.silver,
-    fontSize: 15,
-    fontWeight: '700',
+  menuBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.72)',
+    justifyContent: 'flex-end',
   },
-  heart: {
-    color: theme.muted,
-    fontSize: 18,
+  menuCard: {
+    backgroundColor: '#15171d',
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    borderTopWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    paddingHorizontal: 18,
+    paddingTop: 18,
+    paddingBottom: 28,
   },
-  hearted: {
+  menuTrackHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 14,
+  },
+  menuArt: {
+    width: 48,
+    height: 48,
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  menuTitle: {
     color: theme.white,
+    fontSize: 16,
+    fontWeight: '800',
   },
-  duration: {
-    color: theme.dim,
-    fontSize: 11,
-    minWidth: 32,
-    textAlign: 'right',
+  menuSubtitle: {
+    color: theme.muted,
+    fontSize: 12.5,
+    marginTop: 2,
   },
-  menuBackdrop: { flex: 1, justifyContent: 'flex-end', padding: 14, backgroundColor: 'rgba(0,0,0,0.62)' },
-  menuCard: { padding: 14, borderRadius: 18, backgroundColor: '#202126', borderColor: 'rgba(255,255,255,0.12)', borderWidth: 1 },
-  menuTitle: { color: theme.white, fontSize: 16, fontWeight: '800', paddingHorizontal: 8 },
-  menuSubtitle: { color: theme.muted, fontSize: 12, paddingHorizontal: 8, paddingTop: 4, paddingBottom: 8 },
-  menuAction: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.1)' },
-  menuActionText: { color: theme.white, fontSize: 15, fontWeight: '600' },
+  menuDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    marginBottom: 8,
+  },
+  menuAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingVertical: 13,
+  },
+  menuActionText: {
+    color: theme.white,
+    fontSize: 15,
+    fontWeight: '600',
+    flex: 1,
+  },
 });

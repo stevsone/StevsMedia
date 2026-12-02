@@ -1,14 +1,16 @@
 import { useMemo, useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { TrackRow } from '../../components/TrackRow';
-import { getReleaseVersions, MusicTrack } from '../../src/data/tracks';
+import { AppIcon } from '../../components/Icons';
+import { getArtistAvatar, getReleaseVersions, MusicTrack } from '../../src/data/tracks';
 import { useMusic } from '../../src/providers/MusicProvider';
-import { theme, trackCountLabel } from '../../src/theme';
+import { accentTextColor, theme, trackCountLabel } from '../../src/theme';
 
 export default function ReleaseDetailScreen() {
+  const insets = useSafeAreaInsets();
   const { key } = useLocalSearchParams<{ key: string }>();
   const decodedKey = decodeURIComponent(String(key || ''));
   const {
@@ -18,14 +20,13 @@ export default function ReleaseDetailScreen() {
     favorites,
     playlists,
     savedReleaseKeys,
-    followedArtists,
     shuffleMode,
+    accentColor,
     play,
     toggle,
     cycleShuffle,
     toggleFavorite,
     toggleSavedRelease,
-    toggleFollowArtist,
     addToPlaylist,
     addToQueue,
     getTrackPlays,
@@ -34,42 +35,46 @@ export default function ReleaseDetailScreen() {
 
   const [pickTrack, setPickTrack] = useState<MusicTrack | null>(null);
 
-  const versions = useMemo(() => {
+  const albumTracks = useMemo(() => {
     const found = getReleaseVersions(decodedKey, allTracks);
     if (found.length) return found;
     return allTracks.filter((t) => t.releaseKey === decodedKey.toLowerCase());
   }, [decodedKey, allTracks]);
 
-  const primary = versions[0];
+  const primary = albumTracks[0];
   const primaryArtist = primary ? primary.artist.split(/,\s*/)[0].trim() : '';
+  const artistAvatar = useMemo(
+    () => (primaryArtist ? getArtistAvatar(primaryArtist, allTracks) : undefined),
+    [primaryArtist, allTracks]
+  );
   const releaseKey = primary?.releaseKey || decodedKey.toLowerCase();
   const isSaved = savedReleaseKeys.includes(releaseKey);
-  const isFollowing = Boolean(primaryArtist && followedArtists.includes(primaryArtist));
-  const isPlayingThisRelease = Boolean(current && versions.some((v) => v.id === current.id));
+  const isPlayingThisRelease = Boolean(current && albumTracks.some((v) => v.id === current.id));
+  const isAlbum = albumTracks.length > 1;
 
   const onMainPlay = () => {
-    if (!versions.length) return;
-    if (isPlayingThisRelease) {
-      toggle();
-    } else {
-      play(versions[0], versions);
-    }
+    if (!albumTracks.length) return;
+    if (isPlayingThisRelease) toggle();
+    else play(albumTracks[0], albumTracks);
   };
 
   return (
-    <SafeAreaView style={styles.screen} edges={['top']}>
+    <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <LinearGradient
-          colors={[primary?.color || '#2b2d34', '#111216', theme.bg]}
-          locations={[0, 0.55, 1]}
-          style={styles.hero}
+          colors={[primary?.color || '#2b2d34', '#111218', theme.bg]}
+          locations={[0, 0.6, 1]}
+          style={[styles.hero, { paddingTop: Math.max(insets.top + 8, 16) }]}
         >
           <View style={styles.navBar}>
             <Pressable onPress={() => router.back()} style={styles.backBtn} hitSlop={10}>
-              <Text style={styles.backText}>← Назад</Text>
+              <AppIcon name="back" size={20} color="#ffffff" />
             </Pressable>
             <View style={styles.badgePill}>
-              <Text style={styles.badgeText}>SM · RELEASE</Text>
+              <Text style={styles.badgeText}>
+                {isAlbum ? 'АЛЬБОМ' : 'СИНГЛ'}
+                {primary?.year ? ` · ${primary.year}` : ''}
+              </Text>
             </View>
           </View>
 
@@ -77,82 +82,70 @@ export default function ReleaseDetailScreen() {
             {primary?.cover ? (
               <Image source={primary.cover} style={styles.coverImg} />
             ) : (
-              <Text style={styles.coverMark}>SM</Text>
+              <AppIcon name="music" size={52} color={theme.silver} />
             )}
           </View>
 
-          <Text style={styles.kicker}>СИНГЛ · ВСЕ ВЕРСИИ РЕЛИЗА</Text>
           <Text style={styles.title}>{primary?.releaseTitle || decodedKey}</Text>
 
           {Boolean(primaryArtist) && (
             <Pressable
-              onPress={() =>
-                router.push(`/artist/${encodeURIComponent(primaryArtist)}` as never)
-              }
-              style={styles.artistLinkRow}
+              onPress={() => router.push(`/artist/${encodeURIComponent(primaryArtist)}` as never)}
+              style={({ pressed }) => [styles.artistLinkRow, pressed && { opacity: 0.72 }]}
             >
               <View style={styles.artistMiniAvatar}>
-                <Text style={styles.artistMiniInitial}>{primaryArtist.slice(0, 1).toUpperCase()}</Text>
+                {artistAvatar ? (
+                  <Image source={artistAvatar} style={styles.coverImg} />
+                ) : (
+                  <Text style={styles.artistMiniInitial}>{primaryArtist.slice(0, 1).toUpperCase()}</Text>
+                )}
               </View>
               <Text style={styles.artistLinkText}>{primary?.artist}</Text>
-              <Text style={styles.artistChevron}>›</Text>
+              <AppIcon name="chevron-right" size={16} color={theme.muted} />
             </Pressable>
           )}
 
           <Text style={styles.meta}>
-            {trackCountLabel(versions.length)} · {primary?.style || 'StevsMedia'}
+            {isAlbum ? 'Альбом' : 'Сингл'}
+            {primary?.year ? ` · ${primary.year}` : ''} · {trackCountLabel(albumTracks.length)}
           </Text>
 
           <View style={styles.actionRow}>
-            <Pressable onPress={onMainPlay} style={styles.playPill}>
-              <Text style={styles.playPillText}>
-                {isPlayingThisRelease && playing ? 'Ⅱ Пауза' : '▶ Слушать'}
-              </Text>
+            <Pressable
+              onPress={() => toggleSavedRelease(releaseKey)}
+              style={[styles.iconCircle, isSaved && { borderColor: accentColor }]}
+            >
+              <AppIcon
+                name={isSaved ? 'check-circle' : 'plus-circle'}
+                size={23}
+                color={isSaved ? accentColor : '#ffffff'}
+              />
             </Pressable>
+
+            <View style={{ flex: 1 }} />
 
             <Pressable
               onPress={cycleShuffle}
-              style={[styles.iconCircle, shuffleMode > 0 && styles.iconCircleActive]}
+              style={[styles.iconCircle, shuffleMode > 0 && { borderColor: accentColor }]}
             >
-              <Text style={[styles.iconCircleText, shuffleMode > 0 && styles.iconCircleTextActive]}>
-                {shuffleMode === 2 ? '✦' : '⇄'}
-              </Text>
+              <AppIcon name="shuffle" size={20} color={shuffleMode > 0 ? accentColor : '#ffffff'} />
             </Pressable>
 
-            <Pressable
-              onPress={() => toggleSavedRelease(releaseKey)}
-              style={[styles.iconCircle, isSaved && styles.iconCircleActive]}
-            >
-              <Text style={[styles.iconCircleText, isSaved && styles.iconCircleTextActive]}>
-                {isSaved ? '✓' : '＋'}
-              </Text>
+            <Pressable onPress={onMainPlay} style={[styles.playCircle, { backgroundColor: accentColor }]}>
+              <AppIcon
+                name={isPlayingThisRelease && playing ? 'pause' : 'play'}
+                size={22}
+                color={accentTextColor(accentColor)}
+              />
             </Pressable>
-
-            {Boolean(primaryArtist) && (
-              <Pressable
-                onPress={() => toggleFollowArtist(primaryArtist)}
-                style={[styles.followBtn, isFollowing && styles.followBtnActive]}
-              >
-                <Text style={[styles.followBtnText, isFollowing && styles.followBtnTextActive]}>
-                  {isFollowing ? '✓ Подписка' : 'Подписаться'}
-                </Text>
-              </Pressable>
-            )}
           </View>
         </LinearGradient>
 
         <View style={styles.listWrap}>
-          <View style={styles.listHeader}>
-            <Text style={styles.sectionTitle}>Версии релиза</Text>
-            <Text style={styles.sectionHint}>Скорость и тон синхронизированы</Text>
-          </View>
-
-          {versions.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <Text style={styles.emptyText}>Версии для этого релиза не найдены.</Text>
-            </View>
+          {albumTracks.length === 0 ? (
+            <Text style={styles.emptyText}>Треки этого альбома не найдены.</Text>
           ) : (
-            versions.map((track, idx) => (
+            albumTracks.map((track, idx) => (
               <TrackRow
                 key={track.id}
                 track={track}
@@ -161,7 +154,7 @@ export default function ReleaseDetailScreen() {
                 playing={playing}
                 plays={getTrackPlays(track.id)}
                 favorite={favorites.includes(track.id)}
-                onPlay={() => play(track, versions)}
+                onPlay={() => play(track, albumTracks)}
                 onFavorite={() => toggleFavorite(track.id)}
                 onAddPlaylist={() => setPickTrack(track)}
                 onAddQueue={() => addToQueue(track)}
@@ -172,13 +165,26 @@ export default function ReleaseDetailScreen() {
       </ScrollView>
 
       {current && (
-        <Pressable onPress={() => setPlayerSheetOpen(true)} style={styles.miniDock}>
+        <Pressable
+          onPress={() => setPlayerSheetOpen(true)}
+          style={[styles.miniDock, { bottom: Math.max(insets.bottom + 10, 14) }]}
+        >
+          <LinearGradient
+            colors={[current.color || '#2c2018', '#15171d']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
           <View style={[styles.miniCover, { backgroundColor: current.color }]}>
-            {current.cover ? <Image source={current.cover} style={styles.coverImg} /> : <Text style={styles.miniBrand}>SM</Text>}
+            {current.cover ? <Image source={current.cover} style={styles.coverImg} /> : null}
           </View>
           <View style={styles.miniMeta}>
-            <Text numberOfLines={1} style={styles.miniTitle}>{current.title}</Text>
-            <Text numberOfLines={1} style={styles.miniArtist}>{current.artist}</Text>
+            <Text numberOfLines={1} style={styles.miniTitle}>
+              {current.title}
+            </Text>
+            <Text numberOfLines={1} style={styles.miniArtist}>
+              {current.artist}
+            </Text>
           </View>
           <Pressable
             onPress={(e) => {
@@ -187,7 +193,7 @@ export default function ReleaseDetailScreen() {
             }}
             style={styles.miniPlayBtn}
           >
-            <Text style={styles.miniPlayGlyph}>{playing ? 'Ⅱ' : '▶'}</Text>
+            <AppIcon name={playing ? 'pause' : 'play'} size={20} color="#ffffff" />
           </Pressable>
         </Pressable>
       )}
@@ -200,7 +206,7 @@ export default function ReleaseDetailScreen() {
               {pickTrack?.title}
             </Text>
             {playlists.length === 0 ? (
-              <Text style={styles.modalEmpty}>Создай плейлист во вкладке «Медиатека».</Text>
+              <Text style={styles.modalEmpty}>Создай плейлист через «＋ Создать» на нижней панели.</Text>
             ) : (
               playlists.map((pl) => (
                 <Pressable
@@ -219,14 +225,14 @@ export default function ReleaseDetailScreen() {
           </Pressable>
         </Pressable>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: theme.bg },
   scroll: { paddingBottom: 110 },
-  hero: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 22 },
+  hero: { paddingHorizontal: 18, paddingBottom: 18 },
   navBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -234,50 +240,38 @@ const styles = StyleSheet.create({
     marginBottom: 18,
   },
   backBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: 'rgba(12, 13, 17, 0.72)',
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(10,11,15,0.68)',
     borderWidth: 1,
-    borderColor: theme.glassBorder,
+    borderColor: 'rgba(255,255,255,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  backText: { color: theme.white, fontSize: 13, fontWeight: '700' },
   badgePill: {
-    paddingHorizontal: 10,
+    paddingHorizontal: 11,
     paddingVertical: 5,
     borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: 'rgba(255,255,255,0.09)',
     borderWidth: 1,
-    borderColor: theme.glassBorder,
+    borderColor: 'rgba(255,255,255,0.12)',
   },
-  badgeText: { color: theme.silver, fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
+  badgeText: { color: theme.platinum, fontSize: 10.5, fontWeight: '800', letterSpacing: 0.9 },
   coverWrap: {
-    width: 210,
-    height: 210,
-    borderRadius: 18,
+    width: 224,
+    height: 224,
+    borderRadius: 14,
     overflow: 'hidden',
     alignSelf: 'center',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
-    marginBottom: 18,
+    borderColor: 'rgba(255,255,255,0.15)',
+    marginBottom: 20,
   },
   coverImg: { width: '100%', height: '100%' },
-  coverMark: { color: '#fff', fontSize: 40, fontWeight: '900', fontStyle: 'italic' },
-  kicker: {
-    color: theme.silver,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.2,
-    marginBottom: 6,
-  },
-  title: {
-    color: theme.white,
-    fontSize: 28,
-    fontWeight: '900',
-    letterSpacing: -0.6,
-  },
+  title: { color: '#ffffff', fontSize: 27, fontWeight: '900', letterSpacing: -0.5 },
   artistLinkRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -289,124 +283,83 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.14)',
+    overflow: 'hidden',
+    backgroundColor: '#25272f',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  artistMiniInitial: { color: theme.white, fontSize: 11, fontWeight: '900' },
-  artistLinkText: { color: theme.platinum, fontSize: 14, fontWeight: '700' },
-  artistChevron: { color: theme.muted, fontSize: 18, marginTop: -1 },
-  meta: { color: theme.muted, fontSize: 12, marginTop: 8 },
+  artistMiniInitial: { color: '#fff', fontSize: 11, fontWeight: '800' },
+  artistLinkText: { color: '#ffffff', fontSize: 14, fontWeight: '700' },
+  meta: { color: theme.muted, fontSize: 12.5, marginTop: 6 },
   actionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
     marginTop: 18,
-    flexWrap: 'wrap',
   },
-  playPill: {
-    paddingHorizontal: 22,
-    height: 44,
-    borderRadius: 999,
-    backgroundColor: theme.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  playPillText: { color: '#08090c', fontSize: 14, fontWeight: '900' },
   iconCircle: {
     width: 44,
     height: 44,
     borderRadius: 22,
     backgroundColor: 'rgba(255,255,255,0.08)',
     borderWidth: 1,
-    borderColor: theme.glassBorder,
+    borderColor: 'rgba(255,255,255,0.14)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconCircleActive: {
-    backgroundColor: theme.white,
-    borderColor: theme.white,
-  },
-  iconCircleText: { color: theme.white, fontSize: 18, fontWeight: '800' },
-  iconCircleTextActive: { color: '#08090c' },
-  followBtn: {
-    paddingHorizontal: 14,
-    height: 44,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: theme.glassBorderStrong,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+  playCircle: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingLeft: 2,
   },
-  followBtnActive: {
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    borderColor: theme.white,
-  },
-  followBtnText: { color: theme.white, fontSize: 12, fontWeight: '700' },
-  followBtnTextActive: { color: theme.white },
-  listWrap: { paddingHorizontal: 12, paddingTop: 6 },
-  listHeader: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    paddingHorizontal: 6,
-    marginBottom: 8,
-  },
-  sectionTitle: { color: theme.white, fontSize: 18, fontWeight: '800' },
-  sectionHint: { color: theme.dim, fontSize: 11 },
-  emptyBox: {
-    padding: 20,
-    borderRadius: 16,
-    backgroundColor: theme.glass,
-    borderWidth: 1,
-    borderColor: theme.glassBorder,
-    alignItems: 'center',
-  },
-  emptyText: { color: theme.muted, fontSize: 13 },
+  listWrap: { paddingHorizontal: 14, paddingTop: 6 },
+  emptyText: { color: theme.muted, textAlign: 'center', paddingVertical: 28, fontSize: 13.5 },
   miniDock: {
     position: 'absolute',
-    left: 14,
-    right: 14,
-    bottom: 18,
+    left: 10,
+    right: 10,
     height: 60,
-    borderRadius: 16,
-    backgroundColor: 'rgba(22, 24, 30, 0.96)',
+    borderRadius: 12,
+    overflow: 'hidden',
     borderWidth: 1,
-    borderColor: theme.glassBorderStrong,
+    borderColor: 'rgba(255,255,255,0.14)',
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 10,
     gap: 10,
   },
-  miniCover: { width: 42, height: 42, borderRadius: 8, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  miniBrand: { color: '#fff', fontSize: 10, fontWeight: '900', fontStyle: 'italic' },
+  miniCover: { width: 42, height: 42, borderRadius: 7, overflow: 'hidden' },
   miniMeta: { flex: 1, minWidth: 0 },
-  miniTitle: { color: theme.white, fontSize: 13, fontWeight: '700' },
-  miniArtist: { color: theme.muted, fontSize: 11, marginTop: 2 },
-  miniPlayBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: theme.white, alignItems: 'center', justifyContent: 'center' },
-  miniPlayGlyph: { color: '#08090c', fontSize: 13, fontWeight: '900' },
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.72)', justifyContent: 'center', padding: 20 },
+  miniTitle: { color: '#ffffff', fontSize: 13.5, fontWeight: '700' },
+  miniArtist: { color: 'rgba(230,232,238,0.75)', fontSize: 12, marginTop: 1 },
+  miniPlayBtn: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.74)',
+    justifyContent: 'center',
+    padding: 20,
+  },
   modalCard: {
     backgroundColor: '#15171d',
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: theme.glassBorderStrong,
+    borderColor: 'rgba(255,255,255,0.14)',
     padding: 18,
-    gap: 10,
   },
-  modalTitle: { color: theme.white, fontSize: 17, fontWeight: '800' },
-  modalSub: { color: theme.muted, fontSize: 12, marginBottom: 4 },
-  modalEmpty: { color: theme.muted, fontSize: 13, paddingVertical: 8 },
+  modalTitle: { color: '#ffffff', fontSize: 18, fontWeight: '800' },
+  modalSub: { color: theme.muted, fontSize: 13, marginTop: 3, marginBottom: 12 },
+  modalEmpty: { color: theme.muted, fontSize: 13, paddingVertical: 10 },
   modalRow: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
+    alignItems: 'center',
     paddingVertical: 12,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(255,255,255,0.09)',
   },
-  modalRowText: { color: theme.white, fontSize: 14, fontWeight: '700' },
-  modalRowCount: { color: theme.muted, fontSize: 12 },
+  modalRowText: { color: '#ffffff', fontSize: 15, fontWeight: '600' },
+  modalRowCount: { color: theme.muted, fontSize: 12.5 },
 });

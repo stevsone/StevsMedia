@@ -1,0 +1,342 @@
+import React from 'react';
+import { Platform, Text, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+
+export type IconName =
+  | 'home'
+  | 'home-outline'
+  | 'search'
+  | 'library'
+  | 'library-outline'
+  | 'plus'
+  | 'plus-circle'
+  | 'check-circle'
+  | 'play'
+  | 'pause'
+  | 'skip-prev'
+  | 'skip-next'
+  | 'shuffle'
+  | 'repeat'
+  | 'heart'
+  | 'heart-outline'
+  | 'devices'
+  | 'stats'
+  | 'clock'
+  | 'megaphone'
+  | 'settings'
+  | 'compose'
+  | 'verified'
+  | 'share'
+  | 'back'
+  | 'chevron-down'
+  | 'chevron-right'
+  | 'more'
+  | 'close'
+  | 'queue'
+  | 'music'
+  | 'upload'
+  | 'user'
+  | 'stop'
+  | 'eye-off'
+  | 'sparkles';
+
+type IconProps = {
+  name: IconName;
+  size?: number;
+  color?: string;
+};
+
+// Crisp native SVG renderer for Expo Web (iPhone Safari PWA & Android Browser)
+function WebSvgIcon({ name, size = 22, color = '#f5f6f8' }: IconProps) {
+  const s = React.createElement;
+  const baseProps = {
+    width: size,
+    height: size,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: color,
+    strokeWidth: 1.9,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    style: { display: 'block', flexShrink: 0 },
+  };
+
+  switch (name) {
+    case 'home':
+      return s('svg', { ...baseProps, fill: color, stroke: 'none' },
+        s('path', { d: 'M11.37 3.14a1 1 0 0 1 1.26 0l8.37 6.8a1.5 1.5 0 0 1 .55 1.16v8.9A1.5 1.5 0 0 1 20.05 21.5h-4.8a.75.75 0 0 1-.75-.75v-5.75a1 1 0 0 0-1-1h-3a1 1 0 0 0-1 1v5.75a.75.75 0 0 1-.75.75h-4.8A1.5 1.5 0 0 1 2.45 20v-8.9c0-.45.2-.88.55-1.16l8.37-6.8Z' })
+      );
+    case 'home-outline':
+      return s('svg', baseProps,
+        s('path', { d: 'M3.5 10.4 12 3.5l8.5 6.9v9.1a1.5 1.5 0 0 1-1.5 1.5h-4.5v-6.2a1 1 0 0 0-1-1h-3a1 1 0 0 0-1 1v5.75H5a1.5 1.5 0 0 1-1.5-1.5v-9.1Z' })
+      );
+    case 'search':
+      return s('svg', { ...baseProps, strokeWidth: 2.1 },
+        s('circle', { cx: 10.8, cy: 10.8, r: 6.8 }),
+        s('path', { d: 'm16 16 4.5 4.5' })
+      );
+    case 'library':
+      return s('svg', { ...baseProps, strokeWidth: 2.3 },
+        s('path', { d: 'M5 4.5v15' }),
+        s('path', { d: 'M10.2 4.5v15' }),
+        s('path', { d: 'M15 5.2 20 19.2' })
+      );
+    case 'library-outline':
+      return s('svg', { ...baseProps, strokeWidth: 1.9 },
+        s('path', { d: 'M5 4.5v15' }),
+        s('path', { d: 'M10.2 4.5v15' }),
+        s('path', { d: 'M15 5.2 20 19.2' })
+      );
+    case 'plus':
+      return s('svg', { ...baseProps, strokeWidth: 2.1 },
+        s('path', { d: 'M12 5v14M5 12h14' })
+      );
+    case 'plus-circle':
+      return s('svg', { ...baseProps, strokeWidth: 1.9 },
+        s('circle', { cx: 12, cy: 12, r: 9 }),
+        s('path', { d: 'M12 8v8M8 12h8' })
+      );
+    case 'check-circle':
+      return s('svg', { ...baseProps, fill: color, stroke: 'none' },
+        s('circle', { cx: 12, cy: 12, r: 10 }),
+        s('path', {
+          d: 'M8 12.4 10.8 15.2 16.5 9.2',
+          fill: 'none',
+          stroke: '#08090c',
+          strokeWidth: 2.4,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+        })
+      );
+    case 'play':
+      return s('svg', { ...baseProps, fill: color, stroke: 'none' },
+        s('path', { d: 'M7 4.8v14.4a.8.8 0 0 0 1.22.68l11.6-7.2a.8.8 0 0 0 0-1.36L8.22 4.12A.8.8 0 0 0 7 4.8Z' })
+      );
+    case 'pause':
+      return s('svg', { ...baseProps, fill: color, stroke: 'none' },
+        s('rect', { x: 6, y: 4.5, width: 4.2, height: 15, rx: 1.4 }),
+        s('rect', { x: 13.8, y: 4.5, width: 4.2, height: 15, rx: 1.4 })
+      );
+    case 'skip-prev':
+      return s('svg', { ...baseProps, fill: color, stroke: 'none' },
+        s('rect', { x: 5, y: 5, width: 2.5, height: 14, rx: 1 }),
+        s('path', { d: 'M18.6 5.4v13.2a.7.7 0 0 1-1.08.58L8.8 12.58a.7.7 0 0 1 0-1.16l8.72-6.6a.7.7 0 0 1 1.08.58Z' })
+      );
+    case 'skip-next':
+      return s('svg', { ...baseProps, fill: color, stroke: 'none' },
+        s('rect', { x: 16.5, y: 5, width: 2.5, height: 14, rx: 1 }),
+        s('path', { d: 'M5.4 5.4v13.2a.7.7 0 0 0 1.08.58l8.72-6.6a.7.7 0 0 0 0-1.16L6.48 4.82A.7.7 0 0 0 5.4 5.4Z' })
+      );
+    case 'shuffle':
+      return s('svg', baseProps,
+        s('path', { d: 'M16 4h4v4M4 18l5.5-5.5M20 4l-6.5 6.5M16 20h4v-4M4 6l16 14' })
+      );
+    case 'repeat':
+      return s('svg', baseProps,
+        s('path', { d: 'M17 2.5 20.5 6 17 9.5' }),
+        s('path', { d: 'M3.5 11.5V9.5A3.5 3.5 0 0 1 7 6h13.5' }),
+        s('path', { d: 'M7 21.5 3.5 18 7 14.5' }),
+        s('path', { d: 'M20.5 12.5v2A3.5 3.5 0 0 1 17 18H3.5' })
+      );
+    case 'heart':
+      return s('svg', { ...baseProps, fill: color, stroke: 'none' },
+        s('path', { d: 'M12 20.6s-8.2-5.1-8.2-11.1A4.7 4.7 0 0 1 12 6.4a4.7 4.7 0 0 1 8.2 3.1c0 6-8.2 11.1-8.2 11.1Z' })
+      );
+    case 'heart-outline':
+      return s('svg', baseProps,
+        s('path', { d: 'M12 20.2s-8-4.9-8-10.7a4.5 4.5 0 0 1 8-2.8 4.5 4.5 0 0 1 8 2.8c0 5.8-8 10.7-8 10.7Z' })
+      );
+    case 'devices':
+      return s('svg', baseProps,
+        s('rect', { x: 2.5, y: 4.5, width: 12, height: 9.5, rx: 1.8 }),
+        s('path', { d: 'M6 17.5h5' }),
+        s('rect', { x: 14.5, y: 8.5, width: 7, height: 11.5, rx: 1.6 }),
+        s('circle', { cx: 18, cy: 15.8, r: 1.6 })
+      );
+    case 'stats':
+      return s('svg', baseProps,
+        s('path', { d: 'M4 4v16h16' }),
+        s('path', { d: 'm7.5 15 3.5-5 3 3 4.5-6.5' })
+      );
+    case 'clock':
+      return s('svg', baseProps,
+        s('circle', { cx: 12, cy: 12, r: 8.8 }),
+        s('path', { d: 'M12 7.5v4.8l3.2 2' })
+      );
+    case 'megaphone':
+      return s('svg', baseProps,
+        s('path', { d: 'M18.5 5.5v13l-8-3.2H6a2.5 2.5 0 0 1-2.5-2.5v-1.6A2.5 2.5 0 0 1 6 8.7h4.5l8-3.2Z' }),
+        s('path', { d: 'M7.5 15.3 9 19.5' })
+      );
+    case 'settings':
+      return s('svg', baseProps,
+        s('circle', { cx: 12, cy: 12, r: 3.1 }),
+        s('path', { d: 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z' })
+      );
+    case 'compose':
+      return s('svg', baseProps,
+        s('path', { d: 'M12 4.5H6A2.5 2.5 0 0 0 3.5 7v11A2.5 2.5 0 0 0 6 20.5h11a2.5 2.5 0 0 0 2.5-2.5v-6' }),
+        s('path', { d: 'M18.2 3.8a2.1 2.1 0 0 1 3 3L12.5 15.5l-4 1 1-4 8.7-8.7Z' })
+      );
+    case 'verified':
+      return s('svg', { ...baseProps, fill: color, stroke: 'none' },
+        s('path', { d: 'M12 2.2 14.7 4l3.2-.2 1.2 3 2.7 1.8-.9 3.1.9 3.1-2.7 1.8-1.2 3-3.2-.2L12 21.8 9.3 20l-3.2.2-1.2-3-2.7-1.8.9-3.1-.9-3.1 2.7-1.8 1.2-3 3.2.2L12 2.2Z' }),
+        s('path', {
+          d: 'M8.5 12.2 10.9 14.6 15.8 9.4',
+          fill: 'none',
+          stroke: '#08090c',
+          strokeWidth: 2.2,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+        })
+      );
+    case 'share':
+      return s('svg', baseProps,
+        s('path', { d: 'M12 3.5v11.5M7.5 8 12 3.5 16.5 8' }),
+        s('path', { d: 'M5 13.5v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5' })
+      );
+    case 'back':
+      return s('svg', { ...baseProps, strokeWidth: 2.2 },
+        s('path', { d: 'm15 18-6-6 6-6' })
+      );
+    case 'chevron-down':
+      return s('svg', { ...baseProps, strokeWidth: 2.2 },
+        s('path', { d: 'm6 9 6 6 6-6' })
+      );
+    case 'chevron-right':
+      return s('svg', { ...baseProps, strokeWidth: 2.2 },
+        s('path', { d: 'm9 6 6 6-6 6' })
+      );
+    case 'more':
+      return s('svg', { ...baseProps, fill: color, stroke: 'none' },
+        s('circle', { cx: 5.5, cy: 12, r: 1.8 }),
+        s('circle', { cx: 12, cy: 12, r: 1.8 }),
+        s('circle', { cx: 18.5, cy: 12, r: 1.8 })
+      );
+    case 'close':
+      return s('svg', { ...baseProps, strokeWidth: 2.2 },
+        s('path', { d: 'M6 6l12 12M18 6 6 18' })
+      );
+    case 'queue':
+      return s('svg', baseProps,
+        s('path', { d: 'M4 6h16M4 12h11M4 18h7' }),
+        s('path', { d: 'M17 13v6l4.5-3-4.5-3Z', fill: color, stroke: 'none' })
+      );
+    case 'music':
+      return s('svg', baseProps,
+        s('path', { d: 'M9 18V5.5l11-2V16' }),
+        s('circle', { cx: 6.5, cy: 18, r: 2.5 }),
+        s('circle', { cx: 17.5, cy: 16, r: 2.5 })
+      );
+    case 'upload':
+      return s('svg', baseProps,
+        s('path', { d: 'M12 15.5V4.5m-4 4 4-4 4 4' }),
+        s('path', { d: 'M4.5 16.5v2a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-2' })
+      );
+    case 'user':
+      return s('svg', baseProps,
+        s('circle', { cx: 12, cy: 8.5, r: 3.8 }),
+        s('path', { d: 'M4.5 19.5c1.5-3.6 4.4-5.2 7.5-5.2s6 1.6 7.5 5.2' })
+      );
+    case 'stop':
+      return s('svg', { ...baseProps, fill: color, stroke: 'none' },
+        s('rect', { x: 6, y: 6, width: 12, height: 12, rx: 2.2 })
+      );
+    case 'eye-off':
+      return s('svg', baseProps,
+        s('path', { d: 'M3 3l18 18' }),
+        s('path', { d: 'M10.5 10.6a2.5 2.5 0 0 0 3 3' }),
+        s('path', { d: 'M6.5 6.8C4.4 8.2 3 10.1 2.2 12c1.7 3.8 5.4 6.2 9.8 6.2 1.8 0 3.5-.4 5-1.2M14.3 5.9A10.7 10.7 0 0 1 21.8 12a11.3 11.3 0 0 1-2.5 3.6' })
+      );
+    case 'sparkles':
+      return s('svg', { ...baseProps, fill: color, stroke: 'none' },
+        s('path', { d: 'M12 2.5 14 8l5.5 2-5.5 2-2 5.5-2-5.5L4.5 10 10 8l2-5.5Z' })
+      );
+  }
+}
+
+const nativeMap: Record<IconName, keyof typeof Ionicons.glyphMap> = {
+  home: 'home',
+  'home-outline': 'home-outline',
+  search: 'search',
+  library: 'library',
+  'library-outline': 'library-outline',
+  plus: 'add',
+  'plus-circle': 'add-circle-outline',
+  'check-circle': 'checkmark-circle',
+  play: 'play',
+  pause: 'pause',
+  'skip-prev': 'play-skip-back',
+  'skip-next': 'play-skip-forward',
+  shuffle: 'shuffle',
+  repeat: 'repeat',
+  heart: 'heart',
+  'heart-outline': 'heart-outline',
+  devices: 'desktop-outline',
+  stats: 'trending-up',
+  clock: 'time-outline',
+  megaphone: 'megaphone-outline',
+  settings: 'settings-outline',
+  compose: 'create-outline',
+  verified: 'checkmark-circle',
+  share: 'share-outline',
+  back: 'chevron-back',
+  'chevron-down': 'chevron-down',
+  'chevron-right': 'chevron-forward',
+  more: 'ellipsis-horizontal',
+  close: 'close',
+  queue: 'list',
+  music: 'musical-notes-outline',
+  upload: 'cloud-upload-outline',
+  user: 'person-outline',
+  stop: 'stop',
+  'eye-off': 'eye-off-outline',
+  sparkles: 'sparkles',
+};
+
+export function AppIcon({ name, size = 22, color = '#f5f6f8' }: IconProps) {
+  if (Platform.OS === 'web') {
+    return <WebSvgIcon name={name} size={size} color={color} />;
+  }
+  return <Ionicons name={nativeMap[name]} size={size} color={color} />;
+}
+
+export function SmLogoMark({ height = 22 }: { height?: number }) {
+  const width = Math.round((height * 420) / 234);
+  if (Platform.OS === 'web') {
+    const s = React.createElement;
+    return s(
+      'svg',
+      {
+        width,
+        height,
+        viewBox: '0 0 420 234',
+        fill: 'none',
+        style: { display: 'block', flexShrink: 0 },
+      },
+      s('path', {
+        fill: '#F4F6FA',
+        d: 'M 256.5 8.6 L 221.2 49.5 L 97.5 49.5 Q 92.8 50.2 90.3 61.2 L 88.8 73.6 L 171.5 74.0 Q 194.5 76.5 202.8 91.5 Q 209.5 103.5 204.0 129.0 L 195.8 156.2 Q 189.2 173.5 170.0 179.0 Q 156.0 183.4 134.0 183.6 L 5.5 184.1 L 4.9 181.0 Q 22.8 159.8 35.0 149.8 L 46.5 139.7 L 145.5 139.7 Q 149.5 139.4 151.6 134.2 L 156.2 119.1 L 153.1 112.8 L 58.0 111.5 Q 43.0 109.5 37.8 98.5 Q 32.5 87.5 36.5 71.0 L 44.0 47.0 Q 51.0 27.5 64.5 16.8 Q 78.5 6.4 97.0 5.6 L 256.5 8.6 Z',
+      }),
+      s('path', {
+        fill: '#F4F6FA',
+        d: 'M 413.3 19.4 L 415.1 27.7 L 363.3 177.8 L 304.4 227.3 L 300.7 227.3 L 342.9 98.3 Q 336.6 100.5 296.0 141.5 L 255.5 182.5 L 238.3 184.1 L 234.1 177.8 L 216.9 96.6 Q 212.5 85.0 202.0 77.5 L 183.1 66.5 L 260.0 65.5 L 266.3 108.1 L 269.3 110.3 L 352.0 22.4 Q 357.5 18.6 367.0 18.8 L 413.3 19.4 Z',
+      })
+    );
+  }
+  return (
+    <View style={{ justifyContent: 'center', alignItems: 'center' }}>
+      <Text
+        style={{
+          color: '#f5f6f8',
+          fontSize: Math.round(height * 0.72),
+          fontWeight: '900',
+          fontStyle: 'italic',
+          letterSpacing: -1,
+        }}
+      >
+        SM
+      </Text>
+    </View>
+  );
+}

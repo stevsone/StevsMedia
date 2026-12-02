@@ -21,45 +21,89 @@ export type MusicTrack = {
   rights: 'CC BY 4.0' | 'Статус прав не указан';
   style: string;
   color: string;
+  year?: number;
+  plays?: number;
+  explicit?: boolean;
+  catalogRank?: number;
   isGeneratedVersion?: boolean;
   skipAutoVersions?: boolean;
 };
 
-const covers = {
-  hero: require('../../assets/stevsmedia-hero.png'),
+export type ArtistAlbum = {
+  releaseKey: string;
+  title: string;
+  artist: string;
+  year: number;
+  cover?: ImageSourcePropType;
+  color: string;
+  tracks: MusicTrack[];
+  isAlbum: boolean;
+};
+
+export type ArtistProfile = {
+  name: string;
+  verified: boolean;
+  monthlyListeners: number;
+  avatar: ImageSourcePropType;
+  banner: ImageSourcePropType;
+  since: number;
+  albumsCount: number;
+  bio: string;
+  playlistsNote: string;
+  concertsNote: string;
+};
+
+export const BONES_AVATAR: ImageSourcePropType = require('../../assets/bones-avatar.jpg');
+export const BONES_BANNER: ImageSourcePropType = require('../../assets/bones-banner.jpg');
+export const WEEKLY_COVER: ImageSourcePropType = require('../../assets/weekly-discoveries-cover.jpg');
+export const HERO_IMAGE: ImageSourcePropType = require('../../assets/stevsmedia-hero.png');
+
+export const WEEKLY_DISCOVERIES_ID = 'weekly-discoveries';
+
+export const ARTIST_PROFILES: Record<string, ArtistProfile> = {
+  BONES: {
+    name: 'BONES',
+    verified: true,
+    monthlyListeners: 4820410,
+    avatar: BONES_AVATAR,
+    banner: BONES_BANNER,
+    since: 2013,
+    albumsCount: 63,
+    bio: 'Элмо Кеннеди О’Коннор (BONES) — основатель коллектива TeamSESH и пионер андеграундного cloud rap / dark trap. Более 100 независимых релизов, культовая VHS-эстетика, мрачная атмосфера ночного тумана и собственный звук вне мейнстрим-лейблов.',
+    playlistsNote: 'Редакторы StevsMedia добавили треки в подборки: Открытия недели, TeamSESH Essentials и Ночной драйв.',
+    concertsNote: 'Недавние выступления: Los Angeles, Berlin, London, Tokyo и тур TeamSESH.',
+  },
 };
 
 const assetBase = 'https://stevsone.github.io/StevsMedia/assets';
 const encodeAssetPath = (path: string) => path.split('/').map(encodeURIComponent).join('/');
-const coverColors = ['#292b30', '#38363a', '#454545', '#272b30', '#484641', '#292d34', '#3c383a', '#2b302e'];
 
-const rawCatalog: RawTrack[] = bonesCatalog.map((item) => ({
-  id: item.id,
-  title: item.title,
-  artist: item.artist,
-  album: item.album,
-  source: `${assetBase}/audio/${encodeAssetPath(item.file)}`,
-  cover: { uri: `${assetBase}/covers/${encodeAssetPath(item.cover.replace(/^\.\/assets\/covers\//, ''))}` },
-  durationSec: item.duration,
-  rights: 'Статус прав не указан',
-  style: item.style,
-  color: coverColors[(item.art || 0) % coverColors.length],
-  skipAutoVersions: true,
-}));
+// Moody obsidian / espresso / slate tint palette for the floating mini-player & album heroes
+const coverColors = [
+  '#3c2519',
+  '#222836',
+  '#381d27',
+  '#1d2f29',
+  '#2e263d',
+  '#3c2d1e',
+  '#232b31',
+  '#35212a',
+];
 
-type RawTrack = {
+type BonesJsonItem = {
   id: string;
   title: string;
   artist: string;
   album: string;
-  source: number | string;
-  cover?: ImageSourcePropType;
-  durationSec: number;
-  rights: 'CC BY 4.0' | 'Статус прав не указан';
-  style: string;
-  color: string;
-  customRate?: number;
-  skipAutoVersions?: boolean;
+  year?: number;
+  file: string;
+  cover?: string;
+  duration: number;
+  art?: number;
+  style?: string;
+  plays?: number;
+  explicit?: boolean;
+  catalogRank?: number;
 };
 
 function detectNativeVersion(title: string): { label: VersionLabel; rate: number } {
@@ -71,9 +115,12 @@ function detectNativeVersion(title: string): { label: VersionLabel; rate: number
   return { label: 'Original', rate: 1.0 };
 }
 
-export const tracks: MusicTrack[] = rawCatalog.map((item) => {
-  const cleanRelease = item.album.replace(/\s*\((?:Versions|Speed Up|Sped Up|Super Slowed|Ultra Slowed|Slowed)\)\s*/gi, '').trim();
+export const tracks: MusicTrack[] = (bonesCatalog as BonesJsonItem[]).map((item) => {
+  const cleanRelease = String(item.album || item.title)
+    .replace(/\s*\((?:Versions|Speed Up|Sped Up|Super Slowed|Ultra Slowed|Slowed)\)\s*/gi, '')
+    .trim();
   const native = detectNativeVersion(item.title);
+  const coverRel = item.cover ? item.cover.replace(/^\.\/assets\/covers\//, '') : '';
   return {
     id: item.id,
     title: item.title,
@@ -82,15 +129,19 @@ export const tracks: MusicTrack[] = rawCatalog.map((item) => {
     releaseTitle: cleanRelease,
     releaseKey: `bones-album:${cleanRelease.toLowerCase()}`,
     versionLabel: native.label,
-    playbackRate: item.customRate ?? 1.0,
-    source: item.source,
-    cover: item.cover,
-    durationSec: item.durationSec,
-    duration: formatSec(item.durationSec),
-    rights: item.rights,
-    style: item.style,
-    color: item.color,
-    skipAutoVersions: item.skipAutoVersions,
+    playbackRate: 1.0,
+    source: `${assetBase}/audio/${encodeAssetPath(item.file)}`,
+    cover: coverRel ? { uri: `${assetBase}/covers/${encodeAssetPath(coverRel)}` } : undefined,
+    durationSec: Number(item.duration) || 120,
+    duration: formatSec(Number(item.duration) || 120),
+    rights: 'Статус прав не указан',
+    style: item.style || 'Cloud Rap / TeamSESH',
+    color: coverColors[(item.art || 0) % coverColors.length],
+    year: item.year,
+    plays: item.plays,
+    explicit: Boolean(item.explicit),
+    catalogRank: item.catalogRank,
+    skipAutoVersions: true,
   };
 });
 
@@ -130,8 +181,18 @@ export function getReleaseVersions(releaseKeyOrTrackId: string, extraTracks: Mus
   const pool = [...allCatalogWithVersions, ...extraTracks];
   const seed = pool.find((t) => t.id === releaseKeyOrTrackId || t.releaseKey === releaseKeyOrTrackId.toLowerCase());
   const key = seed ? seed.releaseKey : releaseKeyOrTrackId.toLowerCase();
-  const order = new Map(VERSION_PROFILES.map((v, i) => [v.label, i]));
   const matching = pool.filter((t) => t.releaseKey === key);
+
+  // For studio albums (like BONES discography), return every unique track in the album!
+  if (matching.some((t) => t.skipAutoVersions)) {
+    const unique = new Map<string, MusicTrack>();
+    for (const item of matching) {
+      if (!unique.has(item.id)) unique.set(item.id, item);
+    }
+    return [...unique.values()];
+  }
+
+  const order = new Map(VERSION_PROFILES.map((v, i) => [v.label, i]));
   const byVersion = new Map<VersionLabel, MusicTrack>();
   for (const item of matching) {
     if (!byVersion.has(item.versionLabel) || !item.isGeneratedVersion) {
@@ -141,32 +202,180 @@ export function getReleaseVersions(releaseKeyOrTrackId: string, extraTracks: Mus
   return [...byVersion.values()].sort((a, b) => (order.get(a.versionLabel) ?? 0) - (order.get(b.versionLabel) ?? 0));
 }
 
-export const artistNames: string[] = [...new Set(tracks.flatMap((t) => t.artist.split(/,\s*/)).filter(Boolean))];
+export function getGroupedAlbums(pool: MusicTrack[] = tracks): ArtistAlbum[] {
+  const map = new Map<string, MusicTrack[]>();
+  for (const tr of pool) {
+    const arr = map.get(tr.releaseKey) ?? [];
+    arr.push(tr);
+    map.set(tr.releaseKey, arr);
+  }
+  return [...map.entries()]
+    .map(([releaseKey, list]) => {
+      const first = list[0];
+      const year = Math.max(...list.map((t) => t.year || 2020));
+      return {
+        releaseKey,
+        title: first.releaseTitle || first.album,
+        artist: first.artist,
+        year,
+        cover: first.cover,
+        color: first.color,
+        tracks: list,
+        isAlbum: list.length > 1,
+      };
+    })
+    .sort((a, b) => b.year - a.year || b.tracks.length - a.tracks.length);
+}
+
+export function buildWeeklyDiscoveriesTracks(pool: MusicTrack[] = tracks): MusicTrack[] {
+  const featuredTitles = [
+    'HDMI',
+    'AirplaneMode',
+    'Sodium',
+    'CtrlAltDelete',
+    'LooseScrew',
+    'Morning Dew',
+    'RestInPeace',
+    'Dirt',
+    'Oxygen',
+    'ReturnOfThePimp',
+    'WhereTheTreesMeetTheFreeway',
+    'DarkShadowBlunts',
+    'Timberlake',
+    'SystemPreferences',
+    'BlackMold',
+    'Corduroy',
+    'SkeletonRaps',
+    'Rocks',
+    'FortyEightHours',
+    'PlantsInTheVase',
+  ];
+  const picked: MusicTrack[] = [];
+  const used = new Set<string>();
+  for (const title of featuredTitles) {
+    const hit = pool.find((t) => t.title.toLowerCase() === title.toLowerCase() && !used.has(t.id));
+    if (hit) {
+      picked.push(hit);
+      used.add(hit.id);
+    }
+  }
+  // Fill up to 30 tracks across diverse albums
+  const seenAlbums = new Set(picked.map((t) => t.releaseKey));
+  for (const t of pool) {
+    if (picked.length >= 30) break;
+    if (used.has(t.id)) continue;
+    if (!seenAlbums.has(t.releaseKey) || picked.length >= 24) {
+      picked.push(t);
+      used.add(t.id);
+      seenAlbums.add(t.releaseKey);
+    }
+  }
+  return picked.slice(0, 30);
+}
+
+// Artists sorted by track frequency, with BONES always #1
+export const artistNames: string[] = (() => {
+  const counts = new Map<string, number>();
+  for (const t of tracks) {
+    for (const raw of t.artist.split(/,\s*/)) {
+      const name = raw.trim();
+      if (!name) continue;
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+  }
+  return [...counts.entries()]
+    .sort((a, b) => {
+      if (a[0] === 'BONES') return -1;
+      if (b[0] === 'BONES') return 1;
+      return b[1] - a[1];
+    })
+    .map(([name]) => name);
+})();
+
+export function getArtistProfile(name: string): ArtistProfile | null {
+  const key = Object.keys(ARTIST_PROFILES).find((k) => k.toLowerCase() === name.trim().toLowerCase());
+  return key ? ARTIST_PROFILES[key] : null;
+}
+
+export function getArtistAvatar(name: string, pool: MusicTrack[] = tracks): ImageSourcePropType | undefined {
+  const prof = getArtistProfile(name);
+  if (prof?.avatar) return prof.avatar;
+  const target = name.trim().toLowerCase();
+  const sample = pool.find(
+    (t) =>
+      t.cover &&
+      t.artist
+        .split(/,\s*/)
+        .map((a) => a.trim().toLowerCase())
+        .includes(target)
+  );
+  return sample?.cover;
+}
 
 export type BrowseGenre = {
   id: string;
   tag: string;
   title: string;
   subtitle: string;
+  accent: string;
   cover: ImageSourcePropType;
   filter: (t: MusicTrack) => boolean;
 };
 
+const pickCover = (match: string): ImageSourcePropType =>
+  tracks.find((t) => `${t.title} ${t.album}`.toLowerCase().includes(match.toLowerCase()) && t.cover)?.cover ??
+  WEEKLY_COVER;
+
 export const browseGenres: BrowseGenre[] = [
-  { id: 'night-drive', tag: '01 / MOOD', title: 'Ночной драйв', subtitle: 'Тёмное стекло и ночные дороги', cover: covers.hero, filter: (t) => /night|drive/i.test(`${t.title} ${t.artist} ${t.style}`) },
-  { id: 'phonk', tag: '02 / PHONK', title: 'Phonk / Drift', subtitle: 'Тяжёлый бас и ритм', cover: covers.hero, filter: (t) => /phonk|funk/i.test(`${t.title} ${t.style}`) },
-  { id: 'slowed', tag: '03 / VERSIONS', title: 'Slowed & Reverb', subtitle: 'Замедленные версии', cover: covers.hero, filter: (t) => t.versionLabel === 'Slowed' || t.versionLabel === 'Super Slowed' || t.versionLabel === 'Ultra Slowed' },
-  { id: 'sped-up', tag: '04 / ENERGY', title: 'Sped Up', subtitle: 'Ускоренный темп и драйв', cover: covers.hero, filter: (t) => t.versionLabel === 'Sped Up' },
+  {
+    id: 'bones-essentials',
+    tag: '01 / TEAMSESH',
+    title: 'Хиты BONES',
+    subtitle: 'Главные треки и классика',
+    accent: '#2c1f24',
+    cover: BONES_AVATAR,
+    filter: (t) => (t.plays ?? 0) >= 20_000_000 || (t.catalogRank ?? 999) <= 25,
+  },
+  {
+    id: 'night-drive',
+    tag: '02 / NIGHT',
+    title: 'Ночной драйв',
+    subtitle: 'Атмосфера ночного города',
+    accent: '#1e2532',
+    cover: WEEKLY_COVER,
+    filter: (t) => (t.year ?? 2020) >= 2020,
+  },
+  {
+    id: 'dark-cloud',
+    tag: '03 / CLASSIC',
+    title: 'Классика 2014–2018',
+    subtitle: 'Skinny, Powder, Garbage, Banshee',
+    accent: '#242923',
+    cover: pickCover('Powder'),
+    filter: (t) => (t.year ?? 2020) <= 2018,
+  },
+  {
+    id: 'collabs',
+    tag: '04 / FEAT',
+    title: 'Коллаборации',
+    subtitle: 'Xavier Wulf, Eddy Baker, grayera',
+    accent: '#2e2236',
+    cover: pickCover('LooseScrew'),
+    filter: (t) => t.artist.includes(','),
+  },
 ];
 
 export function baseArtistMonthlyListeners(name: string): number {
-  if (name.toUpperCase() === 'BONES') return 4820410;
+  const prof = getArtistProfile(name);
+  if (prof) return prof.monthlyListeners;
   let hash = 0;
   for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-  return 18500 + (hash % 850000);
+  return 42000 + (hash % 890000);
 }
 
 export function baseTrackPlayCount(trackId: string): number {
+  const hit = tracks.find((t) => t.id === trackId);
+  if (hit?.plays) return hit.plays;
   let hash = 2166136261;
   for (const ch of trackId) {
     hash ^= ch.charCodeAt(0);

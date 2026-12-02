@@ -11,6 +11,7 @@ import {
   tracks,
 } from '../data/tracks';
 import { cloudConfigured, localStore, supabase } from '../lib/supabase';
+import { theme } from '../theme';
 
 export type Playlist = {
   id: string;
@@ -34,6 +35,15 @@ export type LocalUserProfile = {
   totpSecret: string | null;
 };
 
+export type SearchHistoryItem = {
+  key: string;
+  type: 'artist' | 'track' | 'album' | 'playlist';
+  id: string;
+  title: string;
+  subtitle: string;
+  explicit?: boolean;
+};
+
 type PersistedState = {
   favorites: string[];
   playlists: Playlist[];
@@ -48,7 +58,10 @@ type PersistedState = {
   crossfadeSeconds: number;
   shuffleMode: 0 | 1 | 2;
   repeatMode: 0 | 1 | 2;
-  seededMontagem?: boolean;
+  accentColor?: string;
+  privateSession?: boolean;
+  searchHistory?: SearchHistoryItem[];
+  updatesReadVersion?: string;
   localProfile?: LocalUserProfile | null;
 };
 
@@ -69,18 +82,41 @@ type MusicContextValue = {
   repeatMode: 0 | 1 | 2;
   crossfadeEnabled: boolean;
   crossfadeSeconds: number;
+  accentColor: string;
+  setAccentColor: (hex: string) => void;
+  privateSession: boolean;
+  setPrivateSession: (enabled: boolean) => void;
+  searchHistory: SearchHistoryItem[];
+  addSearchHistory: (item: SearchHistoryItem) => void;
+  removeSearchHistory: (key: string) => void;
+  clearSearchHistory: () => void;
+  updatesUnread: boolean;
+  markUpdatesRead: () => void;
   connectDevices: ConnectDevice[];
   activeDeviceId: string;
   localProfile: LocalUserProfile | null;
   cloudReady: boolean;
   allTracks: MusicTrack[];
   allSearchableTracks: MusicTrack[];
+  totalListeningPlays: number;
   playerSheetOpen: boolean;
   queueSheetOpen: boolean;
   connectSheetOpen: boolean;
+  profileDrawerOpen: boolean;
+  createSheetOpen: boolean;
+  updatesModalOpen: boolean;
+  statsModalOpen: boolean;
+  recentModalOpen: boolean;
+  friendsModalOpen: boolean;
   setPlayerSheetOpen: (open: boolean) => void;
   setQueueSheetOpen: (open: boolean) => void;
   setConnectSheetOpen: (open: boolean) => void;
+  setProfileDrawerOpen: (open: boolean) => void;
+  setCreateSheetOpen: (open: boolean) => void;
+  setUpdatesModalOpen: (open: boolean) => void;
+  setStatsModalOpen: (open: boolean) => void;
+  setRecentModalOpen: (open: boolean) => void;
+  setFriendsModalOpen: (open: boolean) => void;
   play: (track: MusicTrack, sourceQueue?: MusicTrack[], options?: { startAt?: number }) => void;
   toggle: () => void;
   stop: () => void;
@@ -112,8 +148,10 @@ type MusicContextValue = {
 };
 
 const STORAGE_KEY = 'stevsmedia-mobile-v2';
+const CURRENT_VERSION_TAG = '1.1.0';
 
-const isRemovedBuiltinId = (id: string) => /^(?:import-|bones-|emin-nilsen-bastilla)/.test(id);
+// Only remove obsolete legacy tracks — keep all BONES & user tracks intact!
+const isRemovedBuiltinId = (id: string) => /^(?:import-|emin-nilsen-bastilla)/.test(id);
 
 const MusicContext = createContext<MusicContextValue | null>(null);
 
@@ -127,7 +165,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
   const [favorites, setFavorites] = useState<string[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [savedReleaseKeys, setSavedReleaseKeys] = useState<string[]>([]);
-  const [followedArtists, setFollowedArtists] = useState<string[]>([]);
+  const [followedArtists, setFollowedArtists] = useState<string[]>(['BONES']);
   const [hiddenTracks, setHiddenTracks] = useState<Record<string, string[]>>({});
   const [recentIds, setRecentIds] = useState<string[]>([]);
   const [localTracks, setLocalTracks] = useState<MusicTrack[]>([]);
@@ -138,11 +176,22 @@ export function MusicProvider({ children }: PropsWithChildren) {
   const [shuffleMode, setShuffleMode] = useState<0 | 1 | 2>(0);
   const [repeatMode, setRepeatMode] = useState<0 | 1 | 2>(0);
   const [volume, setVolume] = useState(0.85);
+  const [accentColor, setAccentColorState] = useState(theme.accentDefault);
+  const [privateSession, setPrivateSessionState] = useState(false);
+  const [searchHistory, setSearchHistory] = useState<SearchHistoryItem[]>([]);
+  const [updatesReadVersion, setUpdatesReadVersion] = useState('');
   const [localProfile, setLocalProfile] = useState<LocalUserProfile | null>(null);
 
   const [playerSheetOpen, setPlayerSheetOpen] = useState(false);
   const [queueSheetOpen, setQueueSheetOpen] = useState(false);
   const [connectSheetOpen, setConnectSheetOpen] = useState(false);
+  const [profileDrawerOpen, setProfileDrawerOpen] = useState(false);
+  const [createSheetOpen, setCreateSheetOpen] = useState(false);
+  const [updatesModalOpen, setUpdatesModalOpen] = useState(false);
+  const [statsModalOpen, setStatsModalOpen] = useState(false);
+  const [recentModalOpen, setRecentModalOpen] = useState(false);
+  const [friendsModalOpen, setFriendsModalOpen] = useState(false);
+
   const [toastText, setToastText] = useState('');
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -166,6 +215,13 @@ export function MusicProvider({ children }: PropsWithChildren) {
     [recentIds, trackMap]
   );
 
+  const totalListeningPlays = useMemo(
+    () => Object.values(trackPlayDeltas).reduce((sum, v) => sum + v, 0),
+    [trackPlayDeltas]
+  );
+
+  const updatesUnread = updatesReadVersion !== CURRENT_VERSION_TAG;
+
   const connectDevices: ConnectDevice[] = useMemo(
     () => [
       {
@@ -182,7 +238,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
       },
       {
         id: 'web-stevsmedia',
-        label: 'Веб-плеер · Safari',
+        label: 'Веб-плеер · Браузер',
         kind: 'web',
         subtitle: activeDeviceId === 'web-stevsmedia' ? 'Сейчас играет через Connect' : 'Браузер · StevsMedia Connect',
       },
@@ -213,8 +269,10 @@ export function MusicProvider({ children }: PropsWithChildren) {
                 trackIds: (Array.isArray(p.trackIds) ? p.trackIds : []).filter((id) => !isRemovedBuiltinId(id)),
               }))
           );
-          setSavedReleaseKeys([]);
-          setFollowedArtists(Array.isArray(saved.followedArtists) ? saved.followedArtists : []);
+          setSavedReleaseKeys(Array.isArray(saved.savedReleaseKeys) ? saved.savedReleaseKeys : []);
+          setFollowedArtists(
+            Array.isArray(saved.followedArtists) && saved.followedArtists.length ? saved.followedArtists : ['BONES']
+          );
           setHiddenTracks(saved.hiddenTracks && typeof saved.hiddenTracks === 'object' ? saved.hiddenTracks : {});
           setRecentIds(Array.isArray(saved.recentIds) ? saved.recentIds.filter((id) => !isRemovedBuiltinId(id)) : []);
           setLocalTracks(Array.isArray(saved.localTracks) ? saved.localTracks : []);
@@ -224,14 +282,16 @@ export function MusicProvider({ children }: PropsWithChildren) {
           if (typeof saved.crossfadeSeconds === 'number') setCrossfadeSeconds(Math.max(1, Math.min(12, saved.crossfadeSeconds)));
           if (saved.shuffleMode === 0 || saved.shuffleMode === 1 || saved.shuffleMode === 2) setShuffleMode(saved.shuffleMode);
           if (saved.repeatMode === 0 || saved.repeatMode === 1 || saved.repeatMode === 2) setRepeatMode(saved.repeatMode);
+          if (typeof saved.accentColor === 'string' && /^#[0-9a-f]{6}$/i.test(saved.accentColor)) {
+            setAccentColorState(saved.accentColor);
+          }
+          if (typeof saved.privateSession === 'boolean') setPrivateSessionState(saved.privateSession);
+          if (Array.isArray(saved.searchHistory)) setSearchHistory(saved.searchHistory.slice(0, 14));
+          if (typeof saved.updatesReadVersion === 'string') setUpdatesReadVersion(saved.updatesReadVersion);
           if (saved.localProfile !== undefined) setLocalProfile(saved.localProfile);
-        } else {
-          setPlaylists([]);
         }
       })
-      .catch(() => {
-        setPlaylists([]);
-      })
+      .catch(() => {})
       .finally(() => setLocalLoaded(true));
 
     if (supabase) {
@@ -257,7 +317,10 @@ export function MusicProvider({ children }: PropsWithChildren) {
       crossfadeSeconds,
       shuffleMode,
       repeatMode,
-      seededMontagem: true,
+      accentColor,
+      privateSession,
+      searchHistory,
+      updatesReadVersion,
       localProfile,
     };
     void localStore.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -275,6 +338,10 @@ export function MusicProvider({ children }: PropsWithChildren) {
     crossfadeSeconds,
     shuffleMode,
     repeatMode,
+    accentColor,
+    privateSession,
+    searchHistory,
+    updatesReadVersion,
     localProfile,
     localLoaded,
   ]);
@@ -314,7 +381,6 @@ export function MusicProvider({ children }: PropsWithChildren) {
       .upsert({ user_id: userId, favorites, playlists, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
   }, [favorites, playlists, userId, cloudReady]);
 
-  // Virtual remote Connect position ticker when playing on MacBook / Web
   useEffect(() => {
     if (activeDeviceId === localDeviceId || !current) return;
     const timer = setInterval(() => {
@@ -323,17 +389,55 @@ export function MusicProvider({ children }: PropsWithChildren) {
     return () => clearInterval(timer);
   }, [activeDeviceId, localDeviceId, current]);
 
-  const recordTrackStart = useCallback((track: MusicTrack) => {
-    setRecentIds((prev) => [track.id, ...prev.filter((id) => id !== track.id)].slice(0, 25));
-    setTrackPlayDeltas((prev) => ({ ...prev, [track.id]: (prev[track.id] ?? 0) + 1 }));
-    setArtistListenerDeltas((prev) => {
-      const nextMap = { ...prev };
-      for (const name of track.artist.split(/,\s*/).map((s) => s.trim()).filter(Boolean)) {
-        nextMap[name] = (nextMap[name] ?? 0) + 1;
-      }
-      return nextMap;
-    });
+  const setAccentColor = useCallback(
+    (hex: string) => {
+      setAccentColorState(hex);
+      showToast('Цвет акцента обновлён');
+    },
+    [showToast]
+  );
+
+  const setPrivateSession = useCallback(
+    (enabled: boolean) => {
+      setPrivateSessionState(enabled);
+      showToast(enabled ? 'Приватный режим включён' : 'Приватный режим выключен');
+    },
+    [showToast]
+  );
+
+  const addSearchHistory = useCallback((item: SearchHistoryItem) => {
+    setSearchHistory((prev) => [item, ...prev.filter((x) => x.key !== item.key)].slice(0, 12));
   }, []);
+
+  const removeSearchHistory = useCallback((key: string) => {
+    setSearchHistory((prev) => prev.filter((x) => x.key !== key));
+  }, []);
+
+  const clearSearchHistory = useCallback(() => {
+    setSearchHistory([]);
+    showToast('История поиска очищена');
+  }, [showToast]);
+
+  const markUpdatesRead = useCallback(() => {
+    setUpdatesReadVersion(CURRENT_VERSION_TAG);
+  }, []);
+
+  const recordTrackStart = useCallback(
+    (track: MusicTrack) => {
+      if (!privateSession) {
+        setRecentIds((prev) => [track.id, ...prev.filter((id) => id !== track.id)].slice(0, 30));
+      }
+      setTrackPlayDeltas((prev) => ({ ...prev, [track.id]: (prev[track.id] ?? 0) + 1 }));
+      setArtistListenerDeltas((prev) => {
+        const nextMap = { ...prev };
+        for (const name of track.artist.split(/,\s*/).map((s) => s.trim()).filter(Boolean)) {
+          nextMap[name] = (nextMap[name] ?? 0) + 1;
+        }
+        return nextMap;
+      });
+    },
+    [privateSession]
+  );
 
   const loadAndPlay = useCallback(
     (track: MusicTrack, startAt?: number) => {
@@ -419,7 +523,6 @@ export function MusicProvider({ children }: PropsWithChildren) {
     [queue, queueIndex, repeatMode, status.currentTime, player, loadAndPlay]
   );
 
-  // Smooth Crossfade fade-out + Auto-advance when reaching track end
   useEffect(() => {
     if (!current || activeDeviceId !== localDeviceId || !status.playing) return;
     const rawDur = status.duration ?? 0;
@@ -450,7 +553,21 @@ export function MusicProvider({ children }: PropsWithChildren) {
         next(1);
       }
     }
-  }, [current, activeDeviceId, localDeviceId, status.playing, status.currentTime, status.duration, crossfadeEnabled, crossfadeSeconds, repeatMode, volume, player, queueIndex, next]);
+  }, [
+    current,
+    activeDeviceId,
+    localDeviceId,
+    status.playing,
+    status.currentTime,
+    status.duration,
+    crossfadeEnabled,
+    crossfadeSeconds,
+    repeatMode,
+    volume,
+    player,
+    queueIndex,
+    next,
+  ]);
 
   const toggle = useCallback(() => {
     if (!current) {
@@ -648,18 +765,15 @@ export function MusicProvider({ children }: PropsWithChildren) {
     [queueIndex]
   );
 
-  const moveQueueItem = useCallback(
-    (fromIndex: number, toIndex: number) => {
-      setQueue((prev) => {
-        if (fromIndex < 0 || toIndex < 0 || fromIndex >= prev.length || toIndex >= prev.length) return prev;
-        const copy = [...prev];
-        const [item] = copy.splice(fromIndex, 1);
-        copy.splice(toIndex, 0, item);
-        return copy;
-      });
-    },
-    []
-  );
+  const moveQueueItem = useCallback((fromIndex: number, toIndex: number) => {
+    setQueue((prev) => {
+      if (fromIndex < 0 || toIndex < 0 || fromIndex >= prev.length || toIndex >= prev.length) return prev;
+      const copy = [...prev];
+      const [item] = copy.splice(fromIndex, 1);
+      copy.splice(toIndex, 0, item);
+      return copy;
+    });
+  }, []);
 
   const clearUpNext = useCallback(() => {
     setQueue((prev) => prev.slice(0, queueIndex + 1));
@@ -701,16 +815,20 @@ export function MusicProvider({ children }: PropsWithChildren) {
 
   const importAudio = useCallback(async () => {
     const selection = await DocumentPicker.getDocumentAsync({ type: 'audio/*', multiple: true, copyToCacheDirectory: true });
-    if (selection.canceled || !FileSystem.documentDirectory) return;
-    const folder = `${FileSystem.documentDirectory}music/`;
-    if (!(await FileSystem.getInfoAsync(folder)).exists) {
-      await FileSystem.makeDirectoryAsync(folder, { intermediates: true });
-    }
+    if (selection.canceled) return;
     const added: MusicTrack[] = [];
     for (const [index, item] of selection.assets.entries()) {
-      const safeName = item.name.replace(/[^a-z0-9а-яё._ -]/gi, '_');
-      const destination = `${folder}${Date.now()}-${index}-${safeName}`;
-      await FileSystem.copyAsync({ from: item.uri, to: destination });
+      let sourceUri = item.uri;
+      if (Platform.OS !== 'web' && FileSystem.documentDirectory) {
+        const folder = `${FileSystem.documentDirectory}music/`;
+        if (!(await FileSystem.getInfoAsync(folder)).exists) {
+          await FileSystem.makeDirectoryAsync(folder, { intermediates: true });
+        }
+        const safeName = item.name.replace(/[^a-z0-9а-яё._ -]/gi, '_');
+        const destination = `${folder}${Date.now()}-${index}-${safeName}`;
+        await FileSystem.copyAsync({ from: item.uri, to: destination });
+        sourceUri = destination;
+      }
       const title = item.name.replace(/\.[^.]+$/, '');
       const split = title.split(' — ');
       const cleanTitle = split.length > 1 ? split[1] : title;
@@ -723,12 +841,13 @@ export function MusicProvider({ children }: PropsWithChildren) {
         releaseKey: cleanTitle.toLowerCase(),
         versionLabel: 'Original',
         playbackRate: 1,
-        source: destination,
+        source: sourceUri,
         durationSec: 120,
         duration: 'ЛОКАЛЬНО',
         rights: 'Статус прав не указан',
         style: 'Локальная музыка',
-        color: '#2b2d33',
+        color: '#262932',
+        skipAutoVersions: true,
       });
     }
     setLocalTracks((prev) => [...prev, ...added]);
@@ -759,18 +878,41 @@ export function MusicProvider({ children }: PropsWithChildren) {
       repeatMode,
       crossfadeEnabled,
       crossfadeSeconds,
+      accentColor,
+      setAccentColor,
+      privateSession,
+      setPrivateSession,
+      searchHistory,
+      addSearchHistory,
+      removeSearchHistory,
+      clearSearchHistory,
+      updatesUnread,
+      markUpdatesRead,
       connectDevices,
       activeDeviceId,
       localProfile,
       cloudReady,
       allTracks,
       allSearchableTracks,
+      totalListeningPlays,
       playerSheetOpen,
       queueSheetOpen,
       connectSheetOpen,
+      profileDrawerOpen,
+      createSheetOpen,
+      updatesModalOpen,
+      statsModalOpen,
+      recentModalOpen,
+      friendsModalOpen,
       setPlayerSheetOpen,
       setQueueSheetOpen,
       setConnectSheetOpen,
+      setProfileDrawerOpen,
+      setCreateSheetOpen,
+      setUpdatesModalOpen,
+      setStatsModalOpen,
+      setRecentModalOpen,
+      setFriendsModalOpen,
       play,
       toggle,
       stop,
@@ -819,14 +961,31 @@ export function MusicProvider({ children }: PropsWithChildren) {
       repeatMode,
       crossfadeEnabled,
       crossfadeSeconds,
+      accentColor,
+      setAccentColor,
+      privateSession,
+      setPrivateSession,
+      searchHistory,
+      addSearchHistory,
+      removeSearchHistory,
+      clearSearchHistory,
+      updatesUnread,
+      markUpdatesRead,
       connectDevices,
       localProfile,
       cloudReady,
       allTracks,
       allSearchableTracks,
+      totalListeningPlays,
       playerSheetOpen,
       queueSheetOpen,
       connectSheetOpen,
+      profileDrawerOpen,
+      createSheetOpen,
+      updatesModalOpen,
+      statsModalOpen,
+      recentModalOpen,
+      friendsModalOpen,
       play,
       toggle,
       stop,
