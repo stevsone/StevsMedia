@@ -11629,3 +11629,213 @@ body.sm-v2[data-theme-mode="light"] .q-more-note {
     background: rgba(15, 23, 42, 0.34);
   }
 }
+
+/* ============================================================================
+ * SPOTIFY-STYLE HOME: FAVORITES CARD + CIRCULAR ARTISTS SHELF
+ * ============================================================================ */
+.favorite-quick-art {
+  display: grid !important;
+  place-items: center !important;
+  background:
+    radial-gradient(circle at 24% 20%, rgba(255, 255, 255, 0.24), transparent 44%),
+    linear-gradient(135deg, #4f46e5 0%, color-mix(in srgb, var(--sm-accent, #e11d48) 72%, #7c3aed) 60%, #1e1b4b 100%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 12px 26px rgba(0, 0, 0, 0.34);
+}
+
+.favorite-quick-heart {
+  width: 44%;
+  height: 44%;
+  fill: #ffffff;
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.32));
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.quick-card-favorites:hover .favorite-quick-heart {
+  transform: scale(1.08);
+}
+
+.quick-card .quick-play svg {
+  width: 17px;
+  height: 17px;
+  fill: currentColor;
+}
+
+.home-artists-grid {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  padding: 4px 2px 10px;
+  scrollbar-width: none;
+}
+.home-artists-grid::-webkit-scrollbar {
+  display: none;
+}
+
+.home-artist-card {
+  position: relative;
+  flex: 0 0 184px;
+  width: 184px;
+  border-radius: 16px;
+  padding: 14px 14px 16px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.065);
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+}
+.home-artist-card:hover {
+  background: rgba(255, 255, 255, 0.075);
+  border-color: color-mix(in srgb, var(--sm-accent, #e11d48) 45%, rgba(255, 255, 255, 0.18));
+  transform: translateY(-2px);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.32);
+}
+
+.home-artist-open {
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  cursor: pointer;
+}
+
+.home-artist-avatar-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  overflow: hidden;
+  margin-bottom: 13px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.44);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.home-artist-avatar {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  background-size: cover;
+  background-position: center 22%;
+  background-repeat: no-repeat;
+  font-size: 36px;
+  font-weight: 850;
+  color: #ffffff;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.home-artist-card:hover .home-artist-avatar {
+  transform: scale(1.045);
+}
+
+.home-artist-name {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14.5px;
+  font-weight: 750;
+  color: #f5f7fb;
+  letter-spacing: -0.015em;
+}
+.home-artist-name > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-artist-verified {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #38bdf8;
+  color: #06101a;
+  font-size: 10px;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+}
+
+.home-artist-role {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  font-size: 12px;
+  color: #9ba1ae;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-artist-play-btn {
+  position: absolute;
+  right: 18px;
+  bottom: 72px;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--sm-accent, #e11d48);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transform: translateY(8px) scale(0.95);
+  cursor: pointer;
+  transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), filter 0.15s ease;
+}
+.home-artist-play-btn svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+  margin-left: 2px;
+}
+.home-artist-card:hover .home-artist-play-btn,
+.home-artist-card:focus-within .home-artist-play-btn {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+.home-artist-play-btn:hover {
+  filter: brightness(1.1);
+  transform: scale(1.06);
+}
+
+@media (max-width: 767px) {
+  .home-artist-card {
+    flex: 0 0 144px;
+    width: 144px;
+    padding: 10px 10px 12px;
+  }
+  .home-artist-play-btn {
+    width: 36px;
+    height: 36px;
+    right: 14px;
+    bottom: 60px;
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Light Mode for Home Artists Shelf */
+body.sm-v2[data-theme-mode="light"] .home-artist-card {
+  background: rgba(255, 255, 255, 0.85);
+  border-color: rgba(15, 23, 42, 0.09);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.05);
+}
+body.sm-v2[data-theme-mode="light"] .home-artist-card:hover {
+  background: #ffffff;
+  border-color: color-mix(in srgb, var(--sm-accent, #e11d48) 45%, rgba(15, 23, 42, 0.14));
+  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.1);
+}
+body.sm-v2[data-theme-mode="light"] .home-artist-name {
+  color: #11141d;
+}
+body.sm-v2[data-theme-mode="light"] .home-artist-role {
+  color: #5b6376;
+}
+body.sm-v2[data-theme-mode="light"] .home-artist-avatar-wrap {
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+}
