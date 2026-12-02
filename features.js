@@ -538,6 +538,379 @@
   };
 
   /* =========================================================================
+   * 5B. SPOTIFY-STYLE QUEUE & RECENTLY PLAYED PANEL
+   * ========================================================================= */
+  let activeQueueTab = 'queue';
+  let queueCloseTimer = null;
+  let draggedQueueIndex = -1;
+
+  function renderQueueCoverHtml(track, isCurrentPlaying) {
+    const palette = art[(track.art || 0) % art.length] || art[0];
+    const bgStyle = track.cover
+      ? `background-image:url('${esc(track.cover)}')`
+      : `background:radial-gradient(circle at 68% 25%,${palette[1]}aa,transparent 48%),linear-gradient(145deg,${palette[0]},#15171c)`;
+    const glyph = isCurrentPlaying ? 'Ⅱ' : '▶';
+    return `<span class="q-row-cover ${track.cover ? 'has-img' : ''}" style="${bgStyle}">
+      ${track.cover ? '' : `<i class="q-cover-glyph">${palette[2]}</i>`}
+      <span class="q-cover-play" aria-hidden="true">${glyph}</span>
+    </span>`;
+  }
+
+  function resolveQueueSourceName(upcomingTracks) {
+    if (typeof queueSourceLabel === 'string' && queueSourceLabel.trim()) return queueSourceLabel.trim();
+    if (queuePlaylistId) {
+      const pl = playlistById(queuePlaylistId);
+      if (pl?.name) return pl.name;
+    }
+    const primaryArtists = [...new Set(
+      upcomingTracks.map(t => String(t?.artist || '').split(/,\s*/)[0].trim()).filter(Boolean)
+    )];
+    if (primaryArtists.length === 1 && upcomingTracks.length > 0) return `${primaryArtists[0]} · Популярное`;
+    const activeTrack = activeTrackId ? trackById(activeTrackId) : null;
+    if (activeTrack?.releaseTitle || activeTrack?.album) return activeTrack.releaseTitle || activeTrack.album;
+    return 'Медиатека StevsMedia';
+  }
+
+  function buildQueueRowHtml(track, opts = {}) {
+    const isCurrent = Boolean(opts.isCurrent);
+    const isPlaying = isCurrent && !audio.paused;
+    const isDraggable = Boolean(opts.draggable);
+    const qIdx = Number.isInteger(opts.qIndex) ? opts.qIndex : -1;
+    const verChip = track.versionLabel && track.versionLabel !== 'Original'
+      ? `<em class="queue-version-chip">${esc(track.versionLabel)}</em>`
+      : '';
+    const removeBtn = opts.removable
+      ? `<button type="button" class="q-row-remove" data-q-remove="${qIdx}" title="Убрать из очереди" aria-label="Убрать ${esc(track.title)} из очереди"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>`
+      : '';
+    const dragGrip = isDraggable
+      ? `<span class="q-row-grip" aria-hidden="true" title="Перетащи, чтобы изменить порядок"><svg viewBox="0 0 24 24"><circle cx="9" cy="6.5" r="1.4"></circle><circle cx="15" cy="6.5" r="1.4"></circle><circle cx="9" cy="12" r="1.4"></circle><circle cx="15" cy="12" r="1.4"></circle><circle cx="9" cy="17.5" r="1.4"></circle><circle cx="15" cy="17.5" r="1.4"></circle></svg></span>`
+      : '';
+    return `<div class="q-row ${isCurrent ? 'is-current' : ''} ${isPlaying ? 'is-live' : ''}" role="button" tabindex="0" ${isDraggable ? 'draggable="true"' : ''} data-q-track="${esc(track.id)}" ${qIdx >= 0 ? `data-q-index="${qIdx}"` : ''} ${opts.isManual ? 'data-q-manual="1"' : ''} ${opts.isRecent ? 'data-q-recent="1"' : ''}>
+      ${renderQueueCoverHtml(track, isPlaying)}
+      <div class="q-row-meta">
+        <b class="q-row-title"><span>${esc(track.title)}</span>${verChip}</b>
+        <small class="q-row-artist">${artistLinksHtml(track.artist || 'Локальный файл', 'artist-link q-artist-link')}</small>
+      </div>
+      <div class="q-row-actions">${dragGrip}${removeBtn}</div>
+    </div>`;
+  }
+
+  function drawQueueDrawer() {
+    const queueBox = $('#queueTracks');
+    const recentBox = $('#recentTracks');
+    if (!queueBox || !recentBox) return;
+
+    // 1. Render 'Очередь' tab
+    const activeTrack = activeTrackId ? trackById(activeTrackId) : null;
+    let curPos = activeTrackId ? queue.indexOf(activeTrackId) : queueIndex;
+    if (curPos < 0 && activeTrack && queue.length) {
+      curPos = Math.max(-1, Math.min(queueIndex, queue.length - 1));
+    }
+
+    const upcomingEntries = [];
+    const startIndex = curPos >= 0 ? curPos + 1 : 0;
+    for (let i = startIndex; i < queue.length; i++) {
+      const tr = trackById(queue[i]);
+      if (tr) upcomingEntries.push({ index: i, track: tr });
+    }
+
+    // Separate manually queued items (from "Добавить в очередь") from source queue
+    const manualSet = Array.isArray(manualQueueIds) ? [...manualQueueIds] : [];
+    const manualEntries = [];
+    const sourceEntries = [];
+    for (const entry of upcomingEntries) {
+      const mPos = manualSet.indexOf(entry.track.id);
+      if (mPos >= 0) {
+        manualEntries.push(entry);
+        manualSet.splice(mPos, 1);
+      } else {
+        sourceEntries.push(entry);
+      }
+    }
+
+    let html = '';
+    html += `<div class="q-section">
+      <div class="q-sec-head"><h3 class="q-sec-title">Сейчас играет</h3></div>
+      ${activeTrack
+        ? buildQueueRowHtml(activeTrack, { isCurrent: true, qIndex: curPos })
+        : '<p class="q-empty-note">Сейчас ничего не играет. Выбери трек из медиатеки.</p>'
+      }
+    </div>`;
+
+    if (manualEntries.length) {
+      html += `<div class="q-section">
+        <div class="q-sec-head">
+          <h3 class="q-sec-title">Далее в очереди</h3>
+          <button type="button" class="q-clear-btn" id="qClearManualBtn">Очистить</button>
+        </div>
+        <div class="q-list">
+          ${manualEntries.map(e => buildQueueRowHtml(e.track, { qIndex: e.index, draggable: true, removable: true, isManual: true })).join('')}
+        </div>
+      </div>`;
+    }
+
+    const sourceName = resolveQueueSourceName(sourceEntries.map(e => e.track));
+    const visibleSource = sourceEntries.slice(0, 60);
+    html += `<div class="q-section">
+      <div class="q-sec-head">
+        <h3 class="q-sec-title" title="Далее из: ${esc(sourceName)}">Далее из: ${esc(sourceName)}</h3>
+        ${sourceEntries.length ? '<button type="button" class="q-clear-btn" id="qClearUpcomingBtn">Очистить</button>' : ''}
+      </div>
+      ${visibleSource.length
+        ? `<div class="q-list">${visibleSource.map(e => buildQueueRowHtml(e.track, { qIndex: e.index, draggable: true, removable: true })).join('')}</div>${sourceEntries.length > 60 ? `<p class="q-more-note">И ещё ${sourceEntries.length - 60} трек(ов) в очереди</p>` : ''}`
+        : '<p class="q-empty-note">После этого трека очередь пуста. Добавь треки через меню «•••» → «Добавить в очередь».</p>'
+      }
+    </div>`;
+
+    queueBox.innerHTML = html;
+
+    // Bind clear buttons
+    queueBox.querySelector('#qClearManualBtn')?.addEventListener('click', () => {
+      if (!Array.isArray(manualQueueIds) || !manualQueueIds.length) return;
+      const toRemove = [...manualQueueIds];
+      const basePos = activeTrackId ? queue.indexOf(activeTrackId) : queueIndex;
+      for (let i = queue.length - 1; i > basePos; i--) {
+        const mIdx = toRemove.indexOf(queue[i]);
+        if (mIdx >= 0) {
+          queue.splice(i, 1);
+          toRemove.splice(mIdx, 1);
+        }
+      }
+      manualQueueIds.length = 0;
+      renderNowPlaying();
+      drawQueueDrawer();
+      toast('Добавленные в очередь треки очищены');
+    });
+
+    queueBox.querySelector('#qClearUpcomingBtn')?.addEventListener('click', () => {
+      const basePos = activeTrackId ? queue.indexOf(activeTrackId) : queueIndex;
+      if (basePos >= 0) {
+        queue.splice(basePos + 1);
+      } else {
+        queue.length = 0;
+      }
+      if (Array.isArray(manualQueueIds)) manualQueueIds.length = 0;
+      renderNowPlaying();
+      drawQueueDrawer();
+      toast('Очередь очищена');
+    });
+
+    // Bind queue rows (click to play, remove button, drag-and-drop reorder)
+    queueBox.querySelectorAll('.q-row').forEach(rowEl => {
+      const triggerPlay = () => {
+        const tid = rowEl.dataset.qTrack;
+        if (!tid) return;
+        if (rowEl.classList.contains('is-current')) {
+          playOrToggle(tid, queue.map(trackById).filter(Boolean));
+          return;
+        }
+        const idx = Number(rowEl.dataset.qIndex);
+        if (Number.isInteger(idx) && idx >= 0 && idx < queue.length) {
+          queueIndex = idx;
+        }
+        playTrack(tid, queue.map(trackById).filter(Boolean), true);
+      };
+
+      rowEl.addEventListener('click', event => {
+        if (event.target.closest('[data-artist-name]') || event.target.closest('[data-q-remove]')) return;
+        triggerPlay();
+      });
+      rowEl.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          if (event.target.closest('[data-artist-name]') || event.target.closest('[data-q-remove]')) return;
+          event.preventDefault();
+          triggerPlay();
+        }
+      });
+
+      if (rowEl.draggable) {
+        rowEl.addEventListener('dragstart', event => {
+          draggedQueueIndex = Number(rowEl.dataset.qIndex);
+          rowEl.classList.add('dragging');
+          if (event.dataTransfer) {
+            event.dataTransfer.effectAllowed = 'move';
+            event.dataTransfer.setData('text/plain', String(draggedQueueIndex));
+          }
+        });
+        rowEl.addEventListener('dragend', () => {
+          draggedQueueIndex = -1;
+          queueBox.querySelectorAll('.q-row').forEach(el => el.classList.remove('dragging', 'drop-target'));
+        });
+        rowEl.addEventListener('dragover', event => {
+          if (draggedQueueIndex < 0) return;
+          event.preventDefault();
+          rowEl.classList.add('drop-target');
+        });
+        rowEl.addEventListener('dragleave', () => {
+          rowEl.classList.remove('drop-target');
+        });
+        rowEl.addEventListener('drop', event => {
+          event.preventDefault();
+          rowEl.classList.remove('drop-target');
+          const targetIdx = Number(rowEl.dataset.qIndex);
+          if (draggedQueueIndex < 0 || !Number.isInteger(targetIdx) || draggedQueueIndex === targetIdx) return;
+          if (draggedQueueIndex >= queue.length || targetIdx >= queue.length) return;
+          const [movedId] = queue.splice(draggedQueueIndex, 1);
+          queue.splice(targetIdx, 0, movedId);
+          if (activeTrackId) queueIndex = queue.indexOf(activeTrackId);
+          draggedQueueIndex = -1;
+          renderNowPlaying();
+          drawQueueDrawer();
+        });
+      }
+    });
+
+    queueBox.querySelectorAll('[data-q-remove]').forEach(btn => {
+      btn.addEventListener('click', event => {
+        event.stopPropagation();
+        const idx = Number(btn.dataset.qRemove);
+        if (!Number.isInteger(idx) || idx < 0 || idx >= queue.length) return;
+        const [removedId] = queue.splice(idx, 1);
+        if (Array.isArray(manualQueueIds)) {
+          const mIdx = manualQueueIds.indexOf(removedId);
+          if (mIdx >= 0) manualQueueIds.splice(mIdx, 1);
+        }
+        if (activeTrackId) queueIndex = queue.indexOf(activeTrackId);
+        renderNowPlaying();
+        drawQueueDrawer();
+      });
+    });
+
+    // 2. Render 'Недавно прослушано' tab
+    const recentIds = safeStoredArray('stevsmedia-recently-played-v1');
+    const recentTracks = recentIds.map(trackById).filter(Boolean);
+    if (!recentTracks.length) {
+      recentBox.innerHTML = `<div class="q-section">
+        <p class="q-empty-note">История пуста — здесь появятся треки, которые ты недавно слушал.</p>
+      </div>`;
+    } else {
+      recentBox.innerHTML = `<div class="q-section">
+        <div class="q-list">
+          ${recentTracks.map(t => buildQueueRowHtml(t, { isCurrent: t.id === activeTrackId, isRecent: true })).join('')}
+        </div>
+      </div>`;
+      recentBox.querySelectorAll('.q-row').forEach(rowEl => {
+        const triggerRecentPlay = () => {
+          const tid = rowEl.dataset.qTrack;
+          if (!tid) return;
+          if (tid === activeTrackId && audio.src) {
+            playOrToggle(tid, recentTracks);
+          } else {
+            playTrack(tid, recentTracks, false, { sourceLabel: 'Недавно прослушано' });
+          }
+        };
+        rowEl.addEventListener('click', event => {
+          if (event.target.closest('[data-artist-name]')) return;
+          triggerRecentPlay();
+        });
+        rowEl.addEventListener('keydown', event => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            if (event.target.closest('[data-artist-name]')) return;
+            event.preventDefault();
+            triggerRecentPlay();
+          }
+        });
+      });
+    }
+  }
+
+  function setQueueDrawerTab(tab = 'queue') {
+    activeQueueTab = tab === 'recent' ? 'recent' : 'queue';
+    const qTab = $('#queueTab');
+    const rTab = $('#recentTab');
+    const qBox = $('#queueTracks');
+    const rBox = $('#recentTracks');
+    if (qTab) {
+      qTab.classList.toggle('selected', activeQueueTab === 'queue');
+      qTab.setAttribute('aria-selected', String(activeQueueTab === 'queue'));
+    }
+    if (rTab) {
+      rTab.classList.toggle('selected', activeQueueTab === 'recent');
+      rTab.setAttribute('aria-selected', String(activeQueueTab === 'recent'));
+    }
+    if (qBox) qBox.hidden = activeQueueTab !== 'queue';
+    if (rBox) rBox.hidden = activeQueueTab !== 'recent';
+    drawQueueDrawer();
+  }
+
+  function openQueueDrawer(tab = activeQueueTab) {
+    const drawer = $('#queueDrawer');
+    const btn = $('#queueButton');
+    if (!drawer) return;
+    if (queueCloseTimer) {
+      clearTimeout(queueCloseTimer);
+      queueCloseTimer = null;
+    }
+    const connectPop = $('#connectPopover');
+    if (connectPop && !connectPop.hidden) {
+      connectPop.hidden = true;
+      $('#connectButton')?.setAttribute('aria-expanded', 'false');
+    }
+    drawer.hidden = false;
+    drawer.setAttribute('aria-hidden', 'false');
+    btn?.classList.add('selected');
+    btn?.setAttribute('aria-pressed', 'true');
+    setQueueDrawerTab(tab);
+    requestAnimationFrame(() => drawer.classList.add('open'));
+  }
+
+  function closeQueueDrawer() {
+    const drawer = $('#queueDrawer');
+    const btn = $('#queueButton');
+    if (!drawer || drawer.hidden) return;
+    drawer.classList.remove('open');
+    drawer.setAttribute('aria-hidden', 'true');
+    btn?.classList.remove('selected');
+    btn?.setAttribute('aria-pressed', 'false');
+    if (queueCloseTimer) clearTimeout(queueCloseTimer);
+    queueCloseTimer = setTimeout(() => {
+      if (!drawer.classList.contains('open')) drawer.hidden = true;
+      queueCloseTimer = null;
+    }, 190);
+  }
+
+  function toggleQueueDrawer() {
+    const drawer = $('#queueDrawer');
+    if (!drawer) return;
+    if (drawer.hidden || !drawer.classList.contains('open')) openQueueDrawer(activeQueueTab);
+    else closeQueueDrawer();
+  }
+
+  window.drawQueueDrawer = drawQueueDrawer;
+  window.openQueueDrawer = openQueueDrawer;
+  window.closeQueueDrawer = closeQueueDrawer;
+  window.toggleQueueDrawer = toggleQueueDrawer;
+
+  $('#queueButton')?.addEventListener('click', event => {
+    event.stopPropagation();
+    toggleQueueDrawer();
+  });
+  $('#queueClose')?.addEventListener('click', closeQueueDrawer);
+  $('#queueTab')?.addEventListener('click', () => setQueueDrawerTab('queue'));
+  $('#recentTab')?.addEventListener('click', () => setQueueDrawerTab('recent'));
+
+  window.addEventListener('stevsmedia:track-changed', () => {
+    const drawer = $('#queueDrawer');
+    if (drawer && !drawer.hidden) drawQueueDrawer();
+  });
+  window.addEventListener('stevsmedia:playback-ui', () => {
+    const drawer = $('#queueDrawer');
+    if (drawer && !drawer.hidden) drawQueueDrawer();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    const fs = $('#fullscreenPlayer');
+    const menu = $('#trackActionMenu');
+    const drawer = $('#queueDrawer');
+    if (fs && !fs.hidden) return;
+    if (menu && !menu.hidden) return;
+    if (drawer && !drawer.hidden) {
+      event.preventDefault();
+      closeQueueDrawer();
+    }
+  });
+
+  /* =========================================================================
    * 6. DUAL-CHANNEL WEB AUDIO API CROSSFADE ENGINE (1–12 sec)
    * ========================================================================= */
   const crossfadeStorageKey = 'stevsmedia-crossfade-v1';
