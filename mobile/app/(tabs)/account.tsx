@@ -208,7 +208,7 @@ export default function AccountScreen() {
       >
         {/* Header with Back Button */}
         <View style={styles.navBar}>
-          <Pressable onPress={() => router.navigate('/(tabs)')} style={styles.backBtn} hitSlop={10}>
+          <Pressable onPress={() => (router.canGoBack() ? router.back() : router.navigate('/(tabs)'))} style={styles.backBtn} hitSlop={10}>
             <AppIcon name="back" size={20} color="#ffffff" />
           </Pressable>
           <Text style={styles.headerTitle}>Настройки и профиль</Text>

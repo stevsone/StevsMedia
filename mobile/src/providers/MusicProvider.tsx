@@ -1327,13 +1327,6 @@ export function MusicProvider({ children }: PropsWithChildren) {
             (player as unknown as { setPlaybackRate: (r: number, q?: string) => void }).setPlaybackRate(rate, 'low');
           }
         } catch {}
-        try {
-          player.setActiveForLockScreen(true, {
-            title: track.title,
-            artist: track.artist,
-            albumTitle: track.releaseTitle || track.album,
-          });
-        } catch {}
         if (typeof startAt === 'number' && startAt > 0) {
           setTimeout(() => {
             try {
@@ -1344,6 +1337,13 @@ export function MusicProvider({ children }: PropsWithChildren) {
         if (autoplay) {
           try {
             player.play();
+          } catch {}
+          try {
+            player.setActiveForLockScreen(true, {
+              title: track.title,
+              artist: track.artist,
+              albumTitle: track.releaseTitle || track.album,
+            });
           } catch {}
         } else {
           try {
@@ -1450,9 +1450,22 @@ export function MusicProvider({ children }: PropsWithChildren) {
       if (!row || !isAuthenticatedRef.current) return;
       const myId = localDeviceIdRef.current;
 
-      // Ignore stale remote reads right after we claimed local playback
-      if (row.active_device_id !== myId && Date.now() - lastLocalClaimAtRef.current < 1400) {
+      // Ignore stale remote reads right after we claimed local playback (6s grace window)
+      if (row.active_device_id !== myId && Date.now() - lastLocalClaimAtRef.current < 6000) {
         return;
+      }
+      // Never let an older or paused remote row hijack active local playback on this phone!
+      if (row.active_device_id !== myId) {
+        const rowUpdatedMs = Date.parse(row.updated_at || row.position_updated_at || '');
+        const isStaleComparedToClaim =
+          lastLocalClaimAtRef.current > 0 &&
+          (!Number.isFinite(rowUpdatedMs) || rowUpdatedMs <= lastLocalClaimAtRef.current + 1500);
+        const isOldRow = !Number.isFinite(rowUpdatedMs) || Date.now() - rowUpdatedMs > 25000;
+        if (statusRef.current.playing && (!row.is_playing || isStaleComparedToClaim || isOldRow)) {
+          // Re-assert this phone as the active device in Supabase so stale browser rows never pause us
+          void pushLocalPlayback(true, { isPlaying: true });
+          return;
+        }
       }
       // Ignore our own unacknowledged remote command echo for 1.8s
       if (

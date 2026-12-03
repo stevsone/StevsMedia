@@ -66,7 +66,7 @@ export function ProfileDrawer() {
 
   const closeAnd = (fn: () => void) => {
     setProfileDrawerOpen(false);
-    setTimeout(fn, 120);
+    setTimeout(fn, 220);
   };
 
   const shareInvite = async (customText?: string) => {
@@ -108,7 +108,7 @@ export function ProfileDrawer() {
               {/* Top Profile + Add Account Card */}
               <View style={styles.profileCard}>
                 <Pressable
-                  onPress={() => closeAnd(() => router.navigate('/(tabs)/account'))}
+                  onPress={() => closeAnd(() => router.push('/settings' as never))}
                   style={({ pressed }) => [styles.profileMainRow, pressed && styles.pressed]}
                 >
                   <Image
@@ -129,7 +129,7 @@ export function ProfileDrawer() {
                 <View style={styles.profileDivider} />
 
                 <Pressable
-                  onPress={() => closeAnd(() => router.navigate('/(tabs)/account'))}
+                  onPress={() => closeAnd(() => router.push('/settings' as never))}
                   style={({ pressed }) => [styles.addAccountRow, pressed && styles.pressed]}
                 >
                   <View style={styles.addAccountCircle}>
@@ -190,7 +190,7 @@ export function ProfileDrawer() {
                 </Pressable>
 
                 <Pressable
-                  onPress={() => closeAnd(() => router.navigate('/(tabs)/account'))}
+                  onPress={() => closeAnd(() => router.push('/settings' as never))}
                   style={({ pressed }) => [styles.menuRow, pressed && styles.pressed]}
                 >
                   <View style={styles.menuIconWrap}>

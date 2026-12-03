@@ -77,6 +77,7 @@ export default function RootLayout() {
             <Stack.Screen name="release/[key]" />
             <Stack.Screen name="artist/[name]" />
             <Stack.Screen name="playlist/[id]" />
+            <Stack.Screen name="settings" />
           </Stack>
           <ProfileDrawer />
           <CreateSheet />

@@ -14778,3 +14778,158 @@ body.sm-v2[data-theme-mode="light"] .settings-nav-arrow {
   border-color: rgba(15, 23, 42, 0.1);
   color: #0f172a;
 }
+
+/* ============================================================================
+ * StevsMedia v160 — Zero-Overlap Flex Topbar (Safari/iPad), Refined Guest Bar & Curated Strip
+ * ============================================================================ */
+@media (min-width: 768px) {
+  body.sm-v2 .topbar {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 12px !important;
+  }
+  body.sm-v2 .topbar-left {
+    flex: 0 0 auto !important;
+    min-width: 0 !important;
+  }
+  body.sm-v2 .topbar-center {
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    transform: none !important;
+    flex: 1 1 280px !important;
+    width: auto !important;
+    min-width: 180px !important;
+    max-width: 500px !important;
+    margin: 0 auto !important;
+  }
+  body.sm-v2 .topbar-right {
+    flex: 0 0 auto !important;
+    margin-left: 0 !important;
+    gap: 8px !important;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1280px) {
+  body.sm-v2 .web-download-cta {
+    padding: 0 11px !important;
+    font-size: 12px !important;
+    gap: 6px !important;
+  }
+  body.sm-v2 .web-brand-pill .web-brand-tag {
+    display: none !important;
+  }
+  body.sm-v2 .guest-header-signup {
+    padding: 0 10px !important;
+    font-size: 12.5px !important;
+  }
+  body.sm-v2 .guest-header-login {
+    padding: 0 14px !important;
+    font-size: 12.5px !important;
+  }
+}
+
+/* Prevent «Моя медиатека» title clipping in left sidebar */
+body.sm-v2 .library-head {
+  gap: 6px !important;
+}
+body.sm-v2 .library-title-group {
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+}
+body.sm-v2 .library-title-group .side-label {
+  font-size: 13.5px !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+/* Refined Guest Preview Bar: regular clean font weight & zero button clipping */
+.guest-preview-bar {
+  flex-wrap: wrap !important;
+  gap: 10px 16px !important;
+  padding: 12px 18px !important;
+  min-height: 68px !important;
+}
+.guest-preview-copy {
+  flex: 1 1 260px !important;
+  min-width: 0 !important;
+}
+.guest-preview-kicker {
+  font-weight: 600 !important;
+  font-size: 10px !important;
+  letter-spacing: 0.12em !important;
+  color: rgba(255, 255, 255, 0.72) !important;
+}
+.guest-preview-copy p {
+  font-weight: 400 !important;
+  font-size: 13px !important;
+  line-height: 1.4 !important;
+  color: rgba(244, 246, 250, 0.92) !important;
+}
+.guest-preview-actions {
+  flex-wrap: nowrap !important;
+  flex-shrink: 0 !important;
+  gap: 8px !important;
+}
+.guest-preview-google,
+.guest-preview-signup {
+  height: 38px !important;
+  padding: 0 15px !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  white-space: nowrap !important;
+}
+
+/* Clean, Zero-Animation Curated Quick-Mixes Strip at Top of Home */
+.home-curated-strip {
+  padding: 6px 0 12px;
+}
+.home-curated-pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 2px;
+}
+.home-curated-pills::-webkit-scrollbar {
+  display: none;
+}
+.home-curated-pill {
+  flex: none;
+  height: 34px;
+  padding: 0 15px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e5e8f0;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.home-curated-pill:hover {
+  background: rgba(255, 255, 255, 0.13);
+  color: #ffffff;
+}
+.home-curated-pill.is-accent {
+  background: var(--sm-accent, #e11d48);
+  border-color: transparent;
+  color: #ffffff;
+}
+body.sm-v2[data-theme-mode="light"] .home-curated-pill {
+  background: rgba(15, 23, 42, 0.06);
+  border-color: rgba(15, 23, 42, 0.1);
+  color: #1e293b;
+}
+body.sm-v2[data-theme-mode="light"] .home-curated-pill.is-accent {
+  background: var(--sm-accent, #e11d48);
+  color: #ffffff;
+}
+body.sm-v2 .first-rail {
+  margin-top: 8px !important;
+}

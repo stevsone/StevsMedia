@@ -193,13 +193,21 @@ export default function HomeScreen() {
           })}
         </ScrollView>
 
-        {!isAuthenticated && (
+        {!isAuthenticated ? (
           <Pressable
             onPress={() => setAuthGateContext({ action: 'play' })}
             style={({ pressed }) => [styles.guestLoginPill, pressed && styles.pressed]}
             accessibilityLabel="Войти в аккаунт"
           >
             <Text style={styles.guestLoginPillText}>Войти</Text>
+          </Pressable>
+        ) : (
+          <Pressable
+            onPress={() => router.push('/settings' as never)}
+            style={({ pressed }) => [styles.settingsGearBtn, pressed && styles.pressed]}
+            accessibilityLabel="Настройки"
+          >
+            <AppIcon name="settings" size={20} color="#e5e7eb" />
           </Pressable>
         )}
       </View>
@@ -513,6 +521,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 15,
     borderRadius: 999,
     backgroundColor: '#ffffff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  settingsGearBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
     alignItems: 'center',
     justifyContent: 'center',
   },
