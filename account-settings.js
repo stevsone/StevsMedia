@@ -2755,8 +2755,22 @@
           </label>
         </header>
 
+        <nav class="settings-nav-bar" aria-label="Разделы настроек">
+          <div class="settings-nav-track" id="settingsNavTrack">
+            <button type="button" class="settings-nav-pill active" data-st-jump="st-sec-account">Аккаунт</button>
+            <button type="button" class="settings-nav-pill" data-st-jump="st-sec-appearance">Оформление</button>
+            <button type="button" class="settings-nav-pill" data-st-jump="st-sec-scale">Масштаб</button>
+            <button type="button" class="settings-nav-pill" data-st-jump="st-sec-audio">Звук</button>
+            <button type="button" class="settings-nav-pill" data-st-jump="st-sec-eq">Эквалайзер</button>
+            <button type="button" class="settings-nav-pill" data-st-jump="st-sec-library">Медиатека</button>
+            <button type="button" class="settings-nav-pill" data-st-jump="st-sec-privacy">Приватность</button>
+            <button type="button" class="settings-nav-pill" data-st-jump="st-sec-storage">Хранилище</button>
+          </div>
+          <button type="button" class="settings-nav-arrow" id="settingsNavNext" aria-label="Прокрутить разделы вправо" title="Дальше">→</button>
+        </nav>
+
         <!-- 1. ACCOUNT & CONNECT -->
-        <section class="settings-card settings-card-hero" data-st-group="account" data-settings-section="аккаунт вход профиль google connect устройства регистрация">
+        <section class="settings-card settings-card-hero" id="st-sec-account" data-st-group="account" data-settings-section="аккаунт вход профиль google connect устройства регистрация">
           <div class="settings-card-head">
             <div class="st-card-title-group">
               <span class="st-card-icon">${stIcons.account}</span>
@@ -2795,7 +2809,7 @@
         </section>
 
         <!-- 2. APPEARANCE, 4 THEMES (INCLUDING LIGHT MODE!), ACCENT & GLASS -->
-        <section class="settings-card" data-st-group="appearance" data-settings-section="внешний вид тема светлая тёмная ночная графит цвет акцент стекло палитра">
+        <section class="settings-card" id="st-sec-appearance" data-st-group="appearance" data-settings-section="внешний вид тема светлая тёмная ночная графит цвет акцент стекло палитра">
           <div class="settings-card-head">
             <div class="st-card-title-group">
               <span class="st-card-icon">${stIcons.palette}</span>
@@ -2858,7 +2872,7 @@
         </section>
 
         <!-- 3. INTERFACE SCALE -->
-        <section class="settings-card" data-st-group="appearance" data-settings-section="масштаб размер шрифт интерфейс зум">
+        <section class="settings-card" id="st-sec-scale" data-st-group="appearance" data-settings-section="масштаб размер шрифт интерфейс зум">
           <div class="st-card-title-group">
             <span class="st-card-icon">${stIcons.scale}</span>
             <div>
@@ -2894,7 +2908,7 @@
         </section>
 
         <!-- 4. PLAYBACK & AUDIO QUALITY -->
-        <section class="settings-card" data-st-group="audio" data-settings-section="воспроизведение звук кроссфейд плавный переход качество моно громкость">
+        <section class="settings-card" id="st-sec-audio" data-st-group="audio" data-settings-section="воспроизведение звук кроссфейд плавный переход качество моно громкость">
           <div class="st-card-title-group">
             <span class="st-card-icon">${stIcons.sound}</span>
             <div>
@@ -2971,7 +2985,7 @@
         </section>
 
         <!-- 5. LIVE 6-BAND WEB AUDIO EQUALIZER -->
-        <section class="settings-card" data-st-group="audio" data-settings-section="эквалайзер бас частоты eq звук">
+        <section class="settings-card" id="st-sec-eq" data-st-group="audio" data-settings-section="эквалайзер бас частоты eq звук">
           <div class="settings-card-head">
             <div class="st-card-title-group">
               <span class="st-card-icon">${stIcons.eq}</span>
@@ -3006,7 +3020,7 @@
         </section>
 
         <!-- 6. LIBRARY & PINS -->
-        <section class="settings-card" data-st-group="library" data-settings-section="моя медиатека закреп плейлисты компактный импорт">
+        <section class="settings-card" id="st-sec-library" data-st-group="library" data-settings-section="моя медиатека закреп плейлисты компактный импорт">
           <div class="st-card-title-group">
             <span class="st-card-icon">${stIcons.library}</span>
             <div>
@@ -3049,7 +3063,7 @@
         </section>
 
         <!-- 7. PRIVACY, DISPLAY & PROFILE VISIBILITY -->
-        <section class="settings-card" data-st-group="system" data-settings-section="приватность уведомления вид профиль история">
+        <section class="settings-card" id="st-sec-privacy" data-st-group="system" data-settings-section="приватность уведомления вид профиль история">
           <div class="st-card-title-group">
             <span class="st-card-icon">${stIcons.shield}</span>
             <div>
@@ -3114,7 +3128,7 @@
         </section>
 
         <!-- 8. STORAGE & GITHUB UPDATES -->
-        <section class="settings-card" data-st-group="system" data-settings-section="хранилище кеш офлайн обновления github версия">
+        <section class="settings-card" id="st-sec-storage" data-st-group="system" data-settings-section="хранилище кеш офлайн обновления github версия">
           <div class="st-card-title-group">
             <span class="st-card-icon">${stIcons.cloud}</span>
             <div>
@@ -3164,6 +3178,59 @@
   window.renderSettingsPage = renderSettingsPage;
 
   function wireSettingsEvents(root) {
+    const navTrack = root.querySelector('#settingsNavTrack');
+    const navPills = [...root.querySelectorAll('[data-st-jump]')];
+    const setActivePill = targetId => {
+      navPills.forEach(p => {
+        const active = p.dataset.stJump === targetId;
+        p.classList.toggle('active', active);
+        if (active && navTrack) {
+          const left = p.offsetLeft - Math.max(0, (navTrack.clientWidth - p.offsetWidth) / 2);
+          navTrack.scrollTo({ left, behavior: 'smooth' });
+        }
+      });
+    };
+    navPills.forEach(pill => {
+      pill.onclick = () => {
+        const searchEl = root.querySelector('#settingsSearchInput');
+        if (searchEl && searchEl.value) {
+          searchEl.value = '';
+          root.querySelectorAll('.settings-card').forEach(c => { c.hidden = false; });
+        }
+        const sec = root.querySelector(`#${CSS.escape(pill.dataset.stJump)}`);
+        setActivePill(pill.dataset.stJump);
+        if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
+    });
+    root.querySelector('#settingsNavNext')?.addEventListener('click', () => {
+      if (!navTrack) return;
+      const atEnd = navTrack.scrollLeft + navTrack.clientWidth >= navTrack.scrollWidth - 8;
+      navTrack.scrollTo({ left: atEnd ? 0 : navTrack.scrollLeft + 210, behavior: 'smooth' });
+    });
+    const scrollHost = document.querySelector('.main-area');
+    if (scrollHost && navPills.length) {
+      if (window._stSettingsScrollHandler) {
+        scrollHost.removeEventListener('scroll', window._stSettingsScrollHandler);
+      }
+      let rafTick = 0;
+      window._stSettingsScrollHandler = () => {
+        if (!document.querySelector('#page-settings')?.classList.contains('active') || rafTick) return;
+        rafTick = requestAnimationFrame(() => {
+          rafTick = 0;
+          const hostTop = scrollHost.getBoundingClientRect().top + 96;
+          let currentId = navPills[0].dataset.stJump;
+          for (const p of navPills) {
+            const sec = root.querySelector(`#${CSS.escape(p.dataset.stJump)}`);
+            if (sec && !sec.hidden && sec.getBoundingClientRect().top <= hostTop) {
+              currentId = p.dataset.stJump;
+            }
+          }
+          navPills.forEach(p => p.classList.toggle('active', p.dataset.stJump === currentId));
+        });
+      };
+      scrollHost.addEventListener('scroll', window._stSettingsScrollHandler, { passive: true });
+    }
+
     root.querySelector('#settingsSearchInput')?.addEventListener('input', e => {
       const q = e.currentTarget.value.trim().toLocaleLowerCase('ru');
       root.querySelectorAll('.settings-card').forEach(card => {
@@ -3291,7 +3358,10 @@
       }
       savePrefs();
     });
-    root.querySelector('#stImportAudioBtn')?.addEventListener('click', () => $('#localAudioUpload')?.click());
+    root.querySelector('#stImportAudioBtn')?.addEventListener('click', () => {
+      if (typeof window.triggerStevsAudioImport === 'function') window.triggerStevsAudioImport();
+      else $('#localAudioUpload')?.click();
+    });
     root.querySelectorAll('[data-st-pin]').forEach(chip => {
       chip.onclick = () => {
         if (typeof toggleLibraryItemPin === 'function') {

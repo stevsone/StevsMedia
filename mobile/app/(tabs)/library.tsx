@@ -40,11 +40,17 @@ export default function LibraryScreen() {
     offlineTrackIds,
     toggleOfflineCollection,
     weeklyTracks,
+    importAudio,
   } = useMusic();
 
   const [tab, setTab] = useState<TabKind>('all');
   const [showSearch, setShowSearch] = useState(false);
   const [query, setQuery] = useState('');
+
+  const localDeviceTracks = useMemo(
+    () => allTracks.filter((t) => String(t.id).startsWith('local-')),
+    [allTracks]
+  );
 
   const favTracks = useMemo(
     () => allSearchableTracks.filter((t) => favorites.includes(t.id)),
@@ -79,6 +85,14 @@ export default function LibraryScreen() {
         </Pressable>
         <Text style={styles.pageTitle}>Моя медиатека</Text>
         <View style={styles.topActions}>
+          <Pressable
+            onPress={() => void importAudio()}
+            style={styles.iconActionBtn}
+            hitSlop={8}
+            accessibilityLabel="Добавить файлы с устройства"
+          >
+            <AppIcon name="upload" size={21} color={theme.white} />
+          </Pressable>
           <Pressable onPress={() => setShowSearch((v) => !v)} style={styles.iconActionBtn} hitSlop={8}>
             <AppIcon name="search" size={22} color={showSearch ? accentColor : theme.white} />
           </Pressable>
@@ -207,6 +221,26 @@ export default function LibraryScreen() {
         </View>
       ) : (
         <View style={styles.listSection}>
+          {/* Device Files Import Row */}
+          {tab === 'all' && (!q || 'файлы с устройства локальные импорт'.includes(q)) && (
+            <Pressable
+              onPress={() => void importAudio()}
+              style={({ pressed }) => [styles.itemRow, pressed && styles.pressed]}
+            >
+              <View style={[styles.itemThumb, { backgroundColor: '#171923', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' }]}>
+                <AppIcon name="upload" size={22} color={accentColor} />
+              </View>
+              <View style={styles.itemInfo}>
+                <Text style={styles.itemTitle}>Файлы с устройства</Text>
+                <Text style={styles.itemSub}>
+                  {localDeviceTracks.length > 0
+                    ? `Добавлено: ${trackCountLabel(localDeviceTracks.length)} · Нажми, чтобы добавить ещё`
+                    : 'Открыть MP3, WAV, FLAC, M4A на телефоне'}
+                </Text>
+              </View>
+            </Pressable>
+          )}
+
           {/* Liked Songs Pinned Row */}
           {(tab === 'all' || tab === 'playlists') && (!q || 'любимые треки'.includes(q)) && (
             <Pressable
