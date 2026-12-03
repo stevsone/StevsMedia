@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { Image, Modal, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { MusicTrack } from '../src/data/tracks';
@@ -21,7 +21,7 @@ type TrackRowProps = {
   onToggleHide?: () => void;
 };
 
-export function TrackRow({
+export const TrackRow = memo(function TrackRow({
   track,
   index,
   active,
@@ -156,7 +156,8 @@ export function TrackRow({
         </View>
       </Pressable>
 
-      <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
+      {menuOpen && (
+      <Modal visible transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
         <Pressable style={styles.menuBackdrop} onPress={() => setMenuOpen(false)}>
           <Pressable style={styles.menuCard} onPress={() => {}}>
             <View style={styles.menuTrackHead}>
@@ -251,9 +252,10 @@ export function TrackRow({
           </Pressable>
         </Pressable>
       </Modal>
+      )}
     </>
   );
-}
+});
 
 function MenuAction({
   icon,

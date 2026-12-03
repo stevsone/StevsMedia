@@ -141,8 +141,6 @@ type PersistedState = {
 type MusicContextValue = {
   current: MusicTrack | null;
   playing: boolean;
-  progress: number;
-  duration: number;
   volume: number;
   queue: MusicTrack[];
   queueIndex: number;
@@ -349,9 +347,13 @@ function weeklyHashMobile(str: string): number {
 }
 
 const MusicContext = createContext<MusicContextValue | null>(null);
+const PlaybackProgressContext = createContext<{ progress: number; duration: number }>({
+  progress: 0,
+  duration: 0,
+});
 
 export function MusicProvider({ children }: PropsWithChildren) {
-  const player = useAudioPlayer(null, { updateInterval: 350 });
+  const player = useAudioPlayer(null, { updateInterval: 500 });
   const status = useAudioPlayerStatus(player);
 
   const [currentId, setCurrentId] = useState<string | null>(null);
@@ -1631,8 +1633,8 @@ export function MusicProvider({ children }: PropsWithChildren) {
       )
       .subscribe();
 
-    const presenceTimer = setInterval(() => void sendPresence(), 10000);
-    const pollTimer = setInterval(() => void fetchConnectState(), 2000);
+    const presenceTimer = setInterval(() => void sendPresence(), 15000);
+    const pollTimer = setInterval(() => void fetchConnectState(), 6000);
 
     const appSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
@@ -1661,12 +1663,12 @@ export function MusicProvider({ children }: PropsWithChildren) {
     };
   }, [userId, localDeviceId, sendPresence, fetchConnectState, handleRemotePlaybackRow]);
 
-  // Smooth 250ms remote progress ticker when controlling MacBook / Web
+  // Smooth 500ms remote progress ticker when controlling MacBook / Web
   useEffect(() => {
     if (!isRemoteControlling || !remoteState?.is_playing) return;
     const timer = setInterval(() => {
       setRemotePosSec(interpolatedPosition(remoteStateRef.current));
-    }, 250);
+    }, 500);
     return () => clearInterval(timer);
   }, [isRemoteControlling, remoteState?.is_playing]);
 
@@ -2445,12 +2447,15 @@ export function MusicProvider({ children }: PropsWithChildren) {
     ? Boolean(remoteState?.is_playing)
     : Boolean(status.playing);
 
+  const progressValue = useMemo(
+    () => ({ progress: effectiveProgress, duration: effectiveDuration }),
+    [effectiveProgress, effectiveDuration]
+  );
+
   const value = useMemo<MusicContextValue>(
     () => ({
       current,
       playing: effectivePlaying,
-      progress: effectiveProgress,
-      duration: effectiveDuration,
       volume,
       queue,
       queueIndex,
@@ -2564,8 +2569,6 @@ export function MusicProvider({ children }: PropsWithChildren) {
     [
       current,
       effectivePlaying,
-      effectiveProgress,
-      effectiveDuration,
       volume,
       queue,
       queueIndex,
@@ -2664,11 +2667,21 @@ export function MusicProvider({ children }: PropsWithChildren) {
     ]
   );
 
-  return <MusicContext.Provider value={value}>{children}</MusicContext.Provider>;
+  return (
+    <MusicContext.Provider value={value}>
+      <PlaybackProgressContext.Provider value={progressValue}>
+        {children}
+      </PlaybackProgressContext.Provider>
+    </MusicContext.Provider>
+  );
 }
 
 export function useMusic() {
   const value = useContext(MusicContext);
   if (!value) throw new Error('useMusic must be used within MusicProvider');
   return value;
+}
+
+export function usePlaybackProgress() {
+  return useContext(PlaybackProgressContext);
 }

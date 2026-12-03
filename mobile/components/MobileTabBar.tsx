@@ -3,9 +3,19 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Tabs } from 'expo-router';
 import type { ComponentProps } from 'react';
-import { useMusic } from '../src/providers/MusicProvider';
+import { useMusic, usePlaybackProgress } from '../src/providers/MusicProvider';
 import { accentTextColor, hexToRgba, theme } from '../src/theme';
 import { AppIcon, IconName, SmLogoMark } from './Icons';
+
+function MiniPlayerProgressBar({ fillColor }: { fillColor: string }) {
+  const { progress, duration } = usePlaybackProgress();
+  const pct = duration > 0 ? Math.min(100, (progress / duration) * 100) : 0;
+  return (
+    <View style={styles.progressTrack}>
+      <View style={[styles.progressFill, { width: `${pct}%`, backgroundColor: fillColor }]} />
+    </View>
+  );
+}
 
 type MobileTabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 
@@ -29,8 +39,6 @@ export function MobileTabBar({ state, navigateToTab }: MobileTabBarProps) {
   const {
     current,
     playing,
-    progress,
-    duration,
     favorites,
     accentColor,
     toggle,
@@ -48,7 +56,6 @@ export function MobileTabBar({ state, navigateToTab }: MobileTabBarProps) {
     toastText,
   } = useMusic();
 
-  const pct = duration > 0 ? Math.min(100, (progress / duration) * 100) : 0;
   const liked = Boolean(current && favorites.includes(current.id));
   const currentRouteName = state.routes[state.index]?.name;
 
@@ -182,14 +189,7 @@ export function MobileTabBar({ state, navigateToTab }: MobileTabBarProps) {
             <AppIcon name={playing ? 'pause' : 'play'} size={21} color="#ffffff" />
           </Pressable>
 
-          <View style={styles.progressTrack}>
-            <View
-              style={[
-                styles.progressFill,
-                { width: `${pct}%`, backgroundColor: isRemoteControlling ? accentColor : '#ffffff' },
-              ]}
-            />
-          </View>
+          <MiniPlayerProgressBar fillColor={isRemoteControlling ? accentColor : '#ffffff'} />
         </View>
       )}
 

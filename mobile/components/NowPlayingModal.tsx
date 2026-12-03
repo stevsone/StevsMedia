@@ -3,21 +3,26 @@ import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowD
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { useMusic } from '../src/providers/MusicProvider';
+import { useMusic, usePlaybackProgress } from '../src/providers/MusicProvider';
 import { accentTextColor, formatSec, hexToRgba, theme } from '../src/theme';
 import { AppIcon } from './Icons';
 
 export function NowPlayingModal() {
+  const { current, playerSheetOpen } = useMusic();
+  if (!current || !playerSheetOpen) return null;
+  return <NowPlayingModalBody />;
+}
+
+function NowPlayingModalBody() {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
+  const { progress, duration } = usePlaybackProgress();
   const {
     current,
     allTracks,
     queue,
     queueIndex,
     playing,
-    progress,
-    duration,
     favorites,
     shuffleMode,
     repeatMode,

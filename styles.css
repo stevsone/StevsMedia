@@ -14556,3 +14556,61 @@ body.sm-v2[data-theme-mode="light"] .recap-toggle-pill > span:first-child {
     flex-direction: column;
   }
 }
+
+/* ============================================================================
+ * StevsMedia v158 — High-FPS Scroll & Zero-Lag Mobile/Android GPU Optimization
+ * ============================================================================ */
+.track-row {
+  content-visibility: auto;
+  contain-intrinsic-size: 62px;
+}
+
+.home-media-card,
+.home-artist-card,
+.quick-card {
+  contain: layout style;
+}
+
+@media (max-width: 900px), (hover: none) and (pointer: coarse) {
+  #ambientBackdrop,
+  .artist-hero-fog,
+  .artist-about-card-fog,
+  .fav-live-art::before,
+  .fav-live-art::after,
+  .fs-player-aura {
+    animation: none !important;
+    filter: none !important;
+  }
+
+  #ambientBackdrop {
+    opacity: 0.14 !important;
+  }
+
+  .topbar,
+  .player-bar,
+  .mobile-nav,
+  .now-playing-panel,
+  .queue-drawer,
+  .search-popover,
+  .connect-popover,
+  .context-menu {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  .topbar {
+    background: rgba(10, 11, 15, 0.97) !important;
+  }
+
+  .player-bar,
+  .mobile-nav {
+    background: rgba(14, 15, 20, 0.98) !important;
+  }
+
+  .home-media-card,
+  .home-artist-card,
+  .quick-card,
+  .track-row {
+    will-change: auto !important;
+  }
+}

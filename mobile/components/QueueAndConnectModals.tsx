@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useMusic } from '../src/providers/MusicProvider';
+import { useMusic, usePlaybackProgress } from '../src/providers/MusicProvider';
 import { formatSec, hexToRgba, theme } from '../src/theme';
 import { AppIcon, IconName } from './Icons';
 
@@ -11,10 +11,16 @@ function iconForKind(kind: 'mobile' | 'mac' | 'windows' | 'web'): IconName {
 }
 
 export function QueueAndConnectModals() {
+  const { queueSheetOpen, connectSheetOpen } = useMusic();
+  if (!queueSheetOpen && !connectSheetOpen) return null;
+  return <QueueAndConnectModalsBody />;
+}
+
+function QueueAndConnectModalsBody() {
+  const { progress } = usePlaybackProgress();
   const {
     current,
     playing,
-    progress,
     queue,
     queueIndex,
     recentTracks,

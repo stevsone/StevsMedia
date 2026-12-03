@@ -41,6 +41,12 @@ function getQuarterShort(now = new Date()): string {
 }
 
 export function RecapStoriesModal() {
+  const { recapModalPeriod } = useMusic();
+  if (!recapModalPeriod) return null;
+  return <RecapStoriesModalBody />;
+}
+
+function RecapStoriesModalBody() {
   const insets = useSafeAreaInsets();
   const {
     recapModalPeriod,
