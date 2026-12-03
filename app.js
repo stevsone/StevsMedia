@@ -2142,6 +2142,24 @@ $('#libraryTrackMenu').querySelectorAll('[data-track-view]').forEach(b=>b.onclic
 
 document.addEventListener('click',e=>{if(!e.target.closest('#libraryTrackMenu')&&!e.target.closest('#libraryTrackSort')){$('#libraryTrackMenu').hidden=true;$('#libraryTrackSort').setAttribute('aria-expanded','false');}});
 $$('[data-playlist]').forEach(b=>b.onclick=()=>playTrack(allTracks()[0].id));
+$$('[data-home-mix]').forEach(btn=>btn.onclick=()=>{
+  const kind=btn.dataset.homeMix;
+  const pool=allTracks();
+  if(!pool.length){toast('Каталог пока пуст.');return;}
+  if(kind==='weekly'){
+    const w=buildWeeklyDiscoveriesPlaylist();
+    const wTracks=(w.trackIds||[]).map(trackById).filter(Boolean);
+    if(wTracks.length)toggleContextPlayback(wTracks,{playlistId:weeklyDiscoveriesId,contextKey:`playlist:${weeklyDiscoveriesId}`,sourceLabel:'Открытия недели'});
+    else{openPlaylistId=weeklyDiscoveriesId;setPage('playlist');}
+    return;
+  }
+  let list=pool,label='Все треки';
+  if(kind==='night'){list=pool.filter(t=>(Number(t.year)||2020)>=2020);label='Ночной драйв';}
+  else if(kind==='classic'){list=pool.filter(t=>(Number(t.year)||2020)<=2018);label='Классика 2014–2018';}
+  else if(kind==='collabs'){list=pool.filter(t=>String(t.artist||'').includes(','));label='Коллаборации';}
+  if(!list.length)list=pool;
+  toggleContextPlayback(list,{contextKey:`mix:${kind}`,sourceLabel:label});
+});
 $('#createPlaylist').onclick=()=>{if(typeof window.requireStevsAuth==='function'&&!window.requireStevsAuth({action:'playlist'}))return;createItemKind='playlist';const h=$('#playlistDialog h2');if(h)h.textContent='Создать плейлист';$('#libraryMoreMenu').hidden=true;$('#playlistDialog').showModal();};
 let createItemKind='playlist';
 $('#createFolderBtn')?.addEventListener('click',()=>{if(typeof window.requireStevsAuth==='function'&&!window.requireStevsAuth({action:'playlist'}))return;createItemKind='folder';const h=$('#playlistDialog h2');if(h)h.textContent='Создать папку';$('#libraryMoreMenu').hidden=true;$('#playlistDialog').showModal();});
@@ -2571,4 +2589,4 @@ window.stevsPlayerApi={
 const hasSavedAuth=(()=>{try{const s=JSON.parse(localStorage.getItem('stevsmedia-auth-session')||'null');if(s?.access_token&&s?.user?.id)return true;const p=JSON.parse(localStorage.getItem('stevsmedia-user-profile-v1')||'null');return Boolean(p?.signedIn&&p?.email&&p.email!=='stevsone@stevsmedia.app');}catch{return false;}})();
 const rememberedTrackId=hasSavedAuth?localStorage.getItem('stevsmedia-current-track-v1'):null;if(rememberedTrackId){const rememberedTrack=trackById(rememberedTrackId);if(rememberedTrack){queue=allTracks().map(t=>t.id);queueBase=[...queue];queueIndex=queue.indexOf(rememberedTrack.id);setCurrentTrack(rememberedTrack);if(rememberedTrack.src&&!/^(?:blob:|data:)/i.test(rememberedTrack.src)){audio.src=new URL(rememberedTrack.src,document.baseURI).href;audio.load();audio.pause();applyTrackRate(audio,rememberedTrack);}}}
 void initializeCloudSession();
-if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./service-worker.js?v=159').catch(()=>{});
+if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./service-worker.js?v=160').catch(()=>{});
