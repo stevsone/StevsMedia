@@ -230,6 +230,35 @@ function getArtistProfileData(name,tracks){
     ]
   };
 }
+function artistSocialIconSvg(id){
+  if(id==='spotify')return '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.58 14.42a.75.75 0 0 1-1.03.25c-2.82-1.72-6.37-2.11-10.55-1.15a.75.75 0 0 1-.33-1.46c4.58-1.05 8.5-.6 11.66 1.33a.75.75 0 0 1 .25 1.03Zm1.22-2.72a.94.94 0 0 1-1.29.31c-3.23-1.99-8.15-2.56-11.97-1.4a.94.94 0 0 1-.55-1.8c4.36-1.32 9.79-.68 13.5 1.6a.94.94 0 0 1 .31 1.29Zm.11-2.83c-3.87-2.3-10.26-2.51-13.96-1.39a1.12 1.12 0 1 1-.65-2.15c4.25-1.29 11.31-1.04 15.77 1.61a1.12 1.12 0 0 1-1.16 1.93Z"/></svg>';
+  if(id==='youtube')return '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M21.6 7.2a2.75 2.75 0 0 0-1.94-1.95C17.95 4.8 12 4.8 12 4.8s-5.95 0-7.66.45A2.75 2.75 0 0 0 2.4 7.2 28.8 28.8 0 0 0 1.95 12c0 1.63.16 3.24.45 4.8a2.75 2.75 0 0 0 1.94 1.95c1.71.45 7.66.45 7.66.45s5.95 0 7.66-.45a2.75 2.75 0 0 0 1.94-1.95c.3-1.56.45-3.17.45-4.8 0-1.63-.15-3.24-.45-4.8ZM10 15.2V8.8l5.3 3.2-5.3 3.2Z"/></svg>';
+  if(id==='instagram')return '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"></rect><circle cx="12" cy="12" r="4"></circle><circle cx="17.3" cy="6.7" r="1" fill="currentColor" stroke="none"></circle></svg>';
+  if(id==='soundcloud')return '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M18.1 10.6c-.34 0-.67.07-.97.2a4.6 4.6 0 0 0-4.53-3.8c-.48 0-.94.08-1.37.22-.22.07-.33.2-.33.43v8.1c0 .25.2.45.45.45h6.75a2.8 2.8 0 1 0 0-5.6ZM9.6 8.3a.55.55 0 0 0-.55.55v6.8a.55.55 0 1 0 1.1 0v-6.8a.55.55 0 0 0-.55-.55Zm-2.1 1.3a.55.55 0 0 0-.55.55v5.5a.55.55 0 1 0 1.1 0v-5.5a.55.55 0 0 0-.55-.55Zm-2.1 1.4a.55.55 0 0 0-.55.55v4.1a.55.55 0 1 0 1.1 0v-4.1a.55.55 0 0 0-.55-.55Zm-2.1 1.4a.55.55 0 0 0-.55.55v2.4a.55.55 0 1 0 1.1 0v-2.4a.55.55 0 0 0-.55-.55Z"/></svg>';
+  if(id==='x')return '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.66l-5.21-6.82-5.97 6.82H1.67l7.73-8.84L1.25 2.25h6.83l4.71 6.23 5.45-6.23Zm-1.16 17.52h1.83L7.08 4.13H5.12l11.96 15.64Z"/></svg>';
+  if(id==='tiktok')return '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 1 1-2-2.75V9.4a6.33 6.33 0 1 0 5.45 6.27V8.76a8.26 8.26 0 0 0 4.77 1.52V6.84a4.85 4.85 0 0 1-1-.15Z"/></svg>';
+  return '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11.2 5.73"></path><path d="M14 10a5 5 0 0 0-7.07 0L4.1 12.83a5 5 0 1 0 7.07 7.07l1.62-1.62"></path></svg>';
+}
+function renderArtistSocialLinks(prof,variant='rows'){
+  const socials=Array.isArray(prof?.socials)
+    ? prof.socials.filter(s=>s&&typeof s.url==='string'&&/^https:\/\//i.test(s.url)&&s.label)
+    : [];
+  if(!socials.length)return '';
+  if(variant==='chips'){
+    return `<div class="artist-verified-socials">
+      <div class="artist-socials-heading">Официальные площадки</div>
+      <div class="artist-verified-socials-grid">
+        ${socials.map(s=>`<a class="artist-verified-social-chip social-${esc(s.id||'link')}" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" title="${esc(prof.name)} — ${esc(s.label)}"><span class="artist-social-ico">${artistSocialIconSvg(s.id)}</span><span>${esc(s.label)}</span><span class="artist-social-ext" aria-hidden="true">↗</span></a>`).join('')}
+      </div>
+    </div>`;
+  }
+  return `<div class="artist-socials-section">
+    <div class="artist-socials-heading">Официальные ссылки</div>
+    <div class="artist-socials-list">
+      ${socials.map(s=>`<a class="artist-social-link social-${esc(s.id||'link')}" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" title="Открыть ${esc(prof.name)} в ${esc(s.label)}"><span class="artist-social-ico">${artistSocialIconSvg(s.id)}</span><span class="artist-social-label">${esc(s.label)}</span><span class="artist-social-ext" aria-hidden="true">↗</span></a>`).join('')}
+    </div>
+  </div>`;
+}
 function openArtistVerifiedModal(name,tracks){
   const dlg=$('#artistVerifiedDialog'),body=$('#artistVerifiedDialogBody');if(!dlg||!body)return;
   const prof=getArtistProfileData(name,tracks);
@@ -239,9 +268,9 @@ function openArtistVerifiedModal(name,tracks){
       <div class="artist-verified-card-title">${verifiedSealSvg}<b>${esc(prof.verifiedLabel)}</b></div>
       <p>${esc(prof.verifiedDesc)}</p>
     </div>
+    ${renderArtistSocialLinks(prof,'chips')}
     <div class="artist-beta-heading">
       <h3>Информация об исполнителе</h3>
-      <span class="artist-beta-pill">Бета</span>
     </div>
     <ul class="artist-facts-list">
       ${prof.facts.map(f=>`<li><span class="artist-fact-ico">${artistFactIconSvg(f.icon)}</span><span>${esc(f.text)}</span></li>`).join('')}
@@ -265,6 +294,7 @@ function openArtistAboutModal(name,tracks){
         <div class="artist-cities-list">
           ${(prof.topCities||[]).map(c=>`<div class="artist-city-row"><b>${esc(c.city)}</b><small>${formattedMetric(c.listeners)} ${pluralizeListeners(c.listeners)}</small></div>`).join('')}
         </div>
+        ${renderArtistSocialLinks(prof,'rows')}
       </div>
       <div class="artist-about-bio-col">
         <h2 class="artist-about-bio-title">${esc(prof.bio||prof.name)}</h2>
@@ -275,7 +305,6 @@ function openArtistAboutModal(name,tracks){
         <div class="artist-about-facts-card">
           <div class="artist-beta-heading">
             <h3>Информация об исполнителе</h3>
-            <span class="artist-beta-pill">Бета</span>
           </div>
           <ul class="artist-facts-list">
             <li><span class="artist-fact-ico verified-inline">${verifiedSealSvg}</span><span>${esc(prof.verifiedDesc)}</span></li>
@@ -2371,4 +2400,4 @@ window.stevsPlayerApi={
 const hasSavedAuth=(()=>{try{const s=JSON.parse(localStorage.getItem('stevsmedia-auth-session')||'null');if(s?.access_token&&s?.user?.id)return true;const p=JSON.parse(localStorage.getItem('stevsmedia-user-profile-v1')||'null');return Boolean(p?.signedIn&&p?.email&&p.email!=='stevsone@stevsmedia.app');}catch{return false;}})();
 const rememberedTrackId=hasSavedAuth?localStorage.getItem('stevsmedia-current-track-v1'):null;if(rememberedTrackId){const rememberedTrack=trackById(rememberedTrackId);if(rememberedTrack){queue=allTracks().map(t=>t.id);queueBase=[...queue];queueIndex=queue.indexOf(rememberedTrack.id);setCurrentTrack(rememberedTrack);if(rememberedTrack.src&&!/^(?:blob:|data:)/i.test(rememberedTrack.src)){audio.src=new URL(rememberedTrack.src,document.baseURI).href;audio.load();audio.pause();applyTrackRate(audio,rememberedTrack);}}}
 void initializeCloudSession();
-if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./service-worker.js?v=155').catch(()=>{});
+if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./service-worker.js?v=156').catch(()=>{});

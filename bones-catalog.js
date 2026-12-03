@@ -2768,6 +2768,13 @@ window.STEVSMEDIA_ARTIST_PROFILES = {
       { city: 'Chicago, US', listeners: 61427 },
       { city: 'Phoenix, US', listeners: 57065 },
       { city: 'San Antonio, US', listeners: 49671 }
+    ],
+    socials: [
+      { id: 'spotify', label: 'Spotify', url: 'https://open.spotify.com/artist/5v2WhpA59TJSdPh7LCx1lN' },
+      { id: 'youtube', label: 'YouTube', url: 'https://www.youtube.com/@TeamSESHBones' },
+      { id: 'instagram', label: 'Instagram', url: 'https://www.instagram.com/teamseshbones/' },
+      { id: 'soundcloud', label: 'SoundCloud', url: 'https://soundcloud.com/teamsesh' },
+      { id: 'x', label: 'X (Twitter)', url: 'https://x.com/TeamSESH' }
     ]
   },
   'Xavier Wulf': {
@@ -2794,6 +2801,14 @@ window.STEVSMEDIA_ARTIST_PROFILES = {
       { city: 'Memphis, US', listeners: 45310 },
       { city: 'Chicago, US', listeners: 41805 },
       { city: 'Houston, US', listeners: 39440 }
+    ],
+    socials: [
+      { id: 'spotify', label: 'Spotify', url: 'https://open.spotify.com/artist/3uo0ix4Y67XHVWBhXXIY1S' },
+      { id: 'youtube', label: 'YouTube', url: 'https://www.youtube.com/@XavierWulf' },
+      { id: 'instagram', label: 'Instagram', url: 'https://www.instagram.com/xavierwulf/' },
+      { id: 'soundcloud', label: 'SoundCloud', url: 'https://soundcloud.com/xavierwulf' },
+      { id: 'x', label: 'X (Twitter)', url: 'https://x.com/xavierwulf' },
+      { id: 'tiktok', label: 'TikTok', url: 'https://www.tiktok.com/@thehollowsquad' }
     ]
   },
   'Chris Travis': {
@@ -2820,6 +2835,13 @@ window.STEVSMEDIA_ARTIST_PROFILES = {
       { city: 'Chicago, US', listeners: 31640 },
       { city: 'Dallas, US', listeners: 29870 },
       { city: 'Atlanta, US', listeners: 27150 }
+    ],
+    socials: [
+      { id: 'spotify', label: 'Spotify', url: 'https://open.spotify.com/artist/6TxY5T8v9RjF7Ry4XQvWT5' },
+      { id: 'youtube', label: 'YouTube', url: 'https://www.youtube.com/@ChrisTravisWBZ' },
+      { id: 'instagram', label: 'Instagram', url: 'https://www.instagram.com/kenshintravis/' },
+      { id: 'soundcloud', label: 'SoundCloud', url: 'https://soundcloud.com/christravis' },
+      { id: 'tiktok', label: 'TikTok', url: 'https://www.tiktok.com/@kenshintravis' }
     ]
   },
   'Brevin Kim': {
@@ -2846,6 +2868,13 @@ window.STEVSMEDIA_ARTIST_PROFILES = {
       { city: 'New York, US', listeners: 16890 },
       { city: 'Chicago, US', listeners: 14720 },
       { city: 'London, GB', listeners: 12340 }
+    ],
+    socials: [
+      { id: 'spotify', label: 'Spotify', url: 'https://open.spotify.com/artist/7lU8Gtn7moZmPqqu4oPkEh' },
+      { id: 'youtube', label: 'YouTube', url: 'https://www.youtube.com/@Brevin_Kim' },
+      { id: 'instagram', label: 'Instagram', url: 'https://www.instagram.com/brevinkim/' },
+      { id: 'soundcloud', label: 'SoundCloud', url: 'https://soundcloud.com/brevinkim' },
+      { id: 'x', label: 'X (Twitter)', url: 'https://x.com/BrevinKim' }
     ]
   },
   eliozie: {
@@ -2872,6 +2901,13 @@ window.STEVSMEDIA_ARTIST_PROFILES = {
       { city: 'Dallas, US', listeners: 11420 },
       { city: 'London, GB', listeners: 9870 },
       { city: 'Berlin, DE', listeners: 8940 }
+    ],
+    socials: [
+      { id: 'spotify', label: 'Spotify', url: 'https://open.spotify.com/artist/6ZH20HENHKQWhOcmZ5OYq7' },
+      { id: 'youtube', label: 'YouTube', url: 'https://www.youtube.com/@eliozie' },
+      { id: 'instagram', label: 'Instagram', url: 'https://www.instagram.com/eliozie/' },
+      { id: 'soundcloud', label: 'SoundCloud', url: 'https://soundcloud.com/eliozie' },
+      { id: 'x', label: 'X (Twitter)', url: 'https://x.com/eliozie' }
     ]
   }
 };

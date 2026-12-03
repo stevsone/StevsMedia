@@ -1,11 +1,25 @@
 import { useMemo, useState } from 'react';
-import { Image, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Image, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { TrackRow } from '../../components/TrackRow';
 import { AppIcon } from '../../components/Icons';
-import { getArtistAvatar, getArtistProfile, getGroupedAlbums, MusicTrack } from '../../src/data/tracks';
+import { ArtistSocialLink, getArtistAvatar, getArtistProfile, getGroupedAlbums, MusicTrack } from '../../src/data/tracks';
+
+const SOCIAL_COLORS: Record<ArtistSocialLink['id'], string> = {
+  spotify: '#1ed760',
+  youtube: '#ff3d3d',
+  instagram: '#f472b6',
+  soundcloud: '#ff6b2b',
+  x: '#e5e7eb',
+  tiktok: '#25f4ee',
+};
+
+function openArtistSocial(url: string) {
+  if (!/^https:\/\//i.test(url)) return;
+  Linking.openURL(url).catch(() => {});
+}
 import { useMusic } from '../../src/providers/MusicProvider';
 import {
   accentTextColor,
@@ -322,6 +336,24 @@ export default function ArtistDetailScreen() {
                 Согласно требованиям StevsMedia у этого исполнителя достаточно активных поклонников, чтобы подтвердить подлинность профиля.
               </Text>
             </View>
+            {profile?.socials && profile.socials.length > 0 && (
+              <View style={styles.socialsBox}>
+                <Text style={styles.socialsTitle}>ОФИЦИАЛЬНЫЕ ПЛОЩАДКИ</Text>
+                <View style={styles.socialsWrap}>
+                  {profile.socials.map((item) => (
+                    <Pressable
+                      key={item.id}
+                      onPress={() => openArtistSocial(item.url)}
+                      style={({ pressed }) => [styles.socialChip, pressed && { opacity: 0.72 }]}
+                    >
+                      <View style={[styles.socialDot, { backgroundColor: SOCIAL_COLORS[item.id] }]} />
+                      <Text style={styles.socialChipText}>{item.label}</Text>
+                      <Text style={styles.socialExt}>↗</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            )}
             {profile && (
               <View style={styles.factsBox}>
                 <Text style={styles.factLine}>
@@ -345,11 +377,31 @@ export default function ArtistDetailScreen() {
                 <AppIcon name="close" size={18} color={theme.white} />
               </Pressable>
             </View>
-            {profile?.banner && <Image source={profile.banner} style={styles.modalBanner} />}
-            <Text style={styles.aboutModalStat}>
-              {formattedMetric(listeners)} слушателей за месяц
-            </Text>
-            <Text style={styles.aboutModalBody}>{profile?.bio}</Text>
+            <ScrollView style={{ maxHeight: 460 }} showsVerticalScrollIndicator={false}>
+              {profile?.banner && <Image source={profile.banner} style={styles.modalBanner} />}
+              <Text style={styles.aboutModalStat}>
+                {formattedMetric(listeners)} слушателей за месяц
+              </Text>
+              <Text style={styles.aboutModalBody}>{profile?.bio}</Text>
+              {profile?.socials && profile.socials.length > 0 && (
+                <View style={[styles.socialsBox, { marginTop: 16, marginBottom: 0 }]}>
+                  <Text style={styles.socialsTitle}>ОФИЦИАЛЬНЫЕ ССЫЛКИ</Text>
+                  <View style={styles.socialsWrap}>
+                    {profile.socials.map((item) => (
+                      <Pressable
+                        key={item.id}
+                        onPress={() => openArtistSocial(item.url)}
+                        style={({ pressed }) => [styles.socialChip, pressed && { opacity: 0.72 }]}
+                      >
+                        <View style={[styles.socialDot, { backgroundColor: SOCIAL_COLORS[item.id] }]} />
+                        <Text style={styles.socialChipText}>{item.label}</Text>
+                        <Text style={styles.socialExt}>↗</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+              )}
+            </ScrollView>
           </Pressable>
         </Pressable>
       </Modal>
@@ -685,5 +737,45 @@ const styles = StyleSheet.create({
     color: theme.silver,
     fontSize: 13.5,
     lineHeight: 20,
+  },
+  socialsBox: {
+    marginBottom: 14,
+  },
+  socialsTitle: {
+    color: theme.muted,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    marginBottom: 8,
+  },
+  socialsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  socialChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+  },
+  socialDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  socialChipText: {
+    color: '#ffffff',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  socialExt: {
+    color: theme.muted,
+    fontSize: 11.5,
   },
 });

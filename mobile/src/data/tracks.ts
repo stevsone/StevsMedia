@@ -40,6 +40,12 @@ export type ArtistAlbum = {
   isAlbum: boolean;
 };
 
+export type ArtistSocialLink = {
+  id: 'spotify' | 'youtube' | 'instagram' | 'soundcloud' | 'x' | 'tiktok';
+  label: string;
+  url: string;
+};
+
 export type ArtistProfile = {
   name: string;
   verified: boolean;
@@ -51,6 +57,7 @@ export type ArtistProfile = {
   bio: string;
   playlistsNote: string;
   concertsNote: string;
+  socials?: ArtistSocialLink[];
 };
 
 export const BONES_AVATAR: ImageSourcePropType = require('../../assets/bones-avatar.jpg');
@@ -81,6 +88,13 @@ export const ARTIST_PROFILES: Record<string, ArtistProfile> = {
     bio: 'Элмо Кеннеди О’Коннор (BONES) — основатель коллектива TeamSESH и пионер андеграундного cloud rap / dark trap. Более 100 независимых релизов, культовая VHS-эстетика, мрачная атмосфера ночного тумана и собственный звук вне мейнстрим-лейблов.',
     playlistsNote: 'Редакторы StevsMedia добавили треки в подборки: Открытия недели, TeamSESH Essentials и Ночной драйв.',
     concertsNote: 'Недавние выступления: Los Angeles, Berlin, London, Tokyo и тур TeamSESH.',
+    socials: [
+      { id: 'spotify', label: 'Spotify', url: 'https://open.spotify.com/artist/5v2WhpA59TJSdPh7LCx1lN' },
+      { id: 'youtube', label: 'YouTube', url: 'https://www.youtube.com/@TeamSESHBones' },
+      { id: 'instagram', label: 'Instagram', url: 'https://www.instagram.com/teamseshbones/' },
+      { id: 'soundcloud', label: 'SoundCloud', url: 'https://soundcloud.com/teamsesh' },
+      { id: 'x', label: 'X (Twitter)', url: 'https://x.com/TeamSESH' },
+    ],
   },
   'Xavier Wulf': {
     name: 'Xavier Wulf',
@@ -93,6 +107,14 @@ export const ARTIST_PROFILES: Record<string, ArtistProfile> = {
     bio: 'Xavier Wulf — основатель Hollow Squad и один из главных голосов мемфисского андеграунда. Сочетает тяжёлый фонк-бас, японскую дрифт-культуру и знаковые коллаборации с BONES и Chris Travis.',
     playlistsNote: 'Редакторы StevsMedia добавили треки в подборки: Открытия недели, Ночной драйв и Коллаборации.',
     concertsNote: 'Выступления на андеграунд-площадках США, Европы и фестивалях автомобильной культуры.',
+    socials: [
+      { id: 'spotify', label: 'Spotify', url: 'https://open.spotify.com/artist/3uo0ix4Y67XHVWBhXXIY1S' },
+      { id: 'youtube', label: 'YouTube', url: 'https://www.youtube.com/@XavierWulf' },
+      { id: 'instagram', label: 'Instagram', url: 'https://www.instagram.com/xavierwulf/' },
+      { id: 'soundcloud', label: 'SoundCloud', url: 'https://soundcloud.com/xavierwulf' },
+      { id: 'x', label: 'X (Twitter)', url: 'https://x.com/xavierwulf' },
+      { id: 'tiktok', label: 'TikTok', url: 'https://www.tiktok.com/@thehollowsquad' },
+    ],
   },
   'Chris Travis': {
     name: 'Chris Travis',
@@ -105,6 +127,13 @@ export const ARTIST_PROFILES: Record<string, ArtistProfile> = {
     bio: 'Chris Travis — лидер движения Waterboyz и первопроходец мемфисского cloud rap. Мрачный гипнотический звук, десятки независимых релизов и культовые фиты в составе Seshollowaterboyz.',
     playlistsNote: 'Редакторы StevsMedia добавили треки в подборки: Открытия недели, Ночной драйв и Коллаборации.',
     concertsNote: 'Сольные туры и андеграунд-шоу в США и Европе.',
+    socials: [
+      { id: 'spotify', label: 'Spotify', url: 'https://open.spotify.com/artist/6TxY5T8v9RjF7Ry4XQvWT5' },
+      { id: 'youtube', label: 'YouTube', url: 'https://www.youtube.com/@ChrisTravisWBZ' },
+      { id: 'instagram', label: 'Instagram', url: 'https://www.instagram.com/kenshintravis/' },
+      { id: 'soundcloud', label: 'SoundCloud', url: 'https://soundcloud.com/christravis' },
+      { id: 'tiktok', label: 'TikTok', url: 'https://www.tiktok.com/@kenshintravis' },
+    ],
   },
   'Brevin Kim': {
     name: 'Brevin Kim',
@@ -117,6 +146,13 @@ export const ARTIST_PROFILES: Record<string, ArtistProfile> = {
     bio: 'Brevin Kim — бостонский дуэт братьев, объединяющий альтернативный хип-хоп, гитарный пост-панк и мрачную электронику. Известны совместными релизами с BONES и фирменной тёмной эстетикой.',
     playlistsNote: 'Редакторы StevsMedia добавили треки в подборки: Открытия недели и Коллаборации.',
     concertsNote: 'Живые выступления в США и независимые студийные релизы.',
+    socials: [
+      { id: 'spotify', label: 'Spotify', url: 'https://open.spotify.com/artist/7lU8Gtn7moZmPqqu4oPkEh' },
+      { id: 'youtube', label: 'YouTube', url: 'https://www.youtube.com/@Brevin_Kim' },
+      { id: 'instagram', label: 'Instagram', url: 'https://www.instagram.com/brevinkim/' },
+      { id: 'soundcloud', label: 'SoundCloud', url: 'https://soundcloud.com/brevinkim' },
+      { id: 'x', label: 'X (Twitter)', url: 'https://x.com/BrevinKim' },
+    ],
   },
   eliozie: {
     name: 'eliozie',
@@ -129,6 +165,13 @@ export const ARTIST_PROFILES: Record<string, ArtistProfile> = {
     bio: 'eliozie — исполнитель и продюсер на стыке тёмного андеграунд-рэпа, холодной электроники и атмосферного саунд-дизайна. Отметился совместным треком BrokenBlade с BONES.',
     playlistsNote: 'Редакторы StevsMedia добавили треки в подборки: Открытия недели и Ночной драйв.',
     concertsNote: 'Независимые релизы и андеграунд-коллаборации.',
+    socials: [
+      { id: 'spotify', label: 'Spotify', url: 'https://open.spotify.com/artist/6ZH20HENHKQWhOcmZ5OYq7' },
+      { id: 'youtube', label: 'YouTube', url: 'https://www.youtube.com/@eliozie' },
+      { id: 'instagram', label: 'Instagram', url: 'https://www.instagram.com/eliozie/' },
+      { id: 'soundcloud', label: 'SoundCloud', url: 'https://soundcloud.com/eliozie' },
+      { id: 'x', label: 'X (Twitter)', url: 'https://x.com/eliozie' },
+    ],
   },
 };
 
