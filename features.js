@@ -410,9 +410,7 @@
     const favoriteCard = favorites.length > 0
       ? `<article class="quick-access-card favorite-access ${hadFavorite ? '' : 'reveal-in'}">
           <button class="quick-access-main" data-page="library">
-            <span class="quick-access-cover favorite-access-cover">
-              <svg class="qa-heart-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 8.8c0 5.2-8.8 10.4-8.8 10.4S3.2 14 3.2 8.8a4.4 4.4 0 0 1 8.8-.2 4.4 4.4 0 0 1 8.8.2Z"></path></svg>
-            </span>
+            <span class="quick-access-cover favorite-access-cover fav-live-art"></span>
             <span class="quick-access-copy">
               <b>Любимые треки</b>
               <small>${trackCountLabel(favorites.length)}</small>
@@ -1596,4 +1594,235 @@
     setPage('settings');
     setTimeout(() => window.stevsTriggerUpdateCheck?.(), 120);
   });
+
+  /* =========================================================================
+   * 7E. SPOTIFY-STYLE EXPANDED THEATER VIEW (Between Topbar & Player Bar)
+   * ========================================================================= */
+  let theaterShowArtist = false;
+
+  function renderTheaterView() {
+    const stage = $('#theaterView');
+    if (!stage || stage.hidden) return;
+    const track = activeTrackId ? trackById(activeTrackId) : allTracks()[0];
+    if (!track) return;
+    const palette = art[(track.art || 0) % art.length] || art[0];
+    const ctxTitle = typeof resolveCurrentContextTitle === 'function' ? resolveCurrentContextTitle(track) : (track.releaseTitle || track.album || 'Сейчас играет');
+    const primaryArtist = String(track.artist || 'StevsMedia').split(/,\s*/)[0].trim();
+    const artistProf = window.STEVSMEDIA_ARTIST_PROFILES?.[primaryArtist];
+    const artistImg = artistProf?.banner || artistProf?.avatar || track.cover || '';
+    const listeners = typeof getLiveArtistListeners === 'function' ? getLiveArtistListeners(primaryArtist) : 0;
+    const coverStyle = track.cover
+      ? `background-image:url('${esc(track.cover)}')`
+      : `background:radial-gradient(circle at 68% 25%,${palette[1]},transparent 48%),linear-gradient(145deg,${palette[0]},#121318)`;
+
+    stage.style.setProperty('--tv-bg-img', track.cover ? `url("${track.cover}")` : 'none');
+
+    stage.innerHTML = `
+      <div class="tv-ambient" aria-hidden="true"></div>
+      <header class="tv-topbar">
+        <button type="button" class="tv-context-btn" id="tvContextBtn" title="${esc(ctxTitle)}">${esc(ctxTitle)}</button>
+        <div class="tv-toolbar">
+          <button type="button" class="tv-icon-btn ${!theaterShowArtist ? 'active' : ''}" id="tvArtFocusBtn" title="Режим обложки" aria-label="Режим обложки">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><circle cx="12" cy="12" r="2.4"></circle></svg>
+          </button>
+          <button type="button" class="tv-icon-btn ${theaterShowArtist ? 'active' : ''}" id="tvArtistBtn" title="Об исполнителе" aria-label="Об исполнителе">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.4"></circle><path d="M5 20a7 7 0 0 1 14 0"></path></svg>
+          </button>
+          <button type="button" class="tv-icon-btn" id="tvQueueBtn" title="Очередь" aria-label="Очередь">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h11M4 18h7"></path><path d="m17 14.5 3.5 2.5-3.5 2.5v-5Z"></path></svg>
+          </button>
+          <span class="tv-divider" aria-hidden="true"></span>
+          <button type="button" class="tv-icon-btn" id="tvMoreBtn" title="Другие действия" aria-label="Другие действия">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"></circle><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"></circle><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"></circle></svg>
+          </button>
+          <button type="button" class="tv-icon-btn" id="tvFsBtn" title="На весь экран" aria-label="На весь экран">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"></path></svg>
+          </button>
+          <button type="button" class="tv-icon-btn" id="tvCollapseBtn" title="Свернуть режим просмотра (Esc)" aria-label="Свернуть режим просмотра">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 14.5 4.5 19.5M9.5 14.5h-4.5M9.5 14.5v4.5M14.5 9.5l5-5M14.5 9.5h4.5M14.5 9.5V5"></path></svg>
+          </button>
+        </div>
+      </header>
+      <div class="tv-stage ${theaterShowArtist ? 'with-artist' : ''}">
+        <div class="tv-art-col">
+          <div class="tv-cover-frame ${track.cover ? 'has-img' : ''}" style="${coverStyle}">
+            ${track.cover ? '' : `<span>${palette[2]}</span>`}
+          </div>
+          <div class="tv-caption">
+            <h2>${esc(track.title)}</h2>
+            <p>${artistLinksHtml(track.artist || 'StevsMedia')}</p>
+          </div>
+        </div>
+        ${theaterShowArtist ? `
+          <aside class="tv-artist-card">
+            <div class="tv-artist-photo" style="${artistImg ? `background-image:url('${esc(artistImg)}')` : ''}">
+              <span>Об исполнителе</span>
+            </div>
+            <div class="tv-artist-body">
+              <strong class="tv-artist-name">${esc(primaryArtist)}</strong>
+              <small>${formattedMetric(listeners)} ${pluralizeListeners(listeners)} за месяц</small>
+              <p>${esc(artistProf?.bio || 'Слушай треки и альбомы исполнителя в StevsMedia.')}</p>
+              <button type="button" class="soft-button tv-open-artist-btn" id="tvOpenArtistBtn">Открыть исполнителя</button>
+            </div>
+          </aside>
+        ` : ''}
+      </div>
+    `;
+
+    stage.querySelector('#tvContextBtn')?.addEventListener('click', () => {
+      closeTheaterView(false);
+      if (typeof openCurrentPlaybackContext === 'function') openCurrentPlaybackContext(track);
+    });
+    stage.querySelector('#tvArtFocusBtn')?.addEventListener('click', () => {
+      theaterShowArtist = false;
+      renderTheaterView();
+    });
+    stage.querySelector('#tvArtistBtn')?.addEventListener('click', () => {
+      theaterShowArtist = !theaterShowArtist;
+      renderTheaterView();
+    });
+    stage.querySelector('#tvQueueBtn')?.addEventListener('click', () => toggleQueueDrawer());
+    stage.querySelector('#tvMoreBtn')?.addEventListener('click', e => {
+      e.stopPropagation();
+      if (typeof openTrackActionMenu === 'function') openTrackActionMenu(track.id, e.currentTarget);
+    });
+    stage.querySelector('#tvFsBtn')?.addEventListener('click', () => openFullscreenPlayer());
+    stage.querySelector('#tvCollapseBtn')?.addEventListener('click', () => closeTheaterView(true));
+    stage.querySelector('#tvOpenArtistBtn')?.addEventListener('click', () => {
+      closeTheaterView(false);
+      openArtist(primaryArtist);
+    });
+  }
+
+  function openTheaterView() {
+    const stage = $('#theaterView');
+    if (!stage) return;
+    if (!activeTrackId && allTracks()[0]) {
+      setCurrentTrack(allTracks()[0]);
+    }
+    stage.hidden = false;
+    document.body.classList.add('theater-open');
+    renderTheaterView();
+    requestAnimationFrame(() => stage.classList.add('open'));
+  }
+
+  function closeTheaterView(animate = true) {
+    const stage = $('#theaterView');
+    if (!stage || stage.hidden) return;
+    stage.classList.remove('open');
+    document.body.classList.remove('theater-open');
+    if (animate) {
+      setTimeout(() => {
+        if (!stage.classList.contains('open')) stage.hidden = true;
+      }, 180);
+    } else {
+      stage.hidden = true;
+    }
+  }
+
+  function toggleTheaterView() {
+    const stage = $('#theaterView');
+    if (!stage) return;
+    if (stage.hidden || !document.body.classList.contains('theater-open')) openTheaterView();
+    else closeTheaterView(true);
+  }
+
+  window.openTheaterView = openTheaterView;
+  window.closeTheaterView = closeTheaterView;
+  window.toggleTheaterView = toggleTheaterView;
+  window.renderTheaterView = renderTheaterView;
+
+  window.addEventListener('stevsmedia:track-changed', () => {
+    if (document.body.classList.contains('theater-open')) renderTheaterView();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    const fs = $('#fullscreenPlayer');
+    const menu = $('#trackActionMenu');
+    if ((fs && !fs.hidden) || (menu && !menu.hidden)) return;
+    if (document.body.classList.contains('theater-open')) {
+      event.preventDefault();
+      closeTheaterView(true);
+    }
+  });
+
+  /* =========================================================================
+   * 7F. WORKING SLEEP TIMER (5 / 15 / 30 / 45 / 60 min or End of Track)
+   * ========================================================================= */
+  let sleepTimeout = null;
+  let sleepEndsAt = 0;
+  let sleepEndOfTrack = false;
+
+  function clearSleepTimer(silent = false) {
+    if (sleepTimeout) {
+      clearTimeout(sleepTimeout);
+      sleepTimeout = null;
+    }
+    sleepEndsAt = 0;
+    sleepEndOfTrack = false;
+    if (!silent) toast('Таймер сна выключен');
+  }
+
+  function triggerSleepPause() {
+    clearSleepTimer(true);
+    cancelCrossfade();
+    const startVol = masterVolume();
+    let step = 0;
+    const fade = setInterval(() => {
+      step++;
+      const next = Math.max(0, startVol * (1 - step / 14));
+      setChannelGain(audio, next);
+      if (step >= 14) {
+        clearInterval(fade);
+        audio.pause();
+        setChannelGain(audio, startVol);
+        syncMainPlayBtn(false);
+        window.dispatchEvent(new CustomEvent('stevsmedia:playback-ui'));
+        toast('Таймер сна: воспроизведение остановлено');
+      }
+    }, 110);
+  }
+
+  function setSleepTimer(mode) {
+    clearSleepTimer(true);
+    if (mode === '0' || mode === 0 || !mode) {
+      toast('Таймер сна выключен');
+      return;
+    }
+    if (mode === 'track') {
+      sleepEndOfTrack = true;
+      toast('Таймер сна: остановится в конце трека');
+      return;
+    }
+    const mins = Number(mode);
+    if (!Number.isFinite(mins) || mins <= 0) return;
+    sleepEndsAt = Date.now() + mins * 60000;
+    sleepTimeout = setTimeout(triggerSleepPause, mins * 60000);
+    toast(`Таймер сна установлен на ${mins === 60 ? '1 час' : `${mins} мин.`}`);
+  }
+
+  window.addEventListener('stevsmedia:track-changed', () => {
+    if (sleepEndOfTrack) {
+      sleepEndOfTrack = false;
+      setTimeout(() => {
+        audio.pause();
+        syncMainPlayBtn(false);
+        window.dispatchEvent(new CustomEvent('stevsmedia:playback-ui'));
+        toast('Таймер сна: трек завершён, музыка на паузе');
+      }, 60);
+    }
+  });
+
+  window.stevsSleepTimer = {
+    set: setSleepTimer,
+    clear: clearSleepTimer,
+    getLabel: () => {
+      if (sleepEndOfTrack) return 'конец трека';
+      if (sleepEndsAt > Date.now()) {
+        const rem = Math.max(1, Math.ceil((sleepEndsAt - Date.now()) / 60000));
+        return `${rem} мин`;
+      }
+      return '';
+    }
+  };
 })();
