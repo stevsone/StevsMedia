@@ -11513,6 +11513,8 @@ body.sm-v2[data-theme-mode="light"] .q-more-note {
   }
   body.sm-v2 .topbar .history-controls,
   body.sm-v2 .topbar .home-shortcut,
+  body.sm-v2 .topbar .topbar-center #homeShortcut.home-shortcut,
+  body.sm-v2 .topbar-center .global-search #browseShortcutBtn,
   body.sm-v2 .topbar #updatesButton,
   body.sm-v2 .topbar #friendsButton {
     display: none !important;
@@ -11743,10 +11745,10 @@ body.sm-v2[data-theme-mode="light"] .q-more-note {
     opacity: 0 !important;
   }
 
-  /* 5. Mobile Bottom Navigation Bar (5 Tabs) */
+  /* 5. Mobile Bottom Navigation Bar (4 Clean Tabs — Profile is in Topbar) */
   body.sm-v2 .mobile-nav {
     display: grid !important;
-    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
     align-items: center !important;
     position: fixed !important;
     left: 0 !important;
@@ -14613,4 +14615,166 @@ body.sm-v2[data-theme-mode="light"] .recap-toggle-pill > span:first-child {
   .track-row {
     will-change: auto !important;
   }
+}
+
+/* ============================================================================
+ * StevsMedia v159 — Accessible Device File Picker, Settings Nav Bar & Library Import
+ * ============================================================================ */
+.sr-file-input {
+  position: fixed !important;
+  left: -9999px !important;
+  top: 0 !important;
+  width: 1px !important;
+  height: 1px !important;
+  opacity: 0.001 !important;
+  pointer-events: none !important;
+}
+
+.library-device-bar {
+  padding: 0 12px 10px;
+}
+
+body.sidebar-collapsed .library-device-bar {
+  padding: 0 8px 10px;
+}
+
+.library-device-import-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.055);
+  color: #eef1f7;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
+}
+
+.library-device-import-btn:hover {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: color-mix(in srgb, var(--sm-accent, #e11d48) 55%, rgba(255, 255, 255, 0.2));
+  color: #ffffff;
+}
+
+.library-device-import-btn:active {
+  transform: scale(0.98);
+}
+
+body.sidebar-collapsed .library-device-import-btn span {
+  display: none;
+}
+
+body.sm-v2[data-theme-mode="light"] .library-device-import-btn {
+  background: rgba(15, 23, 42, 0.05);
+  border-color: rgba(15, 23, 42, 0.12);
+  color: #0f172a;
+}
+
+.settings-nav-bar {
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: -6px 0 18px;
+  padding: 8px 6px;
+  border-radius: 16px;
+  background: rgba(15, 17, 22, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+}
+
+.settings-nav-track {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+}
+
+.settings-nav-track::-webkit-scrollbar {
+  display: none;
+}
+
+.settings-nav-pill {
+  flex: none;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.045);
+  color: #b7becd;
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.settings-nav-pill:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.settings-nav-pill.active {
+  background: var(--sm-accent, #e11d48);
+  border-color: transparent;
+  color: #ffffff;
+}
+
+.settings-nav-arrow {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.06);
+  color: #eef1f7;
+  font-size: 14px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.settings-nav-arrow:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.settings-card[id^="st-sec-"] {
+  scroll-margin-top: 72px;
+}
+
+body.sm-v2[data-theme-mode="light"] .settings-nav-bar {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.08);
+}
+
+body.sm-v2[data-theme-mode="light"] .settings-nav-pill {
+  background: rgba(15, 23, 42, 0.05);
+  border-color: rgba(15, 23, 42, 0.09);
+  color: #475569;
+}
+
+body.sm-v2[data-theme-mode="light"] .settings-nav-pill.active {
+  background: var(--sm-accent, #e11d48);
+  color: #ffffff;
+}
+
+body.sm-v2[data-theme-mode="light"] .settings-nav-arrow {
+  background: rgba(15, 23, 42, 0.06);
+  border-color: rgba(15, 23, 42, 0.1);
+  color: #0f172a;
 }
