@@ -1170,12 +1170,24 @@ export function MusicProvider({ children }: PropsWithChildren) {
     const cur = weeklyByUser[weeklyUserKey];
     const catalogIds = new Set(allTracks.map((t) => t.id));
     const validSeen = (cur?.seenTrackIds || []).filter((id) => catalogIds.has(id));
+    const targetSize = 30;
+    const priorSeenSet = new Set(validSeen);
 
-    if (cur && cur.weekKey === clock.weekKey && cur.trackIds.some((id) => catalogIds.has(id))) {
+    const existingValidIds =
+      cur && cur.weekKey === clock.weekKey
+        ? cur.trackIds.filter((id) => catalogIds.has(id))
+        : [];
+    const existingSet = new Set(existingValidIds);
+    const remainingUnseen = allTracks.filter((t) => !priorSeenSet.has(t.id) && !existingSet.has(t.id));
+
+    if (existingValidIds.length >= targetSize) {
+      return;
+    }
+    if (existingValidIds.length > 0 && remainingUnseen.length === 0) {
       return;
     }
 
-    if (!hasMusicalInterests) {
+    if (existingValidIds.length === 0 && !hasMusicalInterests) {
       if (!cur || cur.weekKey !== clock.weekKey || cur.trackIds.length > 0) {
         setWeeklyByUser((prev) => ({
           ...prev,
@@ -1185,8 +1197,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
       return;
     }
 
-    const priorSeenSet = new Set(validSeen);
-    const candidates = allTracks.filter((t) => !priorSeenSet.has(t.id));
+    const candidates = existingValidIds.length > 0 ? remainingUnseen : allTracks.filter((t) => !priorSeenSet.has(t.id));
     if (!candidates.length) {
       if (!cur || cur.weekKey !== clock.weekKey || cur.trackIds.length > 0) {
         setWeeklyByUser((prev) => ({
@@ -1223,7 +1234,6 @@ export function MusicProvider({ children }: PropsWithChildren) {
     const avgYear = years.length ? years.reduce((s, y) => s + y, 0) / years.length : 0;
     const favSet = new Set(favorites);
     const recentTopSet = new Set(recentIds.slice(0, 6));
-    const targetSize = allTracks.length > 200 ? 30 : 20;
 
     const scored = candidates
       .map((t) => {
@@ -1244,7 +1254,9 @@ export function MusicProvider({ children }: PropsWithChildren) {
       })
       .sort((a, b) => b.score - a.score);
 
-    const pickedIds = scored.slice(0, Math.min(targetSize, scored.length)).map((x) => x.track.id);
+    const needed = Math.max(0, targetSize - existingValidIds.length);
+    const extraIds = scored.slice(0, Math.min(needed, scored.length)).map((x) => x.track.id);
+    const pickedIds = [...existingValidIds, ...extraIds];
     const updatedSeen = [...new Set([...validSeen, ...pickedIds])];
     setWeeklyByUser((prev) => ({
       ...prev,
@@ -1252,7 +1264,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
         weekKey: clock.weekKey,
         trackIds: pickedIds,
         seenTrackIds: updatedSeen,
-        generatedAt: Date.now(),
+        generatedAt: cur?.weekKey === clock.weekKey && cur.generatedAt ? cur.generatedAt : Date.now(),
       },
     }));
   }, [

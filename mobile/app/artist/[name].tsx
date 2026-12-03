@@ -324,7 +324,9 @@ export default function ArtistDetailScreen() {
             </View>
             {profile && (
               <View style={styles.factsBox}>
-                <Text style={styles.factLine}>• Выпускает музыку с {profile.since} года, более 100 релизов.</Text>
+                <Text style={styles.factLine}>
+                  • Выпускает музыку с {profile.since} года ({profile.albumsCount >= 50 ? 'более 100 релизов' : `${profile.albumsCount}+ релизов`}).
+                </Text>
                 <Text style={styles.factLine}>• {profile.playlistsNote}</Text>
                 <Text style={styles.factLine}>• {profile.concertsNote}</Text>
               </View>

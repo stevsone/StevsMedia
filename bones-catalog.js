@@ -2769,5 +2769,109 @@ window.STEVSMEDIA_ARTIST_PROFILES = {
       { city: 'Phoenix, US', listeners: 57065 },
       { city: 'San Antonio, US', listeners: 49671 }
     ]
+  },
+  'Xavier Wulf': {
+    name: 'Xavier Wulf',
+    verified: true,
+    verifiedLabel: 'Подтверждено StevsMedia',
+    verifiedDesc: 'Согласно требованиям StevsMedia у этого исполнителя достаточно активных поклонников, чтобы провести проверку и подтвердить подлинность профиля.',
+    avatar: './assets/artists/xavier-wulf-avatar.jpg',
+    banner: './assets/artists/xavier-wulf-banner.jpg',
+    monthlyListeners: 2845120,
+    followers: 1418900,
+    bio: 'Hollow Squad · Memphis Underground',
+    authorCredit: 'Автор публикации: Xavier Wulf',
+    sinceYear: 2012,
+    facts: [
+      { icon: 'music', text: 'Основатель Hollow Squad, сочетающий мемфисский фонк, тяжёлый бас и японскую дрифт-эстетику.' },
+      { icon: 'playlist', text: 'Культовые совместные треки с BONES, Chris Travis и Eddy Baker в рамках Seshollowaterboyz.' },
+      { icon: 'ticket', text: 'Выступает на андеграунд-площадках США, Европы и на фестивалях автомобильной культуры.' },
+      { icon: 'verified', text: 'Профиль подтверждён в StevsMedia for Artists.' }
+    ],
+    topCities: [
+      { city: 'Los Angeles, US', listeners: 54210 },
+      { city: 'Dallas, US', listeners: 48920 },
+      { city: 'Memphis, US', listeners: 45310 },
+      { city: 'Chicago, US', listeners: 41805 },
+      { city: 'Houston, US', listeners: 39440 }
+    ]
+  },
+  'Chris Travis': {
+    name: 'Chris Travis',
+    verified: true,
+    verifiedLabel: 'Подтверждено StevsMedia',
+    verifiedDesc: 'Согласно требованиям StevsMedia у этого исполнителя достаточно активных поклонников, чтобы провести проверку и подтвердить подлинность профиля.',
+    avatar: './assets/artists/chris-travis-avatar.jpg',
+    banner: './assets/artists/chris-travis-banner.jpg',
+    monthlyListeners: 1934680,
+    followers: 964200,
+    bio: 'Waterboyz · Memphis Cloud Rap',
+    authorCredit: 'Автор публикации: Chris Travis',
+    sinceYear: 2012,
+    facts: [
+      { icon: 'music', text: 'Лидер движения Waterboyz и один из первопроходцев андеграундного мемфисского cloud rap.' },
+      { icon: 'playlist', text: 'Треки исполнителя звучат в подборках «Открытия недели», Ночной драйв и Seshollowaterboyz Classics.' },
+      { icon: 'ticket', text: 'Десятки сольных микстейпов и знаковые коллаборации с BONES и Xavier Wulf.' },
+      { icon: 'verified', text: 'Профиль подтверждён в StevsMedia for Artists.' }
+    ],
+    topCities: [
+      { city: 'Los Angeles, US', listeners: 38420 },
+      { city: 'Memphis, US', listeners: 34190 },
+      { city: 'Chicago, US', listeners: 31640 },
+      { city: 'Dallas, US', listeners: 29870 },
+      { city: 'Atlanta, US', listeners: 27150 }
+    ]
+  },
+  'Brevin Kim': {
+    name: 'Brevin Kim',
+    verified: true,
+    verifiedLabel: 'Подтверждено StevsMedia',
+    verifiedDesc: 'Согласно требованиям StevsMedia у этого исполнителя достаточно активных поклонников, чтобы провести проверку и подтвердить подлинность профиля.',
+    avatar: './assets/artists/brevin-kim-avatar.jpg',
+    banner: './assets/artists/brevin-kim-banner.jpg',
+    monthlyListeners: 642890,
+    followers: 318450,
+    bio: 'Boston Duo · Alt-Hip-Hop & Post-Punk Energy',
+    authorCredit: 'Автор публикации: Brevin Kim',
+    sinceYear: 2018,
+    facts: [
+      { icon: 'music', text: 'Бостонский дуэт братьев, объединяющий альтернативный хип-хоп, гитарный пост-панк и тёмную электронику.' },
+      { icon: 'playlist', text: 'Совместный проект и хиты с BONES, регулярно попадающие в персональные рекомендации StevsMedia.' },
+      { icon: 'ticket', text: 'Живые выступления в США и независимые релизы с фирменной мрачной визуальной эстетикой.' },
+      { icon: 'verified', text: 'Профиль подтверждён в StevsMedia for Artists.' }
+    ],
+    topCities: [
+      { city: 'Los Angeles, US', listeners: 19450 },
+      { city: 'Boston, US', listeners: 18210 },
+      { city: 'New York, US', listeners: 16890 },
+      { city: 'Chicago, US', listeners: 14720 },
+      { city: 'London, GB', listeners: 12340 }
+    ]
+  },
+  eliozie: {
+    name: 'eliozie',
+    verified: true,
+    verifiedLabel: 'Подтверждено StevsMedia',
+    verifiedDesc: 'Согласно требованиям StevsMedia у этого исполнителя достаточно активных поклонников, чтобы провести проверку и подтвердить подлинность профиля.',
+    avatar: './assets/artists/eliozie-avatar.jpg',
+    banner: './assets/artists/eliozie-banner.jpg',
+    monthlyListeners: 418520,
+    followers: 204600,
+    bio: 'Dark Electronic · Atmospheric Underground',
+    authorCredit: 'Автор публикации: eliozie',
+    sinceYear: 2019,
+    facts: [
+      { icon: 'music', text: 'Исполнитель и продюсер на стыке мрачного андеграунд-рэпа, ледяной электроники и атмосферного звука.' },
+      { icon: 'playlist', text: 'Отметился заметным фитом BrokenBlade с BONES и регулярным присутствием в подборках StevsMedia.' },
+      { icon: 'ticket', text: 'Самостоятельный саунд-дизайн, узнаваемая эстетика холодного сияния и независимые релизы.' },
+      { icon: 'verified', text: 'Профиль подтверждён в StevsMedia for Artists.' }
+    ],
+    topCities: [
+      { city: 'Los Angeles, US', listeners: 14180 },
+      { city: 'Chicago, US', listeners: 12640 },
+      { city: 'Dallas, US', listeners: 11420 },
+      { city: 'London, GB', listeners: 9870 },
+      { city: 'Berlin, DE', listeners: 8940 }
+    ]
   }
 };

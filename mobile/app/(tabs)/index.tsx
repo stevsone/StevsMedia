@@ -9,6 +9,7 @@ import {
   BONES_AVATAR,
   FAVORITES_COVER,
   getArtistAvatar,
+  getArtistProfile,
   getGroupedAlbums,
   WEEKLY_COVER,
   WEEKLY_DISCOVERIES_ID,
@@ -345,6 +346,7 @@ export default function HomeScreen() {
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
             {featuredArtists.map((name) => {
               const avatar = getArtistAvatar(name, allTracks);
+              const verified = Boolean(getArtistProfile(name)?.verified);
               return (
                 <Pressable
                   key={name}
@@ -363,9 +365,12 @@ export default function HomeScreen() {
                       <Text style={styles.artistInitial}>{name.slice(0, 1).toUpperCase()}</Text>
                     )}
                   </View>
-                  <Text numberOfLines={1} style={styles.artistName}>
-                    {name}
-                  </Text>
+                  <View style={styles.artistNameRow}>
+                    <Text numberOfLines={1} style={styles.artistName}>
+                      {name}
+                    </Text>
+                    {verified && <AppIcon name="verified" size={14} color={theme.verifiedGreen} />}
+                  </View>
                 </Pressable>
               );
             })}
@@ -686,11 +691,19 @@ const styles = StyleSheet.create({
     fontSize: 34,
     fontWeight: '800',
   },
+  artistNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    maxWidth: '100%',
+  },
   artistName: {
     color: '#ffffff',
     fontSize: 13.5,
     fontWeight: '700',
     textAlign: 'center',
+    flexShrink: 1,
   },
 
   /* «Похоже на: BONES» Header (Screenshot 1) */

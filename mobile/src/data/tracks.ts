@@ -55,6 +55,14 @@ export type ArtistProfile = {
 
 export const BONES_AVATAR: ImageSourcePropType = require('../../assets/bones-avatar.jpg');
 export const BONES_BANNER: ImageSourcePropType = require('../../assets/bones-banner.jpg');
+export const XAVIER_WULF_AVATAR: ImageSourcePropType = require('../../assets/xavier-wulf-avatar.jpg');
+export const XAVIER_WULF_BANNER: ImageSourcePropType = require('../../assets/xavier-wulf-banner.jpg');
+export const CHRIS_TRAVIS_AVATAR: ImageSourcePropType = require('../../assets/chris-travis-avatar.jpg');
+export const CHRIS_TRAVIS_BANNER: ImageSourcePropType = require('../../assets/chris-travis-banner.jpg');
+export const BREVIN_KIM_AVATAR: ImageSourcePropType = require('../../assets/brevin-kim-avatar.jpg');
+export const BREVIN_KIM_BANNER: ImageSourcePropType = require('../../assets/brevin-kim-banner.jpg');
+export const ELIOZIE_AVATAR: ImageSourcePropType = require('../../assets/eliozie-avatar.jpg');
+export const ELIOZIE_BANNER: ImageSourcePropType = require('../../assets/eliozie-banner.jpg');
 export const WEEKLY_COVER: ImageSourcePropType = require('../../assets/weekly-discoveries-cover.jpg');
 export const FAVORITES_COVER: ImageSourcePropType = require('../../assets/favorites-cover.jpg');
 export const HERO_IMAGE: ImageSourcePropType = require('../../assets/stevsmedia-hero.png');
@@ -73,6 +81,54 @@ export const ARTIST_PROFILES: Record<string, ArtistProfile> = {
     bio: 'Элмо Кеннеди О’Коннор (BONES) — основатель коллектива TeamSESH и пионер андеграундного cloud rap / dark trap. Более 100 независимых релизов, культовая VHS-эстетика, мрачная атмосфера ночного тумана и собственный звук вне мейнстрим-лейблов.',
     playlistsNote: 'Редакторы StevsMedia добавили треки в подборки: Открытия недели, TeamSESH Essentials и Ночной драйв.',
     concertsNote: 'Недавние выступления: Los Angeles, Berlin, London, Tokyo и тур TeamSESH.',
+  },
+  'Xavier Wulf': {
+    name: 'Xavier Wulf',
+    verified: true,
+    monthlyListeners: 2845120,
+    avatar: XAVIER_WULF_AVATAR,
+    banner: XAVIER_WULF_BANNER,
+    since: 2012,
+    albumsCount: 24,
+    bio: 'Xavier Wulf — основатель Hollow Squad и один из главных голосов мемфисского андеграунда. Сочетает тяжёлый фонк-бас, японскую дрифт-культуру и знаковые коллаборации с BONES и Chris Travis.',
+    playlistsNote: 'Редакторы StevsMedia добавили треки в подборки: Открытия недели, Ночной драйв и Коллаборации.',
+    concertsNote: 'Выступления на андеграунд-площадках США, Европы и фестивалях автомобильной культуры.',
+  },
+  'Chris Travis': {
+    name: 'Chris Travis',
+    verified: true,
+    monthlyListeners: 1934680,
+    avatar: CHRIS_TRAVIS_AVATAR,
+    banner: CHRIS_TRAVIS_BANNER,
+    since: 2012,
+    albumsCount: 20,
+    bio: 'Chris Travis — лидер движения Waterboyz и первопроходец мемфисского cloud rap. Мрачный гипнотический звук, десятки независимых релизов и культовые фиты в составе Seshollowaterboyz.',
+    playlistsNote: 'Редакторы StevsMedia добавили треки в подборки: Открытия недели, Ночной драйв и Коллаборации.',
+    concertsNote: 'Сольные туры и андеграунд-шоу в США и Европе.',
+  },
+  'Brevin Kim': {
+    name: 'Brevin Kim',
+    verified: true,
+    monthlyListeners: 642890,
+    avatar: BREVIN_KIM_AVATAR,
+    banner: BREVIN_KIM_BANNER,
+    since: 2018,
+    albumsCount: 9,
+    bio: 'Brevin Kim — бостонский дуэт братьев, объединяющий альтернативный хип-хоп, гитарный пост-панк и мрачную электронику. Известны совместными релизами с BONES и фирменной тёмной эстетикой.',
+    playlistsNote: 'Редакторы StevsMedia добавили треки в подборки: Открытия недели и Коллаборации.',
+    concertsNote: 'Живые выступления в США и независимые студийные релизы.',
+  },
+  eliozie: {
+    name: 'eliozie',
+    verified: true,
+    monthlyListeners: 418520,
+    avatar: ELIOZIE_AVATAR,
+    banner: ELIOZIE_BANNER,
+    since: 2019,
+    albumsCount: 7,
+    bio: 'eliozie — исполнитель и продюсер на стыке тёмного андеграунд-рэпа, холодной электроники и атмосферного саунд-дизайна. Отметился совместным треком BrokenBlade с BONES.',
+    playlistsNote: 'Редакторы StevsMedia добавили треки в подборки: Открытия недели и Ночной драйв.',
+    concertsNote: 'Независимые релизы и андеграунд-коллаборации.',
   },
 };
 
@@ -288,6 +344,9 @@ export const artistNames: string[] = (() => {
     .sort((a, b) => {
       if (a[0] === 'BONES') return -1;
       if (b[0] === 'BONES') return 1;
+      const aVer = Boolean(ARTIST_PROFILES[a[0]]?.verified);
+      const bVer = Boolean(ARTIST_PROFILES[b[0]]?.verified);
+      if (aVer !== bVer) return aVer ? -1 : 1;
       return b[1] - a[1];
     })
     .map(([name]) => name);
