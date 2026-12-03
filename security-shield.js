@@ -1,5 +1,5 @@
 /* ============================================================================
- * StevsMedia Shield v1.5.0 — Zero-Exposure Account Protection & Breach Lockdown
+ * StevsMedia Shield v1.5.1 — Zero-Exposure Account Protection & Breach Lockdown
  * ----------------------------------------------------------------------------
  * Defends every user account (macOS, Windows, Web) against:
  *   1. Global incident / breach kill-switch via read-only Supabase security_status
@@ -17,7 +17,7 @@
   'use strict';
 
   const PINNED_SUPABASE_URL = 'https://jscitftgeeghztswzbfg.supabase.co';
-  const PINNED_APP_VERSION = '1.5.0';
+  const PINNED_APP_VERSION = '1.5.1';
   const SEAL_KEY = 'stevsmedia-shield-seal-v1';
   const AUTH_SESSION_KEY = 'stevsmedia-auth-session';
   const PROFILE_KEY = 'stevsmedia-user-profile-v1';
@@ -42,6 +42,7 @@
   let lockdownTriggered = false;
   let globalLockdownActive = false;
   let lastSecurityNotice = '';
+  let remoteStatusTableMissing = false;
   let pollTimer = null;
   let shieldWs = null;
   let wsHeartbeat = null;
@@ -432,8 +433,10 @@
     return true;
   }
 
-  async function checkRemoteSecurityStatus(force = false) {
+  async function checkRemoteSecurityStatus(force = false, explicit = false) {
     if (!force && document.hidden) return true;
+    if (remoteStatusTableMissing) return true;
+    if (!explicit && window.STEVSMEDIA_CONFIG?.shieldRemoteTableReady !== true) return true;
     const anonKey = window.STEVSMEDIA_CONFIG?.supabaseAnonKey;
     if (!anonKey) return true;
     try {
@@ -446,6 +449,15 @@
         },
         cache: 'no-store'
       });
+      if (res.status === 404) {
+        remoteStatusTableMissing = true;
+        clearTimeout(wsReconnectTimer);
+        if (shieldWs) {
+          try { shieldWs.close(); } catch {}
+          shieldWs = null;
+        }
+        return true;
+      }
       if (!res.ok) return true; // Fail-open on transient network outage; never lock out offline users falsely
       const rows = await res.json();
       const row = Array.isArray(rows) ? rows[0] : null;
@@ -457,6 +469,7 @@
 
   /* --- 6. Live Realtime Kill-Switch Subscription (<1s ejection across all 55+ users) --- */
   function connectShieldRealtime() {
+    if (remoteStatusTableMissing || window.STEVSMEDIA_CONFIG?.shieldRemoteTableReady !== true) return;
     const anonKey = window.STEVSMEDIA_CONFIG?.supabaseAnonKey;
     if (!anonKey || typeof WebSocket === 'undefined') return;
     if (shieldWs && (shieldWs.readyState === WebSocket.OPEN || shieldWs.readyState === WebSocket.CONNECTING)) return;
@@ -570,7 +583,7 @@
     pinnedBackend: PINNED_SUPABASE_URL,
     sealSession,
     verifySessionIntegrity,
-    checkStatus: () => checkRemoteSecurityStatus(true),
+    checkStatus: () => checkRemoteSecurityStatus(true, true),
     isLockedDown: () => lockdownTriggered || globalLockdownActive,
     panicSignOutAllDevices: async () => {
       await emergencyLockdown(
