@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { WEEKLY_DISCOVERIES_ID } from '../src/data/tracks';
@@ -13,7 +13,6 @@ export function CreateSheet() {
     createSheetOpen,
     setCreateSheetOpen,
     createPlaylist,
-    importAudio,
     accentColor,
   } = useMusic();
 
@@ -81,25 +80,7 @@ export function CreateSheet() {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.actionTitle}>Плейлист</Text>
-                  <Text style={styles.actionSub}>Собери любимые треки BONES и свои файлы</Text>
-                </View>
-              </Pressable>
-
-              <Pressable
-                onPress={() => {
-                  close();
-                  void importAudio().catch((err) =>
-                    Alert.alert('Ошибка импорта', err instanceof Error ? err.message : 'Попробуй ещё раз.')
-                  );
-                }}
-                style={({ pressed }) => [styles.actionRow, pressed && styles.pressed]}
-              >
-                <View style={styles.iconCircle}>
-                  <AppIcon name="upload" size={22} color={theme.white} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.actionTitle}>Импорт MP3 с телефона</Text>
-                  <Text style={styles.actionSub}>Добавь локальные аудиофайлы в медиатеку</Text>
+                  <Text style={styles.actionSub}>Собери любимые треки в свою подборку</Text>
                 </View>
               </Pressable>
 

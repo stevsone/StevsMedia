@@ -23,7 +23,7 @@
       }
     },
     "android": {
-      "versionCode": 9,
+      "versionCode": 10,
       "adaptiveIcon": {
         "backgroundColor": "#070809",
         "foregroundImage": "./assets/images/android-icon-foreground.png"

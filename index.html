@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=160">
+  <link rel="stylesheet" href="./styles.css?v=161">
   <title>StevsMedia</title>
 </head>
 <body class="sm-v2">
@@ -107,13 +107,6 @@
       <div id="libraryMoreMenu" class="library-more-menu glass-popover" hidden>
         <button id="createPlaylist">♫ Создать плейлист</button>
         <button id="createFolderBtn">📁 Создать папку</button>
-        <button id="importLocalAudioBtn">↑ Добавить треки с устройства</button>
-      </div>
-      <div class="library-device-bar">
-        <button type="button" id="sidebarDeviceImportBtn" class="library-device-import-btn" title="Открыть аудиофайлы на устройстве (MP3, WAV, FLAC, M4A)">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m-4.5 4.5L12 4l4.5 4.5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path></svg>
-          <span>Файлы с устройства</span>
-        </button>
       </div>
       <div class="library-controls-bar">
         <div class="library-tabs-side">
@@ -805,15 +798,13 @@
     </div>
   </section>
 
-  <input id="localAudioUpload" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.ogg,.aac" multiple class="sr-file-input" aria-hidden="true" tabindex="-1">
-
   <script src="./backend-config.js?v=150"></script>
   <script src="./security-shield.js?v=150"></script>
   <script src="./bones-catalog.js?v=156"></script>
-  <script src="./app.js?v=160"></script>
+  <script src="./app.js?v=161"></script>
   <script src="./playback-sync.js?v=150"></script>
   <script src="./features.js?v=152"></script>
-  <script src="./redesign.js?v=160"></script>
-  <script src="./account-settings.js?v=160"></script>
+  <script src="./redesign.js?v=161"></script>
+  <script src="./account-settings.js?v=161"></script>
 </body>
 </html>

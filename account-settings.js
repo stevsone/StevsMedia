@@ -3038,14 +3038,6 @@
             <span class="st-switch" aria-hidden="true"></span>
           </label>
 
-          <div class="settings-row">
-            <div>
-              <b>Импорт музыки с устройства</b>
-              <small>Добавь локальные файлы MP3, WAV, FLAC, M4A в медиатеку</small>
-            </div>
-            <button type="button" class="settings-pill-btn" id="stImportAudioBtn">Импортировать</button>
-          </div>
-
           <div class="settings-pins-block">
             <div class="settings-pins-head">
               <b>Закреплённые в медиатеке</b>
@@ -3357,10 +3349,6 @@
         if (typeof renderPlaylistNav === 'function') renderPlaylistNav();
       }
       savePrefs();
-    });
-    root.querySelector('#stImportAudioBtn')?.addEventListener('click', () => {
-      if (typeof window.triggerStevsAudioImport === 'function') window.triggerStevsAudioImport();
-      else $('#localAudioUpload')?.click();
     });
     root.querySelectorAll('[data-st-pin]').forEach(chip => {
       chip.onclick = () => {
