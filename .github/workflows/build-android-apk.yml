@@ -62,13 +62,27 @@ jobs:
           CI: '1'
         run: npx expo prebuild --platform android --no-install
 
-      - name: Build installable APK
-        run: ./android/gradlew --no-daemon -p android assembleDebug
+      - name: Build standalone signed Release APK (with embedded Hermes JS bundle)
+        run: |
+          ./android/gradlew --no-daemon -p android assembleRelease \
+            -PreactNativeArchitectures=armeabi-v7a,arm64-v8a \
+            -Pandroid.enableMinifyInReleaseBuilds=false \
+            -Pexpo.useLegacyPackaging=true
 
-      - name: Prepare release file & SHA-256 checksum
+      - name: Prepare & verify standalone Release APK
         run: |
           mkdir -p artifacts
-          cp android/app/build/outputs/apk/debug/app-debug.apk artifacts/StevsMedia-Android-APK.apk
+          cp android/app/build/outputs/apk/release/app-release.apk artifacts/StevsMedia-Android-APK.apk
+          echo "APK size: $(du -h artifacts/StevsMedia-Android-APK.apk | cut -f1)"
+          if ! unzip -l artifacts/StevsMedia-Android-APK.apk | grep -q "assets/index.android.bundle"; then
+            echo "ERROR: Standalone JS bundle (assets/index.android.bundle) missing from APK!"
+            exit 1
+          fi
+          echo "Verified embedded assets/index.android.bundle inside APK."
+          APKSIGNER="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/37.0.0/apksigner"
+          if [ -x "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs artifacts/StevsMedia-Android-APK.apk
+          fi
           (cd artifacts && sha256sum StevsMedia-Android-APK.apk > StevsMedia-Android-APK.apk.sha256)
 
       - name: Upload workflow artifact
