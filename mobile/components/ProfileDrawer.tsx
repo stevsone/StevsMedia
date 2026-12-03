@@ -49,6 +49,8 @@ export function ProfileDrawer() {
     totalListeningPlays,
     current,
     play,
+    recapStoriesEnabled,
+    setRecapModalPeriod,
     showToast,
   } = useMusic();
 
@@ -139,6 +141,18 @@ export function ProfileDrawer() {
 
               {/* Main Spotify-Style Menu Rows */}
               <View style={styles.menuList}>
+                {recapStoriesEnabled && (
+                  <Pressable
+                    onPress={() => closeAnd(() => setRecapModalPeriod('year'))}
+                    style={({ pressed }) => [styles.menuRow, pressed && styles.pressed]}
+                  >
+                    <View style={styles.menuIconWrap}>
+                      <AppIcon name="sparkles" size={21} color={accentColor} />
+                    </View>
+                    <Text style={styles.menuLabel}>Итоги для сторис</Text>
+                  </Pressable>
+                )}
+
                 <Pressable
                   onPress={() => closeAnd(() => setStatsModalOpen(true))}
                   style={({ pressed }) => [styles.menuRow, pressed && styles.pressed]}

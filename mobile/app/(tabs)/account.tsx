@@ -54,6 +54,9 @@ export default function AccountScreen() {
     setConnectSheetOpen,
     setUpdatesModalOpen,
     markUpdatesRead,
+    recapStoriesEnabled,
+    setRecapStoriesEnabled,
+    setRecapModalPeriod,
     showToast,
   } = useMusic();
 
@@ -235,6 +238,59 @@ export default function AccountScreen() {
               );
             })}
           </View>
+        </View>
+
+        {/* Recap Stories for Instagram / Telegram (Month · 3 Months · Year) */}
+        <View style={[styles.card, { marginTop: 14 }]}>
+          <View style={styles.settingRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.eyebrow}>STEVSMEDIA WRAPPED · ДЛЯ СТОРИС</Text>
+              <Text style={styles.cardTitle}>Итоги для сторис</Text>
+              <Text style={styles.mutedCopy}>
+                {recapStoriesEnabled
+                  ? 'Итоги месяца, 3 месяцев и года в формате сторис'
+                  : 'Скрыто — включи тумблер, когда захочешь открыть'}
+              </Text>
+            </View>
+            <Switch
+              value={recapStoriesEnabled}
+              onValueChange={setRecapStoriesEnabled}
+              trackColor={{ false: 'rgba(255,255,255,0.16)', true: accentColor }}
+              thumbColor="#ffffff"
+            />
+          </View>
+
+          {recapStoriesEnabled && (
+            <View style={styles.recapGrid}>
+              {(
+                [
+                  ['month', 'МЕСЯЦ', 'Итоги месяца', 'За 30 дней'],
+                  ['quarter', '3 МЕСЯЦА', 'За 3 месяца', 'Квартал'],
+                  ['year', `ГОД ${new Date().getFullYear()}`, `Итоги ${new Date().getFullYear()}`, 'Wrapped'],
+                ] as const
+              ).map(([p, badge, title, sub]) => (
+                <Pressable
+                  key={p}
+                  onPress={() => setRecapModalPeriod(p)}
+                  style={({ pressed }) => [
+                    styles.recapCard,
+                    p === 'year' && { borderColor: accentColor },
+                    pressed && { opacity: 0.8 },
+                  ]}
+                >
+                  <Text numberOfLines={1} style={[styles.recapBadge, { color: accentColor }]}>
+                    {badge}
+                  </Text>
+                  <Text numberOfLines={1} style={styles.recapCardTitle}>
+                    {title}
+                  </Text>
+                  <Text numberOfLines={1} style={styles.recapCardSub}>
+                    {sub} · ▶
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
         </View>
 
         {/* Profile / Sign In Card */}
@@ -835,4 +891,36 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   actionLinkText: { flex: 1, color: '#ffffff', fontSize: 14.5, fontWeight: '600' },
+  recapGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginTop: 12,
+  },
+  recapCard: {
+    flexGrow: 1,
+    flexBasis: 102,
+    minWidth: 96,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    gap: 4,
+  },
+  recapBadge: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.9,
+  },
+  recapCardTitle: {
+    color: '#ffffff',
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  recapCardSub: {
+    color: theme.muted,
+    fontSize: 11,
+    fontWeight: '600',
+  },
 });

@@ -88,6 +88,7 @@
     profileShowRecent: true,
     profileShowFollowing: true,
     profileShowPlaylists: true,
+    profileShowRecapStories: true,
     normalizeVolume: true,
     volumeLevel: 'normal',
     monoAudio: false,
@@ -1625,6 +1626,722 @@
     });
   }
 
+  /* -------------------------------------------------------------------------
+   * 4B. RECAP STORIES FOR INSTAGRAM / TELEGRAM (MONTH · 3 MONTHS · YEAR)
+   * ------------------------------------------------------------------------- */
+  function pluralRu(n, one, few, many) {
+    const abs = Math.abs(Number(n) || 0) % 100;
+    const last = abs % 10;
+    if (abs > 10 && abs < 20) return many;
+    if (last === 1) return one;
+    if (last >= 2 && last <= 4) return few;
+    return many;
+  }
+
+  function getQuarterLabelRu(now = new Date()) {
+    const m = now.getMonth();
+    const y = now.getFullYear();
+    const q = Math.floor(m / 3) + 1;
+    const season = m <= 1 || m === 11 ? 'Зима' : m <= 4 ? 'Весна' : m <= 7 ? 'Лето' : 'Осень';
+    return `${season} · Q${q} ${y}`;
+  }
+
+  function pickVibePersona(topGenre, totalPlays, uniqueArtists) {
+    const g = String(topGenre || '').toLowerCase();
+    if (/cloud|sesh|bones|dark|trap/.test(g)) return 'Ночной андеграунд';
+    if (/phonk|funk|drift/.test(g)) return 'Повелитель ночного дрифта';
+    if (/chill|lo.?fi|ambient/.test(g)) return 'Архитектор атмосферы';
+    if (uniqueArtists >= 5) return 'Исследователь жанров';
+    if (totalPlays >= 30) return 'Хранитель ритма';
+    return 'Ночной слушатель';
+  }
+
+  function computeRecapStats(period = 'year') {
+    const now = new Date();
+    const year = now.getFullYear();
+    const monthName = MONTHS_RU[now.getMonth()] || 'Месяц';
+    const msDay = 86400000;
+    let cutoff = 0;
+    let periodTitle = `Итоги ${year}`;
+    let periodShort = `Год ${year}`;
+    let periodBadge = `WRAPPED · ${year}`;
+    let dateRangeLabel = `Весь ${year} год`;
+    let themeClass = 'recap-theme-year';
+
+    if (period === 'month') {
+      cutoff = Date.now() - 30 * msDay;
+      periodTitle = `Итоги месяца`;
+      periodShort = `${monthName} ${year}`;
+      periodBadge = `ИТОГИ · ${monthName.toUpperCase()}`;
+      dateRangeLabel = 'Последние 30 дней';
+      themeClass = 'recap-theme-month';
+    } else if (period === 'quarter') {
+      cutoff = Date.now() - 90 * msDay;
+      periodTitle = 'Итоги за 3 месяца';
+      periodShort = getQuarterLabelRu(now);
+      periodBadge = 'КВАРТАЛ · 3 МЕСЯЦА';
+      dateRangeLabel = 'Последние 90 дней';
+      themeClass = 'recap-theme-quarter';
+    } else {
+      cutoff = new Date(year, 0, 1).getTime();
+    }
+
+    const rawLog = (window.stevsPlayLogApi?.getLog?.() || []).filter(ev => ev && ev.id && Number(ev.ts) >= cutoff);
+    const trackCounts = new Map();
+    const artistCounts = new Map();
+    const genreCounts = new Map();
+    let totalSec = 0;
+    let totalPlays = 0;
+    let isBaseline = false;
+
+    const ingest = (track, weight = 1, durSec = 0) => {
+      if (!track) return;
+      trackCounts.set(track.id, (trackCounts.get(track.id) || 0) + weight);
+      String(track.artist || 'StevsMedia').split(/,\s*/).map(s => s.trim()).filter(Boolean).forEach(a => {
+        artistCounts.set(a, (artistCounts.get(a) || 0) + weight);
+      });
+      const style = String(track.style || 'Cloud Rap / TeamSESH').split(/[;,/|]/)[0].trim() || 'Cloud Rap';
+      genreCounts.set(style, (genreCounts.get(style) || 0) + weight);
+      totalSec += (durSec || Number(track.duration) || 150) * weight;
+      totalPlays += weight;
+    };
+
+    for (const ev of rawLog) {
+      const tr = trackById(ev.id);
+      if (tr) ingest(tr, 1, Number(ev.dur) || Number(tr.duration) || 150);
+    }
+
+    // Smart baseline from existing recent plays & favorites if play log is still fresh
+    if (totalPlays === 0) {
+      const recentIds = safeStoredArray('stevsmedia-recently-played-v1');
+      const favIds = Array.isArray(state.favorites) ? state.favorites : [];
+      const mult = period === 'year' ? 3 : period === 'quarter' ? 2 : 1;
+      if (recentIds.length || favIds.length) {
+        isBaseline = true;
+        recentIds.slice(0, 14).forEach((id, idx) => {
+          const tr = trackById(id);
+          if (tr) ingest(tr, Math.max(1, Math.round((idx < 3 ? 3 : idx < 7 ? 2 : 1) * mult)), Number(tr.duration) || 150);
+        });
+        favIds.slice(0, 12).forEach(id => {
+          const tr = trackById(id);
+          if (tr && !trackCounts.has(id)) ingest(tr, mult, Number(tr.duration) || 150);
+        });
+      }
+    }
+
+    const sortedTracks = [...trackCounts.entries()]
+      .map(([id, plays]) => ({ track: trackById(id), plays }))
+      .filter(x => Boolean(x.track))
+      .sort((a, b) => b.plays - a.plays);
+
+    const sortedArtists = [...artistCounts.entries()]
+      .map(([name, plays]) => {
+        const prof = window.STEVSMEDIA_ARTIST_PROFILES?.[name];
+        const sample = sortedTracks.find(x => String(x.track.artist || '').split(/,\s*/).includes(name))?.track
+          || allTracks().find(t => String(t.artist || '').split(/,\s*/).includes(name));
+        return {
+          name,
+          plays,
+          avatar: prof?.avatar || sample?.cover || '',
+          verified: Boolean(prof?.verified),
+          sharePct: totalPlays > 0 ? Math.min(100, Math.round((plays / totalPlays) * 100)) : 0
+        };
+      })
+      .sort((a, b) => b.plays - a.plays);
+
+    const topGenre = [...genreCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || 'Ночной ритм';
+    const totalMinutes = totalSec > 0 ? Math.max(1, Math.round(totalSec / 60)) : 0;
+    const uniqueTracks = sortedTracks.length;
+    const uniqueArtists = sortedArtists.length;
+    const vibeTitle = pickVibePersona(topGenre, totalPlays, uniqueArtists);
+
+    return {
+      period,
+      year,
+      periodTitle,
+      periodShort,
+      periodBadge,
+      dateRangeLabel,
+      themeClass,
+      isEmpty: sortedTracks.length === 0,
+      isBaseline,
+      totalMinutes,
+      totalPlays,
+      uniqueTracks,
+      uniqueArtists,
+      topTrack: sortedTracks[0] || null,
+      topTracks: sortedTracks.slice(0, 5),
+      topArtist: sortedArtists[0] || null,
+      topGenre,
+      vibeTitle,
+      userName: getDisplayName()
+    };
+  }
+
+  let recapState = {
+    open: false,
+    period: 'year',
+    slide: 0,
+    paused: false,
+    stats: null,
+    timer: null
+  };
+  const RECAP_SLIDE_COUNT = 5;
+  const RECAP_SLIDE_MS = 5600;
+
+  function loadCanvasImageSafe(url) {
+    return new Promise(resolve => {
+      if (!url) { resolve(null); return; }
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      const done = val => resolve(val);
+      img.onload = () => done(img);
+      img.onerror = () => done(null);
+      try {
+        img.src = new URL(url, document.baseURI).href;
+      } catch {
+        done(null);
+      }
+    });
+  }
+
+  function drawRoundedRectPath(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+  }
+
+  async function exportRecapStoryPng(stats) {
+    if (!stats) return;
+    toast('Собираю 1080×1920 PNG для сторис…');
+    const W = 1080, H = 1920;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) { toast('Canvas недоступен.'); return; }
+
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--sm-accent').trim() || '#e11d48';
+    const palMap = {
+      month: { c1: '#1a0a12', c2: '#090a0f', glow: accent },
+      quarter: { c1: '#120e28', c2: '#080a10', glow: '#8b5cf6' },
+      year: { c1: '#1c0910', c2: '#07080c', glow: accent }
+    };
+    const pal = palMap[stats.period] || palMap.year;
+
+    // Background gradient
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, pal.c1);
+    bg.addColorStop(0.55, '#0c0d13');
+    bg.addColorStop(1, pal.c2);
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Ambient radial glows
+    const g1 = ctx.createRadialGradient(W * 0.8, H * 0.16, 40, W * 0.8, H * 0.16, 620);
+    g1.addColorStop(0, `${pal.glow}66`);
+    g1.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g1;
+    ctx.fillRect(0, 0, W, H);
+
+    const g2 = ctx.createRadialGradient(W * 0.18, H * 0.82, 40, W * 0.18, H * 0.82, 580);
+    g2.addColorStop(0, `${pal.glow}38`);
+    g2.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g2;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle grid lines
+    ctx.strokeStyle = 'rgba(255,255,255,0.035)';
+    ctx.lineWidth = 1;
+    for (let x = 90; x < W; x += 90) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+    for (let y = 90; y < H; y += 90) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+    // Top badge
+    drawRoundedRectPath(ctx, 76, 88, 390, 58, 29);
+    ctx.fillStyle = 'rgba(255,255,255,0.09)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillText(`SM  ·  ${stats.periodBadge}`, 110, 125);
+
+    // Period Hero Title
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 84px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillText(stats.periodTitle, 76, 250);
+    ctx.fillStyle = 'rgba(225,228,238,0.72)';
+    ctx.font = '600 34px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillText(`${stats.userName} · ${stats.periodShort}`, 76, 308);
+
+    // Featured Cover Art (Top Track or Top Artist)
+    const artUrl = stats.topTrack?.track?.cover || stats.topArtist?.avatar || '';
+    const artImg = await loadCanvasImageSafe(artUrl);
+    const artX = 76, artY = 368, artSize = 420;
+    ctx.save();
+    drawRoundedRectPath(ctx, artX, artY, artSize, artSize, 36);
+    ctx.clip();
+    if (artImg) {
+      ctx.drawImage(artImg, artX, artY, artSize, artSize);
+    } else {
+      const ag = ctx.createLinearGradient(artX, artY, artX + artSize, artY + artSize);
+      ag.addColorStop(0, pal.glow);
+      ag.addColorStop(1, '#161822');
+      ctx.fillStyle = ag;
+      ctx.fillRect(artX, artY, artSize, artSize);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 120px -apple-system, sans-serif';
+      ctx.fillText('SM', artX + 112, artY + 250);
+    }
+    ctx.restore();
+    drawRoundedRectPath(ctx, artX, artY, artSize, artSize, 36);
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Right-side Stats Stack next to Cover
+    const sx = 540;
+    ctx.fillStyle = pal.glow;
+    ctx.font = '800 26px -apple-system, sans-serif';
+    ctx.fillText('ПРОСЛУШАНО', sx, 430);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 96px -apple-system, sans-serif';
+    ctx.fillText(String(stats.totalMinutes || 0), sx, 526);
+    ctx.fillStyle = 'rgba(220,224,235,0.76)';
+    ctx.font = '600 32px -apple-system, sans-serif';
+    ctx.fillText(pluralRu(stats.totalMinutes, 'минута', 'минуты', 'минут'), sx, 570);
+
+    ctx.fillStyle = pal.glow;
+    ctx.font = '800 24px -apple-system, sans-serif';
+    ctx.fillText('АРТИСТ #1', sx, 650);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 46px -apple-system, sans-serif';
+    const artName = (stats.topArtist?.name || 'StevsMedia').slice(0, 18);
+    ctx.fillText(artName, sx, 706);
+
+    ctx.fillStyle = 'rgba(205,210,224,0.75)';
+    ctx.font = '600 28px -apple-system, sans-serif';
+    ctx.fillText(stats.vibeTitle.slice(0, 26), sx, 760);
+
+    // Top 5 Card Box
+    drawRoundedRectPath(ctx, 76, 854, W - 152, 770, 38);
+    ctx.fillStyle = 'rgba(255,255,255,0.065)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.13)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = pal.glow;
+    ctx.font = '800 26px -apple-system, sans-serif';
+    ctx.fillText('ТОП-5 ТРЕКОВ ПЕРИОДА', 124, 926);
+
+    const list = stats.topTracks.slice(0, 5);
+    if (list.length) {
+      for (let idx = 0; idx < list.length; idx++) {
+        const item = list[idx];
+        const rowY = 980 + idx * 124;
+        ctx.fillStyle = idx === 0 ? pal.glow : 'rgba(255,255,255,0.48)';
+        ctx.font = '900 42px -apple-system, sans-serif';
+        ctx.fillText(String(idx + 1), 124, rowY + 42);
+
+        const cov = await loadCanvasImageSafe(item.track.cover || '');
+        ctx.save();
+        drawRoundedRectPath(ctx, 194, rowY - 12, 86, 86, 16);
+        ctx.clip();
+        if (cov) ctx.drawImage(cov, 194, rowY - 12, 86, 86);
+        else { ctx.fillStyle = '#242733'; ctx.fillRect(194, rowY - 12, 86, 86); }
+        ctx.restore();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '800 36px -apple-system, sans-serif';
+        const tTitle = item.track.title.length > 26 ? `${item.track.title.slice(0, 25)}…` : item.track.title;
+        ctx.fillText(tTitle, 304, rowY + 28);
+
+        ctx.fillStyle = 'rgba(202,208,224,0.72)';
+        ctx.font = '600 26px -apple-system, sans-serif';
+        const sub = `${item.track.artist || 'StevsMedia'} · ${item.plays} ${pluralRu(item.plays, 'раз', 'раза', 'раз')}`;
+        ctx.fillText(sub.length > 36 ? `${sub.slice(0, 35)}…` : sub, 304, rowY + 66);
+      }
+    } else {
+      ctx.fillStyle = 'rgba(220,224,235,0.72)';
+      ctx.font = '600 34px -apple-system, sans-serif';
+      ctx.fillText('Послушай треки — и здесь появится твой Топ-5', 124, 1080);
+    }
+
+    // Bottom Watermark Footer
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.font = '700 28px -apple-system, sans-serif';
+    ctx.fillText('STEVSMEDIA.APP', 76, 1785);
+    ctx.fillStyle = pal.glow;
+    ctx.font = '800 30px -apple-system, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(`#StevsMedia${stats.year}`, W - 76, 1785);
+    ctx.textAlign = 'left';
+
+    try {
+      const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+      if (!blob) throw new Error('PNG failed');
+      const fileName = `stevsmedia-story-${stats.period}-${stats.year}.png`;
+      if (navigator.canShare && typeof File !== 'undefined') {
+        const file = new File([blob], fileName, { type: 'image/png' });
+        if (navigator.canShare({ files: [file] })) {
+          try {
+            await navigator.share({ title: `${stats.periodTitle} · StevsMedia`, files: [file] });
+            toast('Карточка отправлена!');
+            return;
+          } catch (err) {
+            if (err?.name === 'AbortError') return;
+          }
+        }
+      }
+      const dlUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = dlUrl;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(dlUrl), 4000);
+      toast('Картинка 1080×1920 сохранена для сторис!');
+    } catch {
+      toast('Не удалось сохранить PNG.');
+    }
+  }
+
+  async function shareRecapSummaryText(stats) {
+    if (!stats) return;
+    const topList = stats.topTracks.slice(0, 3).map((x, i) => `${i + 1}. ${x.track.title} — ${x.track.artist}`).join('\n');
+    const text = `🎧 ${stats.periodTitle} (${stats.periodShort}) в StevsMedia\n⏱ ${stats.totalMinutes} ${pluralRu(stats.totalMinutes, 'минута', 'минуты', 'минут')} · ${stats.totalPlays} ${pluralRu(stats.totalPlays, 'прослушивание', 'прослушивания', 'прослушиваний')}\n👑 Артист #1: ${stats.topArtist?.name || 'StevsMedia'}\n${topList ? `\n🔥 Топ треков:\n${topList}` : ''}\n\n#StevsMedia`;
+    try {
+      if (navigator.share) await navigator.share({ title: stats.periodTitle, text });
+      else {
+        await navigator.clipboard.writeText(text);
+        toast('Итоги скопированы — вставляй в сторис или чат!');
+      }
+    } catch (err) {
+      if (err?.name !== 'AbortError') toast('Не удалось поделиться итогами.');
+    }
+  }
+
+  function clearRecapTimer() {
+    if (recapState.timer) {
+      clearTimeout(recapState.timer);
+      recapState.timer = null;
+    }
+  }
+
+  function scheduleRecapAdvance() {
+    clearRecapTimer();
+    if (!recapState.open || recapState.paused) return;
+    recapState.timer = setTimeout(() => {
+      if (!recapState.open || recapState.paused) return;
+      if (recapState.slide < RECAP_SLIDE_COUNT - 1) {
+        recapState.slide += 1;
+        renderRecapStorySlide();
+      } else {
+        recapState.paused = true;
+        renderRecapStoryProgress();
+      }
+    }, RECAP_SLIDE_MS);
+  }
+
+  function renderRecapStoryProgress() {
+    const bars = $('#recapProgressBars');
+    if (!bars) return;
+    bars.innerHTML = Array.from({ length: RECAP_SLIDE_COUNT }, (_, i) => {
+      const cls = i < recapState.slide ? 'is-done' : i === recapState.slide ? (recapState.paused ? 'is-active is-paused' : 'is-active') : '';
+      return `<span class="recap-prog-seg ${cls}"><i style="--slide-ms:${RECAP_SLIDE_MS}ms"></i></span>`;
+    }).join('');
+    const pauseBtn = $('#recapPauseBtn');
+    if (pauseBtn) {
+      pauseBtn.textContent = recapState.paused ? '▶' : 'Ⅱ';
+      pauseBtn.title = recapState.paused ? 'Продолжить' : 'Пауза';
+    }
+  }
+
+  function renderRecapStorySlide() {
+    const modal = $('#recapStoryModal');
+    const frame = $('#recapStoryFrame');
+    const stage = $('#recapSlideStage');
+    const footer = $('#recapStoryFooter');
+    const bg = $('#recapStoryBg');
+    if (!modal || !frame || !stage || !footer || !recapState.stats) return;
+    const s = recapState.stats;
+    frame.className = `recap-story-frame ${s.themeClass} slide-idx-${recapState.slide}`;
+
+    $$('#recapPeriodPills [data-recap-period]').forEach(btn => {
+      btn.classList.toggle('selected', btn.dataset.recapPeriod === recapState.period);
+    });
+
+    const bgArt = s.topTrack?.track?.cover || s.topArtist?.avatar || '';
+    if (bg) bg.style.backgroundImage = bgArt ? `url("${esc(bgArt)}")` : '';
+
+    renderRecapStoryProgress();
+
+    if (s.isEmpty) {
+      stage.innerHTML = `
+        <div class="recap-slide recap-slide-intro">
+          <span class="recap-slide-kicker">${esc(s.periodBadge)}</span>
+          <h2>${esc(s.periodTitle)}</h2>
+          <p class="recap-slide-lead">Послушай несколько треков или добавь любимые — и твои персональные сторис-итоги появятся здесь автоматически.</p>
+          <div class="recap-empty-badge">🎵 Готово к первому треку</div>
+        </div>`;
+      footer.innerHTML = `<button type="button" class="recap-cta-btn primary" id="recapStartListenBtn">Перейти к музыке</button>`;
+      $('#recapStartListenBtn')?.addEventListener('click', () => { closeRecapStory(); setPage('home'); });
+      clearRecapTimer();
+      return;
+    }
+
+    const idx = recapState.slide;
+    if (idx === 0) {
+      stage.innerHTML = `
+        <div class="recap-slide recap-slide-intro">
+          <span class="recap-slide-kicker">${esc(s.periodBadge)} · ${esc(s.dateRangeLabel)}</span>
+          <h2>${esc(s.periodTitle)}</h2>
+          <div class="recap-big-metric">
+            <strong>${esc(String(s.totalMinutes))}</strong>
+            <span>${esc(pluralRu(s.totalMinutes, 'минута музыки', 'минуты музыки', 'минут музыки'))}</span>
+          </div>
+          <div class="recap-mini-pills">
+            <span><b>${s.totalPlays}</b> ${esc(pluralRu(s.totalPlays, 'прослушивание', 'прослушивания', 'прослушиваний'))}</span>
+            <span><b>${s.uniqueTracks}</b> ${esc(pluralRu(s.uniqueTracks, 'трек', 'трека', 'треков'))}</span>
+          </div>
+          <div class="recap-vibe-chip">✦ Твой вайб: <b>${esc(s.vibeTitle)}</b></div>
+        </div>`;
+      footer.innerHTML = `<span class="recap-footer-hint">Нажми справа или → для следующего слайда</span>`;
+    } else if (idx === 1) {
+      const top = s.topTrack;
+      stage.innerHTML = `
+        <div class="recap-slide recap-slide-track">
+          <span class="recap-slide-kicker">ГЛАВНЫЙ ТРЕК #1 · ${esc(s.periodShort.toUpperCase())}</span>
+          <div class="recap-hero-art" style="background-image:${top?.track?.cover ? `url('${esc(top.track.cover)}')` : 'none'}">
+            ${top?.track?.cover ? '' : '<span>♫</span>'}
+          </div>
+          <h2>${esc(top?.track?.title || 'Твой хит')}</h2>
+          <p class="recap-slide-artist">${esc(top?.track?.artist || 'StevsMedia')}</p>
+          <span class="recap-stat-pill">Прослушано: <b>${top?.plays || 1} ${esc(pluralRu(top?.plays || 1, 'раз', 'раза', 'раз'))}</b></span>
+        </div>`;
+      footer.innerHTML = `<button type="button" class="recap-cta-btn primary" id="recapPlayTopTrack">▶ Включить трек</button>`;
+      $('#recapPlayTopTrack')?.addEventListener('click', e => {
+        e.stopPropagation();
+        if (top?.track) {
+          playTrack(top.track.id, s.topTracks.map(x => x.track), false, { sourceLabel: s.periodTitle });
+          toast(`Играет: ${top.track.title}`);
+        }
+      });
+    } else if (idx === 2) {
+      const artTop = s.topArtist;
+      stage.innerHTML = `
+        <div class="recap-slide recap-slide-artist">
+          <span class="recap-slide-kicker">ТВОЙ ГЛАВНЫЙ ИСПОЛНИТЕЛЬ</span>
+          <div class="recap-artist-orb" style="background-image:${artTop?.avatar ? `url('${esc(artTop.avatar)}')` : 'none'}">
+            ${artTop?.avatar ? '' : `<span>${esc((artTop?.name || 'S').slice(0, 1).toUpperCase())}</span>`}
+          </div>
+          <h2>${esc(artTop?.name || 'StevsMedia')}</h2>
+          <p class="recap-slide-lead"><b>${artTop?.sharePct || 100}%</b> твоих прослушиваний за период · стиль <b>${esc(s.topGenre)}</b></p>
+          <span class="recap-stat-pill">Всего прослушиваний: <b>${artTop?.plays || 1}</b></span>
+        </div>`;
+      footer.innerHTML = `<button type="button" class="recap-cta-btn ghost" id="recapOpenTopArtist">Открыть исполнителя ›</button>`;
+      $('#recapOpenTopArtist')?.addEventListener('click', e => {
+        e.stopPropagation();
+        if (artTop?.name) { closeRecapStory(); openArtist(artTop.name); }
+      });
+    } else if (idx === 3) {
+      stage.innerHTML = `
+        <div class="recap-slide recap-slide-top5">
+          <span class="recap-slide-kicker">ТОП-5 ТРЕКОВ · ${esc(s.periodShort.toUpperCase())}</span>
+          <h2>На повторе</h2>
+          <div class="recap-top5-list">
+            ${s.topTracks.map((item, n) => `
+              <button type="button" class="recap-top5-row" data-recap-play-id="${esc(item.track.id)}">
+                <span class="recap-rank">${n + 1}</span>
+                <span class="recap-top5-thumb" style="background-image:${item.track.cover ? `url('${esc(item.track.cover)}')` : 'none'}">${item.track.cover ? '' : '♫'}</span>
+                <span class="recap-top5-meta">
+                  <b>${esc(item.track.title)}</b>
+                  <small>${esc(item.track.artist || 'StevsMedia')}</small>
+                </span>
+                <span class="recap-top5-plays">${item.plays}×</span>
+              </button>`).join('')}
+          </div>
+        </div>`;
+      stage.querySelectorAll('[data-recap-play-id]').forEach(btn => {
+        btn.addEventListener('click', e => {
+          e.stopPropagation();
+          playTrack(btn.dataset.recapPlayId, s.topTracks.map(x => x.track), false, { sourceLabel: s.periodTitle });
+        });
+      });
+      footer.innerHTML = `<span class="recap-footer-hint">Нажми на любой трек, чтобы включить</span>`;
+    } else {
+      stage.innerHTML = `
+        <div class="recap-slide recap-slide-poster">
+          <div class="recap-poster-card">
+            <div class="recap-poster-top">
+              <span class="recap-poster-art" style="background-image:${bgArt ? `url('${esc(bgArt)}')` : 'none'}">${bgArt ? '' : 'SM'}</span>
+              <div class="recap-poster-head">
+                <small>${esc(s.periodBadge)}</small>
+                <h3>${esc(s.periodTitle)}</h3>
+                <span>${esc(s.userName)}</span>
+              </div>
+            </div>
+            <div class="recap-poster-metrics">
+              <div><small>Минут</small><b>${s.totalMinutes}</b></div>
+              <div><small>Артист #1</small><b>${esc(s.topArtist?.name || '—')}</b></div>
+            </div>
+            <div class="recap-poster-list">
+              ${s.topTracks.slice(0, 5).map((item, n) => `<div><span>${n + 1}</span><b>${esc(item.track.title)}</b><small>${esc(String(item.track.artist || '').split(/,\s*/)[0])}</small></div>`).join('')}
+            </div>
+            <div class="recap-poster-foot">
+              <span>STEVSMEDIA</span>
+              <span>${esc(s.vibeTitle)}</span>
+            </div>
+          </div>
+        </div>`;
+      footer.innerHTML = `
+        <div class="recap-share-actions">
+          <button type="button" class="recap-cta-btn primary" id="recapDownloadPngBtn">↓ Сохранить PNG 9:16</button>
+          <button type="button" class="recap-cta-btn ghost" id="recapShareTextBtn">Поделиться</button>
+        </div>`;
+      $('#recapDownloadPngBtn')?.addEventListener('click', e => {
+        e.stopPropagation();
+        recapState.paused = true;
+        renderRecapStoryProgress();
+        clearRecapTimer();
+        void exportRecapStoryPng(s);
+      });
+      $('#recapShareTextBtn')?.addEventListener('click', e => {
+        e.stopPropagation();
+        void shareRecapSummaryText(s);
+      });
+    }
+
+    scheduleRecapAdvance();
+  }
+
+  function openRecapStory(period = 'year') {
+    const modal = $('#recapStoryModal');
+    if (!modal) return;
+    recapState.period = period;
+    recapState.slide = 0;
+    recapState.paused = false;
+    recapState.stats = computeRecapStats(period);
+    recapState.open = true;
+    modal.hidden = false;
+    requestAnimationFrame(() => modal.classList.add('open'));
+    renderRecapStorySlide();
+  }
+
+  function closeRecapStory() {
+    const modal = $('#recapStoryModal');
+    clearRecapTimer();
+    recapState.open = false;
+    if (!modal) return;
+    modal.classList.remove('open');
+    setTimeout(() => { if (!recapState.open) modal.hidden = true; }, 190);
+  }
+
+  function stepRecapSlide(delta) {
+    if (!recapState.open) return;
+    const next = recapState.slide + delta;
+    if (next < 0) recapState.slide = 0;
+    else if (next >= RECAP_SLIDE_COUNT) { closeRecapStory(); return; }
+    else recapState.slide = next;
+    recapState.paused = false;
+    renderRecapStorySlide();
+  }
+
+  $('#recapCloseBtn')?.addEventListener('click', e => { e.stopPropagation(); closeRecapStory(); });
+  $('#recapStoryBackdrop')?.addEventListener('click', closeRecapStory);
+  $('#recapPrevBtn')?.addEventListener('click', e => { e.stopPropagation(); stepRecapSlide(-1); });
+  $('#recapNextBtn')?.addEventListener('click', e => { e.stopPropagation(); stepRecapSlide(1); });
+  $('#recapTapLeft')?.addEventListener('click', () => stepRecapSlide(-1));
+  $('#recapTapRight')?.addEventListener('click', () => stepRecapSlide(1));
+  $('#recapPauseBtn')?.addEventListener('click', e => {
+    e.stopPropagation();
+    recapState.paused = !recapState.paused;
+    renderRecapStoryProgress();
+    if (recapState.paused) clearRecapTimer();
+    else scheduleRecapAdvance();
+  });
+  $('#recapPeriodPills')?.addEventListener('click', e => {
+    const btn = e.target.closest('[data-recap-period]');
+    if (!btn) return;
+    e.stopPropagation();
+    recapState.period = btn.dataset.recapPeriod;
+    recapState.slide = 0;
+    recapState.paused = false;
+    recapState.stats = computeRecapStats(recapState.period);
+    renderRecapStorySlide();
+  });
+  document.addEventListener('keydown', e => {
+    if (!recapState.open) return;
+    if (e.key === 'Escape') { e.preventDefault(); closeRecapStory(); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); stepRecapSlide(1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); stepRecapSlide(-1); }
+    else if (e.key === ' ') {
+      e.preventDefault();
+      recapState.paused = !recapState.paused;
+      renderRecapStoryProgress();
+      if (recapState.paused) clearRecapTimer();
+      else scheduleRecapAdvance();
+    }
+  });
+  window.openRecapStory = openRecapStory;
+
+  function buildProfileRecapSectionHtml() {
+    const enabled = appPrefs.profileShowRecapStories !== false;
+    const monthStats = enabled ? computeRecapStats('month') : null;
+    const quarterStats = enabled ? computeRecapStats('quarter') : null;
+    const yearStats = enabled ? computeRecapStats('year') : null;
+    const cardHtml = (st, accentBadge, tag) => {
+      const cov = st.topTrack?.track?.cover || st.topArtist?.avatar || '';
+      const metricLine = st.isEmpty
+        ? 'Послушай пару треков'
+        : `${st.totalMinutes} мин · ${st.topArtist?.name || st.topTrack?.track?.title || 'StevsMedia'}`;
+      return `
+        <button type="button" class="recap-preview-card ${st.themeClass}" data-open-recap="${esc(st.period)}">
+          <div class="recap-card-bg" style="${cov ? `background-image:url('${esc(cov)}')` : ''}" aria-hidden="true"></div>
+          <div class="recap-card-scrim" aria-hidden="true"></div>
+          <div class="recap-card-top">
+            <span class="recap-card-pill">${esc(accentBadge)}</span>
+            <span class="recap-story-ring" aria-hidden="true">▶</span>
+          </div>
+          <div class="recap-card-bottom">
+            <small>${esc(tag)}</small>
+            <b>${esc(st.periodTitle)}</b>
+            <span>${esc(metricLine)}</span>
+          </div>
+        </button>`;
+    };
+    return `
+      <section class="profile-section profile-recap-section ${enabled ? '' : 'is-disabled'}">
+        <div class="profile-section-head profile-recap-head">
+          <div class="profile-recap-title-wrap">
+            <span class="profile-recap-kicker">STEVSMEDIA WRAPPED · ДЛЯ СТОРИС</span>
+            <h2>Итоги для сторис</h2>
+            <p class="profile-recap-sub">Месяц, 3 месяца и итоги года — формат 9:16 с сохранением в PNG</p>
+          </div>
+          <label class="recap-toggle-pill" for="profileRecapToggle" title="${enabled ? 'Скрыть итоги для сторис' : 'Включить итоги для сторис'}">
+            <span>${enabled ? 'Вкл' : 'Выкл'}</span>
+            <input type="checkbox" id="profileRecapToggle" ${enabled ? 'checked' : ''}>
+            <span class="st-switch" aria-hidden="true"></span>
+          </label>
+        </div>
+        ${enabled
+          ? `<div class="recap-cards-grid">
+              ${cardHtml(monthStats, 'МЕСЯЦ', monthStats.periodShort)}
+              ${cardHtml(quarterStats, '3 МЕСЯЦА', quarterStats.periodShort)}
+              ${cardHtml(yearStats, `ГОД ${yearStats.year}`, `Wrapped ${yearStats.year}`)}
+            </div>`
+          : `<p class="empty-note recap-disabled-note">Блок итогов для сторис выключен. Включи тумблер справа, когда захочешь посмотреть итоги месяца, 3 месяцев или года.</p>`}
+      </section>`;
+  }
+
   function renderProfilePage() {
     const root = $('#profilePageRoot');
     if (!root) return;
@@ -1839,6 +2556,7 @@
           </div>
         </form>
 
+        ${buildProfileRecapSectionHtml()}
         ${playlistsHtml}
         ${followingHtml}
         ${recentHtml}
@@ -1932,6 +2650,15 @@
       if (panel) panel.hidden = true;
       renderProfilePage();
       toast('Профиль сохранён');
+    });
+    root.querySelector('#profileRecapToggle')?.addEventListener('change', e => {
+      appPrefs.profileShowRecapStories = e.currentTarget.checked;
+      savePrefs();
+      renderProfilePage();
+      toast(appPrefs.profileShowRecapStories ? 'Итоги для сторис включены' : 'Итоги для сторис скрыты');
+    });
+    root.querySelectorAll('[data-open-recap]').forEach(btn => {
+      btn.onclick = () => openRecapStory(btn.dataset.openRecap || 'year');
     });
     root.querySelector('#profileCreatePlBtn')?.addEventListener('click', () => $('#createPlaylist')?.click());
     root.querySelectorAll('[data-open-pl]').forEach(card => {
@@ -2375,6 +3102,15 @@
             <input type="checkbox" id="stProfileRecent" ${appPrefs.profileShowRecent ? 'checked' : ''}>
             <span class="st-switch" aria-hidden="true"></span>
           </label>
+
+          <label class="settings-toggle-row" for="stProfileRecap">
+            <div>
+              <b>Итоги для сторис в профиле</b>
+              <small>Показывать карточки итогов месяца, 3 месяцев и года для сторис</small>
+            </div>
+            <input type="checkbox" id="stProfileRecap" ${appPrefs.profileShowRecapStories !== false ? 'checked' : ''}>
+            <span class="st-switch" aria-hidden="true"></span>
+          </label>
         </section>
 
         <!-- 8. STORAGE & GITHUB UPDATES -->
@@ -2590,6 +3326,11 @@
     root.querySelector('#stProfileRecent')?.addEventListener('change', e => {
       appPrefs.profileShowRecent = e.currentTarget.checked;
       savePrefs();
+    });
+    root.querySelector('#stProfileRecap')?.addEventListener('change', e => {
+      appPrefs.profileShowRecapStories = e.currentTarget.checked;
+      savePrefs();
+      toast(appPrefs.profileShowRecapStories ? 'Итоги для сторис включены в профиле' : 'Итоги для сторис скрыты из профиля');
     });
 
     // Storage & Updates

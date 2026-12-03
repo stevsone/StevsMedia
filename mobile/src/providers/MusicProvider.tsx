@@ -98,6 +98,14 @@ type UserDeviceRow = {
   last_seen_at: string;
 };
 
+export type PlayLogEntry = {
+  id: string;
+  ts: number;
+  dur: number;
+};
+
+export type RecapPeriod = 'month' | 'quarter' | 'year';
+
 type WeeklyUserState = {
   weekKey: string;
   trackIds: string[];
@@ -126,6 +134,8 @@ type PersistedState = {
   localProfile?: LocalUserProfile | null;
   offlineTrackMap?: Record<string, string>;
   weeklyByUser?: Record<string, WeeklyUserState>;
+  playLog?: PlayLogEntry[];
+  recapStoriesEnabled?: boolean;
 };
 
 type MusicContextValue = {
@@ -239,6 +249,11 @@ type MusicContextValue = {
   weeklyNeedsInterests: boolean;
   weeklyExhausted: boolean;
   weeklySeenCount: number;
+  playLog: PlayLogEntry[];
+  recapStoriesEnabled: boolean;
+  setRecapStoriesEnabled: (enabled: boolean) => void;
+  recapModalPeriod: RecapPeriod | null;
+  setRecapModalPeriod: (period: RecapPeriod | null) => void;
   toastText: string;
   showToast: (msg: string) => void;
 };
@@ -356,6 +371,10 @@ export function MusicProvider({ children }: PropsWithChildren) {
   );
   const [weeklyByUser, setWeeklyByUser] = useState<Record<string, WeeklyUserState>>({});
   const [weeklyClockTick, setWeeklyClockTick] = useState<string>(() => getUsWeeklyClockMobile().weekKey);
+  const [playLog, setPlayLog] = useState<PlayLogEntry[]>([]);
+  const [recapStoriesEnabled, setRecapStoriesEnabledState] = useState<boolean>(true);
+  const [recapModalPeriod, setRecapModalPeriod] = useState<RecapPeriod | null>(null);
+  const lastPlayLogRef = useRef<{ id: string; ts: number }>({ id: '', ts: 0 });
   const [artistListenerDeltas, setArtistListenerDeltas] = useState<Record<string, number>>({});
   const [trackPlayDeltas, setTrackPlayDeltas] = useState<Record<string, number>>({});
   const [crossfadeEnabled, setCrossfadeEnabled] = useState(true);
@@ -615,6 +634,12 @@ export function MusicProvider({ children }: PropsWithChildren) {
           if (saved.weeklyByUser && typeof saved.weeklyByUser === 'object') {
             setWeeklyByUser(saved.weeklyByUser);
           }
+          if (Array.isArray(saved.playLog)) {
+            setPlayLog(saved.playLog.slice(-1500));
+          }
+          if (typeof saved.recapStoriesEnabled === 'boolean') {
+            setRecapStoriesEnabledState(saved.recapStoriesEnabled);
+          }
           setArtistListenerDeltas(saved.artistListenerDeltas ?? {});
           setTrackPlayDeltas(saved.trackPlayDeltas ?? {});
           if (typeof saved.crossfadeEnabled === 'boolean') setCrossfadeEnabled(saved.crossfadeEnabled);
@@ -696,6 +721,8 @@ export function MusicProvider({ children }: PropsWithChildren) {
       localProfile,
       offlineTrackMap,
       weeklyByUser,
+      playLog,
+      recapStoriesEnabled,
     };
     void localStore.setItem(STORAGE_KEY, JSON.stringify(payload));
   }, [
@@ -719,6 +746,8 @@ export function MusicProvider({ children }: PropsWithChildren) {
     localProfile,
     offlineTrackMap,
     weeklyByUser,
+    playLog,
+    recapStoriesEnabled,
     localLoaded,
   ]);
 
@@ -886,6 +915,14 @@ export function MusicProvider({ children }: PropsWithChildren) {
     (track: MusicTrack) => {
       if (!privateSession) {
         setRecentIds((prev) => [track.id, ...prev.filter((id) => id !== track.id)].slice(0, 30));
+        const now = Date.now();
+        if (lastPlayLogRef.current.id !== track.id || now - lastPlayLogRef.current.ts > 15000) {
+          lastPlayLogRef.current = { id: track.id, ts: now };
+          setPlayLog((prev) => [
+            ...prev.slice(-1499),
+            { id: track.id, ts: now, dur: Math.max(30, Math.round(track.durationSec || 150)) },
+          ]);
+        }
       }
       setTrackPlayDeltas((prev) => ({ ...prev, [track.id]: (prev[track.id] ?? 0) + 1 }));
       setArtistListenerDeltas((prev) => {
@@ -897,6 +934,14 @@ export function MusicProvider({ children }: PropsWithChildren) {
       });
     },
     [privateSession]
+  );
+
+  const setRecapStoriesEnabled = useCallback(
+    (enabled: boolean) => {
+      setRecapStoriesEnabledState(enabled);
+      showToast(enabled ? 'Итоги для сторис включены' : 'Итоги для сторис выключены');
+    },
+    [showToast]
   );
 
   const isOnlineRef = useRef(isOnline);
@@ -2496,6 +2541,11 @@ export function MusicProvider({ children }: PropsWithChildren) {
       weeklyNeedsInterests: weeklyMeta.weeklyNeedsInterests,
       weeklyExhausted: weeklyMeta.weeklyExhausted,
       weeklySeenCount: weeklyMeta.weeklySeenCount,
+      playLog,
+      recapStoriesEnabled,
+      setRecapStoriesEnabled,
+      recapModalPeriod,
+      setRecapModalPeriod,
       toastText,
       showToast,
     }),
@@ -2593,6 +2643,10 @@ export function MusicProvider({ children }: PropsWithChildren) {
       toggleOfflineTrack,
       toggleOfflineCollection,
       weeklyMeta,
+      playLog,
+      recapStoriesEnabled,
+      setRecapStoriesEnabled,
+      recapModalPeriod,
       toastText,
       showToast,
     ]

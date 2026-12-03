@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=153">
+  <link rel="stylesheet" href="./styles.css?v=154">
   <title>StevsMedia</title>
 </head>
 <body class="sm-v2">
@@ -777,13 +777,45 @@
     </div>
   </dialog>
 
+  <section id="recapStoryModal" class="recap-story-modal" role="dialog" aria-modal="true" aria-label="Итоги StevsMedia для сторис" hidden>
+    <div class="recap-story-backdrop" id="recapStoryBackdrop" aria-hidden="true"></div>
+    <div class="recap-story-shell">
+      <button type="button" class="recap-nav-arrow prev" id="recapPrevBtn" aria-label="Предыдущий слайд">‹</button>
+      <div class="recap-story-frame" id="recapStoryFrame">
+        <div class="recap-story-bg" id="recapStoryBg" aria-hidden="true"></div>
+        <div class="recap-progress-bars" id="recapProgressBars" aria-hidden="true"></div>
+        <header class="recap-story-head">
+          <div class="recap-story-brand">
+            <span class="recap-brand-badge">SM</span>
+            <span class="recap-period-pills" id="recapPeriodPills" role="tablist" aria-label="Период итогов">
+              <button type="button" data-recap-period="month">Месяц</button>
+              <button type="button" data-recap-period="quarter">3 мес.</button>
+              <button type="button" data-recap-period="year">Год</button>
+            </span>
+          </div>
+          <div class="recap-head-actions">
+            <button type="button" class="recap-head-btn" id="recapPauseBtn" title="Пауза" aria-label="Пауза">Ⅱ</button>
+            <button type="button" class="recap-head-btn" id="recapCloseBtn" title="Закрыть (Esc)" aria-label="Закрыть">✕</button>
+          </div>
+        </header>
+        <div class="recap-tap-zones" aria-hidden="true">
+          <div class="recap-tap-left" id="recapTapLeft"></div>
+          <div class="recap-tap-right" id="recapTapRight"></div>
+        </div>
+        <div class="recap-slide-stage" id="recapSlideStage"></div>
+        <footer class="recap-story-footer" id="recapStoryFooter"></footer>
+      </div>
+      <button type="button" class="recap-nav-arrow next" id="recapNextBtn" aria-label="Следующий слайд">›</button>
+    </div>
+  </section>
+
   <script src="./backend-config.js?v=150"></script>
   <script src="./security-shield.js?v=150"></script>
   <script src="./bones-catalog.js?v=150"></script>
-  <script src="./app.js?v=153"></script>
+  <script src="./app.js?v=154"></script>
   <script src="./playback-sync.js?v=150"></script>
   <script src="./features.js?v=152"></script>
   <script src="./redesign.js?v=153"></script>
-  <script src="./account-settings.js?v=150"></script>
+  <script src="./account-settings.js?v=154"></script>
 </body>
 </html>
