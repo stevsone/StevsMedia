@@ -1,4 +1,4 @@
-const CACHE = 'stevsmedia-shell-v150';
+const CACHE = 'stevsmedia-shell-v151';
 const FILES = [
   './',
   './index.html',
@@ -15,7 +15,8 @@ const FILES = [
   './icon.svg',
   './assets/sm-logo.svg',
   './assets/stevsmedia-hero.png',
-  './assets/weekly-discoveries-cover.jpg'
+  './assets/weekly-discoveries-cover.jpg',
+  './assets/favorites-cover.jpg'
 ];
 
 self.addEventListener('message', event => {

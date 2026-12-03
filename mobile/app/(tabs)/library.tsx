@@ -6,6 +6,7 @@ import { router } from 'expo-router';
 import {
   artistNames,
   buildWeeklyDiscoveriesTracks,
+  FAVORITES_COVER,
   getArtistAvatar,
   getGroupedAlbums,
   WEEKLY_COVER,
@@ -138,9 +139,9 @@ export default function LibraryScreen() {
       {tab === 'favorites' ? (
         <View>
           <View style={styles.favHero}>
-            <LinearGradient colors={[accentColor, '#3b1838', '#14161c']} style={styles.favCover}>
-              <AppIcon name="heart" size={38} color="#ffffff" />
-            </LinearGradient>
+            <View style={[styles.favCover, { backgroundColor: '#0e1015', overflow: 'hidden' }]}>
+              <Image source={FAVORITES_COVER} style={styles.coverImg} />
+            </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.eyebrow}>ПЛЕЙЛИСТ</Text>
               <Text style={styles.favTitle}>Любимые треки</Text>
@@ -196,9 +197,9 @@ export default function LibraryScreen() {
               onPress={() => setTab('favorites')}
               style={({ pressed }) => [styles.itemRow, pressed && styles.pressed]}
             >
-              <LinearGradient colors={[accentColor, '#3b1838', '#15171d']} style={styles.itemThumb}>
-                <AppIcon name="heart" size={24} color="#ffffff" />
-              </LinearGradient>
+              <View style={[styles.itemThumb, { backgroundColor: '#0e1015' }]}>
+                <Image source={FAVORITES_COVER} style={styles.coverImg} />
+              </View>
               <View style={styles.itemInfo}>
                 <Text style={styles.itemTitle}>Любимые треки</Text>
                 <Text style={styles.itemSub}>Плейлист · {trackCountLabel(favTracks.length)}</Text>

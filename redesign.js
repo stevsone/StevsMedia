@@ -107,7 +107,7 @@
   });
 
   /* -------------------------------------------------------------------------
-   * 2. HERO BANNER ACTIONS & SHUFFLE
+   * 2. HERO BANNER ACTIONS
    * ------------------------------------------------------------------------- */
   $('#heroListenBtn')?.addEventListener('click', e => {
     const pool = typeof allTracks === 'function' ? allTracks() : [];
@@ -116,17 +116,6 @@
       $('#localAudioUpload')?.click();
     }
   }, true);
-
-  $('#heroShuffleBtn')?.addEventListener('click', () => {
-    const pool = typeof allTracks === 'function' ? allTracks() : [];
-    if (!pool.length || typeof playTrack !== 'function') {
-      $('#localAudioUpload')?.click();
-      return;
-    }
-    const shuffled = [...pool].sort(() => Math.random() - 0.5);
-    playTrack(shuffled[0].id, shuffled);
-    if (typeof toast === 'function') toast('Включена случайная подборка');
-  });
 
   /* -------------------------------------------------------------------------
    * 3. HOME RAIL ARTWORK & CLEAN EMPTY-READY NEW RELEASES (IMAGE 1)
@@ -462,49 +451,6 @@
       }).observe(homePageEl, { attributes: true, attributeFilter: ['class'] });
     }
 
-    function drawTireTrack(w, h, x0, y0, cx1, cy1, cx2, cy2, x1, y1, trackWidth, shimmer) {
-      // Soft dark burned-rubber base shadow
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.72)';
-      ctx.lineWidth = trackWidth + 8;
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.bezierCurveTo(cx1, cy1, cx2, cy2, x1, y1);
-      ctx.stroke();
-
-      // Matte charcoal rubber sheen
-      const sheenGrad = ctx.createLinearGradient(x0, y0, x1, y1);
-      const peak = 0.25 + 0.5 * ((Math.sin(shimmer) + 1) * 0.5);
-      sheenGrad.addColorStop(0, 'rgba(255, 255, 255, 0.01)');
-      sheenGrad.addColorStop(Math.max(0.08, peak - 0.16), 'rgba(255, 255, 255, 0.06)');
-      sheenGrad.addColorStop(peak, 'rgba(255, 255, 255, 0.22)');
-      sheenGrad.addColorStop(Math.min(0.92, peak + 0.18), 'rgba(255, 255, 255, 0.09)');
-      sheenGrad.addColorStop(1, 'rgba(255, 255, 255, 0.28)');
-
-      ctx.strokeStyle = sheenGrad;
-      ctx.lineWidth = trackWidth;
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.bezierCurveTo(cx1, cy1, cx2, cy2, x1, y1);
-      ctx.stroke();
-
-      // Textured tire tread ribs (3 crisp parallel grooves along the drift arc)
-      const offsets = [-trackWidth * 0.34, 0, trackWidth * 0.34];
-      ctx.setLineDash([7, 5]);
-      ctx.lineDashOffset = -(shimmer * 18);
-      for (const dy of offsets) {
-        ctx.strokeStyle = dy === 0 ? 'rgba(255, 255, 255, 0.11)' : 'rgba(255, 255, 255, 0.16)';
-        ctx.lineWidth = dy === 0 ? 1.4 : 1.1;
-        ctx.beginPath();
-        ctx.moveTo(x0, y0 + dy);
-        ctx.bezierCurveTo(cx1, cy1 + dy, cx2, cy2 + dy, x1, y1 + dy * 0.65);
-        ctx.stroke();
-      }
-      ctx.setLineDash([]);
-      ctx.restore();
-    }
-
     function frame(now = 0) {
       rafId = 0;
       const homePage = $('#page-home');
@@ -537,37 +483,8 @@
       }
       shimmerPhase += 0.028 + bassBoost * 0.04;
 
-      // 1. Dual curved sweeping tire drift skid marks across dark wet tarmac
-      drawTireTrack(
-        w, h,
-        w * 0.16, h * 1.06,
-        w * 0.34, h * 0.64,
-        w * 0.58, h * 0.94,
-        w * 0.84, h * 0.74,
-        14, shimmerPhase
-      );
-      drawTireTrack(
-        w, h,
-        w * 0.24, h * 1.12,
-        w * 0.42, h * 0.74,
-        w * 0.64, h * 1.02,
-        w * 0.90, h * 0.82,
-        15, shimmerPhase + 0.9
-      );
-      // Secondary faint crossover drift mark in upper-mid asphalt
-      ctx.save();
-      ctx.globalAlpha = 0.42;
-      drawTireTrack(
-        w, h,
-        w * 0.32, h * 1.08,
-        w * 0.50, h * 0.48,
-        w * 0.66, h * 0.52,
-        w * 0.82, h * 0.72,
-        10, shimmerPhase + 2.1
-      );
-      ctx.restore();
-
-      // 2. Volumetric white tire smoke rolling off both rear tire tracks (fast sprite draw)
+      // Soft atmospheric smoke, mist & fine midnight rain (curved tire stripes removed)
+      // 1. Volumetric white tire smoke rolling across the wet dark tarmac (fast sprite draw)
       for (const p of smokePuffs) {
         p.progress += p.speed * 1.65 * (1 + bassBoost * 0.95);
         if (p.progress > 1) p.progress -= 1;

@@ -8,6 +8,7 @@ import {
   artistNames,
   BONES_AVATAR,
   buildWeeklyDiscoveriesTracks,
+  FAVORITES_COVER,
   getArtistAvatar,
   getGroupedAlbums,
   WEEKLY_COVER,
@@ -210,14 +211,9 @@ export default function HomeScreen() {
               style={({ pressed }) => [styles.quickTile, pressed && styles.pressed]}
             >
               {tile.isFavorite ? (
-                <LinearGradient
-                  colors={[accentColor, '#3a1a3d', '#15171d']}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={styles.quickThumb}
-                >
-                  <AppIcon name="heart" size={20} color="#ffffff" />
-                </LinearGradient>
+                <View style={[styles.quickThumb, { backgroundColor: '#0e1015' }]}>
+                  <Image source={FAVORITES_COVER} style={styles.coverImg} />
+                </View>
               ) : (
                 <View style={[styles.quickThumb, { backgroundColor: tile.color }]}>
                   {tile.cover ? (
@@ -311,14 +307,9 @@ export default function HomeScreen() {
                 onPress={() => router.navigate('/(tabs)/library')}
                 style={({ pressed }) => [styles.albumCard, { width: cardWidth }, pressed && styles.pressed]}
               >
-                <LinearGradient
-                  colors={['#4f46e5', accentColor, '#1e1b4b']}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={[styles.albumCover, { width: cardWidth, height: cardWidth, alignItems: 'center', justifyContent: 'center' }]}
-                >
-                  <AppIcon name="heart" size={46} color="#ffffff" />
-                </LinearGradient>
+                <View style={[styles.albumCover, { width: cardWidth, height: cardWidth, backgroundColor: '#0e1015' }]}>
+                  <Image source={FAVORITES_COVER} style={styles.coverImg} />
+                </View>
                 <Text style={styles.albumType}>Плейлист</Text>
                 <Text numberOfLines={1} style={styles.albumTitle}>
                   Любимые треки

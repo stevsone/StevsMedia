@@ -56,6 +56,7 @@ export type ArtistProfile = {
 export const BONES_AVATAR: ImageSourcePropType = require('../../assets/bones-avatar.jpg');
 export const BONES_BANNER: ImageSourcePropType = require('../../assets/bones-banner.jpg');
 export const WEEKLY_COVER: ImageSourcePropType = require('../../assets/weekly-discoveries-cover.jpg');
+export const FAVORITES_COVER: ImageSourcePropType = require('../../assets/favorites-cover.jpg');
 export const HERO_IMAGE: ImageSourcePropType = require('../../assets/stevsmedia-hero.png');
 
 export const WEEKLY_DISCOVERIES_ID = 'weekly-discoveries';
