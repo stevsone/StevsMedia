@@ -11839,3 +11839,161 @@ body.sm-v2[data-theme-mode="light"] .home-artist-avatar-wrap {
   border-color: rgba(15, 23, 42, 0.1);
   box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
 }
+
+/* ============================================================================
+ * STEVSMEDIA SHIELD v1.5.0 — EMERGENCY LOCKDOWN & ACCOUNT PROTECTION UI
+ * ============================================================================ */
+.st-shield-row {
+  margin-top: 10px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.st-shield-copy b {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.st-shield-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(16, 185, 129, 0.42);
+  color: #34d399;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+.st-shield-panic-btn {
+  border-color: rgba(244, 63, 94, 0.42) !important;
+  background: rgba(244, 63, 94, 0.12) !important;
+  color: #fda4af !important;
+}
+.st-shield-panic-btn:hover:not(:disabled) {
+  background: rgba(244, 63, 94, 0.24) !important;
+  border-color: rgba(244, 63, 94, 0.72) !important;
+  color: #ffffff !important;
+}
+.st-shield-panic-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.shield-lockdown-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background:
+    radial-gradient(ellipse 60% 45% at 50% 10%, rgba(225, 29, 72, 0.24), transparent 70%),
+    rgba(6, 7, 11, 0.96);
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+}
+.shield-lockdown-card {
+  width: min(490px, 100%);
+  padding: 32px 28px;
+  border-radius: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: linear-gradient(165deg, rgba(22, 24, 32, 0.96), rgba(11, 12, 17, 0.99));
+  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  text-align: center;
+  color: #f5f7fb;
+}
+.shield-emblem {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 16px;
+  border-radius: 20px;
+  display: grid;
+  place-items: center;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  color: #34d399;
+  box-shadow: 0 0 34px rgba(16, 185, 129, 0.22);
+}
+.shield-emblem svg {
+  width: 32px;
+  height: 32px;
+}
+.shield-badge {
+  display: inline-block;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(244, 63, 94, 0.16);
+  border: 1px solid rgba(244, 63, 94, 0.42);
+  color: #fda4af;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  margin-bottom: 12px;
+}
+.shield-lockdown-card h2 {
+  margin: 0 0 10px;
+  font-size: 24px;
+  font-weight: 850;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+}
+.shield-copy {
+  margin: 0 0 18px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #b2b8c7;
+}
+.shield-facts {
+  list-style: none;
+  margin: 0 0 22px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  text-align: left;
+  display: grid;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #d6dbe6;
+}
+.shield-facts li::before {
+  content: '✓ ';
+  color: #34d399;
+  font-weight: 900;
+}
+.shield-btn-primary {
+  width: 100%;
+  height: 46px;
+  border: 0;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #090b10;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.14s ease, opacity 0.14s ease;
+}
+.shield-btn-primary:hover {
+  transform: translateY(-1px);
+  opacity: 0.94;
+}
+
+body.sm-v2[data-theme-mode="light"] .st-shield-row {
+  border-top-color: rgba(15, 23, 42, 0.09);
+}
+body.sm-v2[data-theme-mode="light"] .st-shield-pill {
+  background: rgba(16, 185, 129, 0.12);
+  color: #059669;
+}
+body.sm-v2[data-theme-mode="light"] .st-shield-panic-btn {
+  background: rgba(225, 29, 72, 0.08) !important;
+  color: #be123c !important;
+  border-color: rgba(225, 29, 72, 0.35) !important;
+}
+body.sm-v2[data-theme-mode="light"] .st-shield-panic-btn:hover:not(:disabled) {
+  background: #e11d48 !important;
+  color: #ffffff !important;
+}

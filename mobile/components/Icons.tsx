@@ -43,7 +43,8 @@ export type IconName =
   | 'laptop'
   | 'globe'
   | 'mail'
-  | 'chevron-up';
+  | 'chevron-up'
+  | 'shield';
 
 type IconProps = {
   name: IconName;
@@ -281,6 +282,11 @@ function WebSvgIcon({ name, size = 22, color = '#f5f6f8' }: IconProps) {
       return s('svg', baseProps,
         s('path', { d: 'm6 15 6-6 6 6' })
       );
+    case 'shield':
+      return s('svg', baseProps,
+        s('path', { d: 'M12 2.5 4.5 5.8v5.7c0 4.9 3.2 9.2 7.5 10.5 4.3-1.3 7.5-5.6 7.5-10.5V5.8L12 2.5Z' }),
+        s('path', { d: 'm9 12.2 2.1 2.1 4.2-4.5' })
+      );
   }
 }
 
@@ -326,6 +332,7 @@ const nativeMap: Record<IconName, keyof typeof Ionicons.glyphMap> = {
   globe: 'globe-outline',
   mail: 'mail-outline',
   'chevron-up': 'chevron-up',
+  shield: 'shield-checkmark-outline',
 };
 
 export function AppIcon({ name, size = 22, color = '#f5f6f8' }: IconProps) {

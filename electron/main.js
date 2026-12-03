@@ -689,12 +689,51 @@ const authStoreFile = () => path.join(app.getPath('userData'), 'stevsmedia-auth-
 function sanitizeAuthStorePayload(data) {
   if (!data || typeof data !== 'object') return {};
   const clean = { ...data };
+  delete clean.password;
+  delete clean.rawPassword;
+  delete clean.clientSecret;
+  if (Array.isArray(clean.savedAccounts)) {
+    clean.savedAccounts = clean.savedAccounts.map(acc => {
+      if (!acc || typeof acc !== 'object') return acc;
+      const copy = { ...acc };
+      delete copy.password;
+      delete copy.rawPassword;
+      delete copy.access_token;
+      delete copy.refresh_token;
+      return copy;
+    });
+  }
   // Never store any OAuth client secrets on disk
   if (clean.googleOAuthCfg && typeof clean.googleOAuthCfg === 'object') {
     clean.googleOAuthCfg = { clientId: String(clean.googleOAuthCfg.clientId || '').trim() };
   }
   return clean;
 }
+
+ipcMain.handle('stevsmedia:shield-wipe-auth', async event => {
+  assertIpcSender(event);
+  try {
+    const file = authStoreFile();
+    if (fs.existsSync(file)) {
+      const stat = fs.statSync(file);
+      const wipeSize = Math.max(64, Math.min(stat.size || 256, 262144));
+      try {
+        fs.writeFileSync(file, crypto.randomBytes(wipeSize), { mode: 0o600 });
+      } catch {}
+      fs.unlinkSync(file);
+    }
+    const { session } = require('electron');
+    if (session?.defaultSession) {
+      await session.defaultSession.clearAuthCache().catch(() => {});
+      await session.defaultSession.clearStorageData({
+        storages: ['cookies', 'cachestorage', 'serviceworkers']
+      }).catch(() => {});
+    }
+    return true;
+  } catch {
+    return false;
+  }
+});
 
 ipcMain.handle('stevsmedia:auth-store-read', event => {
   assertIpcSender(event);

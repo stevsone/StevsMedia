@@ -45,18 +45,20 @@ jobs:
           fi
           echo "✓ Electron sandbox & JS execution checks passed."
 
-      - name: Verify strict Content-Security-Policy in HTML shells
+      - name: Verify strict Content-Security-Policy & StevsMedia Shield in HTML shells
         run: |
           grep -q "Content-Security-Policy" index.html
           grep -q "script-src 'self'" index.html
           grep -q "object-src 'none'" index.html
+          grep -q "security-shield.js" index.html
+          grep -q "PINNED_SUPABASE_URL" security-shield.js
           grep -q "Content-Security-Policy" electron/menubar.html
           grep -q "script-src 'self'" electron/menubar.html
-          echo "✓ Strict CSP verified in index.html and electron/menubar.html."
+          echo "✓ Strict CSP & StevsMedia Shield verified in index.html, security-shield.js and electron/menubar.html."
 
       - name: Verify Desktop & Web JS syntax
         run: |
-          node --check backend-config.js app.js playback-sync.js features.js account-settings.js service-worker.js electron/main.js electron/preload.js electron/menubar.js electron/menubar-preload.js web/web-platform.js
+          node --check backend-config.js security-shield.js bones-catalog.js app.js playback-sync.js features.js redesign.js account-settings.js service-worker.js electron/main.js electron/preload.js electron/menubar.js electron/menubar-preload.js web/web-platform.js web/sync-web.mjs
           echo "✓ All Desktop/Web JS syntax checks passed."
 
       - name: Audit root dependencies (fail on high/critical)

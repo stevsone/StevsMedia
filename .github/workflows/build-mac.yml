@@ -64,7 +64,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Clean old beta releases & Publish v1.1.0 to GitHub Releases
+      - name: Clean old beta releases & Publish release to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ inputs.release_tag }}
@@ -77,7 +77,7 @@ jobs:
             TAG="v$(node -p "require('./package.json').version")"
           fi
 
-          # Remove obsolete beta releases so only the clean latest release remains
+          # Remove obsolete beta releases so only clean releases remain
           for OLD_TAG in v1.0.0-beta.1 v1.0.0-beta.2; do
             if [ "$OLD_TAG" != "$TAG" ] && gh release view "$OLD_TAG" >/dev/null 2>&1; then
               gh release delete "$OLD_TAG" --yes --cleanup-tag || true
@@ -85,16 +85,15 @@ jobs:
           done
 
           cat <<'NOTES' > /tmp/release-notes.md
-          ## StevsMedia v1.1.0 — Полное обновление платформы
+          ## StevsMedia v1.5.0 — Единая экосистема, Spotify-главная и защита StevsMedia Shield
 
-          - **Каталог BONES (150 треков и 63 альбома)**: сортировка дискографии по альбомам и годам, ночной готический баннер с живым туманом, анимированный портрет TeamSESH и стеклянные модалки «Значки исполнителя» и «Об исполнителе».
-          - **Новая обложка «Открытия недели» (Porsche GT3RS)**: 30 треков, анимация ночного дождя и хромовый блик.
-          - **Векторный SVG-логотип SM** со следом протектора шины на главном экране.
-          - **Полноценные Настройки и Профиль**: живой индикатор и выбор любого цвета акцента, 6-полосный Web Audio эквалайзер с плавной кривой, масштаб интерфейса (70%–130%), монозвук, приватный режим, управление закреплениями и загрузка аватарки.
-          - **Регистрация и вход через Google**: 3-шаговая регистрация с постоянным запоминанием аккаунтов, QR-вход и новая стеклянная плашка «Друзья и сообщество».
-          - **Универсальные Фрагменты**: работают во всех плейлистах, альбомах, у исполнителей и в любимых с кликабельной перемоткой и кнопкой «Слушать целиком».
-          - **Адаптация под все экраны (13" / 14" / 15" / 16"+)** и обновлённый мини-плеер в Menu Bar macOS.
-          - **Веб-версия**: [Открыть StevsMedia в браузере](https://stevsone.github.io/StevsMedia/)
+          - **StevsMedia Shield (экстренная защита аккаунтов)**: шифрование токенов в Keychain / DPAPI / SecureStore, контроль целостности сессии, защита от XSS и подмены сервера, 1-клик «Экстренный выход со всех устройств» и глобальный kill-switch с мгновенным отключением аккаунтов и очисткой почты/Google-токенов.
+          - **StevsMedia Connect (единый аккаунт)**: мгновенная синхронизация воспроизведения между macOS, Windows, браузером, iPhone и Android с передачей трека с точностью до секунды.
+          - **Новая главная в стиле Spotify**: «Только для тебя» с динамическими «Любимыми треками» и «Открытиями недели», круглые карточки «Исполнители», сгруппированные «Новые релизы», «Недавно прослушано» и «Популярные альбомы».
+          - **Очередь и «Недавно прослушано»**: правая панель очереди в стиле Spotify с перетаскиванием треков (drag-and-drop) и живой историей.
+          - **4 темы оформления + Светлый режим (Frost Light)**: Ночная, Тёмная, Графит и полноценная Светлая тема.
+          - **Полная адаптация сайта под телефоны и планшеты + оптимизация GPU/CPU без лагов**.
+          - **Веб-версия и мобильное PWA**: [Открыть StevsMedia в браузере](https://stevsone.github.io/StevsMedia/) · [Мобильное PWA (iPhone / Android)](https://stevsone.github.io/StevsMedia/mobile/)
           NOTES
 
           ASSETS=(dist/*.dmg dist/*.zip)

@@ -1,8 +1,8 @@
 {
   "name": "stevsmedia",
-  "version": "1.1.0",
+  "version": "1.5.0",
   "private": true,
-  "description": "StevsMedia — нативный десктопный музыкальный плеер для macOS",
+  "description": "StevsMedia — музыкальный плеер нового поколения для macOS, Windows, Web, iPhone и Android",
   "main": "electron/main.js",
   "scripts": {
     "dev": "electron .",
@@ -42,6 +42,7 @@
     "files": [
       "index.html",
       "styles.css",
+      "security-shield.js",
       "bones-catalog.js",
       "app.js",
       "playback-sync.js",

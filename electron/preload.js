@@ -63,6 +63,9 @@ contextBridge.exposeInMainWorld('stevsmediaDesktop', {
   writeAuthStore(data) {
     return ipcRenderer.invoke('stevsmedia:auth-store-write', data);
   },
+  shieldWipeAuth() {
+    return ipcRenderer.invoke('stevsmedia:shield-wipe-auth');
+  },
   startGoogleOAuth(options) {
     return ipcRenderer.invoke('stevsmedia:google-oauth', options);
   },

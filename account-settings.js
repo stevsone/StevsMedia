@@ -2055,6 +2055,16 @@
               <button type="button" class="settings-pill-btn" id="stOpenAuthBtn">Сменить вход ↗</button>
             </div>
           </div>
+
+          <div class="settings-row st-shield-row">
+            <div class="st-shield-copy">
+              <b>StevsMedia Shield · Активная защита v1.5.0 <span class="st-shield-pill">ЗАЩИЩЕНО</span></b>
+              <small>Шифрование сессии, контроль целостности токенов и мгновенное отключение аккаунта при любой угрозе</small>
+            </div>
+            <div class="settings-row-actions">
+              <button type="button" class="settings-pill-btn st-shield-panic-btn" id="stShieldPanicBtn" ${userProfile.signedIn ? '' : 'disabled'}>Экстренный выход со всех устройств</button>
+            </div>
+          </div>
         </section>
 
         <!-- 2. APPEARANCE, 4 THEMES (INCLUDING LIGHT MODE!), ACCENT & GLASS -->
@@ -2397,7 +2407,7 @@
             <div class="settings-row">
               <div>
                 <b>Обновления StevsMedia (GitHub Releases)</b>
-                <small id="stUpdateStatusText">Текущая версия: v1.1.0 · защищено проверкой SHA-256</small>
+                <small id="stUpdateStatusText">Текущая версия: v1.5.0 · защищено проверкой SHA-256</small>
               </div>
               <div class="settings-row-actions">
                 <button type="button" class="auth-primary-btn small" id="stCheckUpdatesBtn">Проверить обновления</button>
@@ -2432,6 +2442,14 @@
 
     root.querySelector('#stOpenProfileBtn')?.addEventListener('click', () => setPage('profile'));
     root.querySelector('#stOpenAuthBtn')?.addEventListener('click', () => openAuthModal('signin'));
+    root.querySelector('#stShieldPanicBtn')?.addEventListener('click', async e => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = 'Отзываю все сессии…';
+      if (window.stevsShield?.panicSignOutAllDevices) {
+        await window.stevsShield.panicSignOutAllDevices();
+      }
+    });
 
     // Theme & Live Accent Color
     root.querySelectorAll('[data-st-theme]').forEach(btn => {
@@ -2610,7 +2628,7 @@
           statusText.textContent = `Доступна новая версия v${res.latestVersion} (установлена v${res.currentVersion})`;
           if (installBtn) installBtn.hidden = false;
         } else {
-          statusText.textContent = `Установлена актуальная версия v${res?.currentVersion || '1.1.0'}`;
+          statusText.textContent = `Установлена актуальная версия v${res?.currentVersion || '1.5.0'}`;
           if (installBtn) installBtn.hidden = true;
         }
       } catch (err) {

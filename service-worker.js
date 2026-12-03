@@ -1,19 +1,30 @@
-const CACHE = 'stevsmedia-shell-v99';
+const CACHE = 'stevsmedia-shell-v150';
 const FILES = [
   './',
   './index.html',
   './styles.css',
+  './security-shield.js',
+  './backend-config.js',
+  './bones-catalog.js',
   './app.js',
   './playback-sync.js',
   './features.js',
   './redesign.js',
   './account-settings.js',
-  './backend-config.js',
   './manifest.webmanifest',
   './icon.svg',
-  './assets/stevsmedia-logo.png',
-  './assets/stevsmedia-hero.png'
+  './assets/sm-logo.svg',
+  './assets/stevsmedia-hero.png',
+  './assets/weekly-discoveries-cover.jpg'
 ];
+
+self.addEventListener('message', event => {
+  if (event.data && event.data.type === 'STEVS_SHIELD_WIPE') {
+    event.waitUntil(
+      caches.keys().then(keys => Promise.all(keys.map(k => caches.delete(k))))
+    );
+  }
+});
 
 self.addEventListener('install', event => {
   event.waitUntil(

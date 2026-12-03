@@ -16,7 +16,10 @@ import {
   fetchSupabaseAuthSettings,
   getMobileRedirectUrl,
   localStore,
+  SUPABASE_ANON_KEY,
+  SUPABASE_URL,
   supabase,
+  wipeSecureAuthStorage,
 } from '../lib/supabase';
 import { theme } from '../theme';
 
@@ -206,6 +209,12 @@ type MusicContextValue = {
   getTrackPlays: (trackId: string) => number;
   saveLocalProfile: (profile: LocalUserProfile | null) => void;
   signOutAccount: () => Promise<void>;
+  panicSignOutAllDevices: () => Promise<void>;
+  shieldLockedDown: boolean;
+  shieldHardLock: boolean;
+  shieldNotice: string;
+  recheckShieldStatus: () => Promise<boolean>;
+  dismissShieldLockdown: () => void;
   sendEmailOtp: (email: string) => Promise<{ ok: boolean; error?: string }>;
   verifyEmailOtp: (email: string, code: string) => Promise<{ ok: boolean; error?: string }>;
   signInWithGoogle: () => Promise<{ ok: boolean; needsProviderSetup?: boolean; error?: string }>;
@@ -216,7 +225,7 @@ type MusicContextValue = {
 
 const STORAGE_KEY = 'stevsmedia-mobile-v2';
 const DEVICE_ID_STORAGE_KEY = 'stevsmedia-mobile-device-id-v2';
-const CURRENT_VERSION_TAG = '1.1.0';
+const CURRENT_VERSION_TAG = '1.5.0';
 
 // Only remove obsolete legacy tracks — keep all BONES & user tracks intact!
 const isRemovedBuiltinId = (id: string) => /^(?:import-|emin-nilsen-bastilla)/.test(id);
@@ -291,6 +300,9 @@ export function MusicProvider({ children }: PropsWithChildren) {
   const [recentModalOpen, setRecentModalOpen] = useState(false);
   const [friendsModalOpen, setFriendsModalOpen] = useState(false);
   const [authGateContext, setAuthGateContext] = useState<AuthGateContext | null>(null);
+  const [shieldLockedDown, setShieldLockedDown] = useState(false);
+  const [shieldHardLock, setShieldHardLock] = useState(false);
+  const [shieldNotice, setShieldNotice] = useState('');
 
   const [toastText, setToastText] = useState('');
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1631,6 +1643,152 @@ export function MusicProvider({ children }: PropsWithChildren) {
     showToast('Ты вышел из аккаунта');
   }, [player, showToast]);
 
+  const executeEmergencyLockdown = useCallback(
+    async (hardLock: boolean, notice: string) => {
+      try {
+        player.pause();
+      } catch {}
+      if (supabase) {
+        if (userIdRef.current) {
+          try {
+            await supabase.from('user_devices').delete().eq('device_id', localDeviceIdRef.current);
+          } catch {}
+        }
+        try {
+          await supabase.auth.signOut({ scope: 'global' });
+        } catch {}
+      }
+      await wipeSecureAuthStorage();
+      setUserId(null);
+      setLocalProfile(null);
+      setRemoteState(null);
+      setOnlineDeviceRows([]);
+      setCurrentId(null);
+      setRecentIds([]);
+      setPlayerSheetOpen(false);
+      setQueueSheetOpen(false);
+      setConnectSheetOpenRaw(false);
+      setProfileDrawerOpen(false);
+      setCreateSheetOpen(false);
+      setAuthGateContext(null);
+      setShieldHardLock(hardLock);
+      setShieldNotice(notice);
+      setShieldLockedDown(true);
+    },
+    [player]
+  );
+
+  const evaluateShieldRow = useCallback(
+    async (row: { lockdown_active?: boolean; min_valid_iat?: string; notice?: string } | null): Promise<boolean> => {
+      if (!row) return true;
+      const customNotice = String(row.notice || '').trim();
+      if (row.lockdown_active) {
+        await executeEmergencyLockdown(
+          true,
+          customNotice ||
+            'Активирован экстренный режим StevsMedia Shield. Все аккаунты автоматически отключены, а токены и почта полностью удалены с устройства.'
+        );
+        return false;
+      }
+      setShieldHardLock(false);
+      if (row.min_valid_iat && supabase) {
+        const minMs = Date.parse(row.min_valid_iat);
+        if (Number.isFinite(minMs)) {
+          try {
+            const { data } = await supabase.auth.getSession();
+            const token = data?.session?.access_token;
+            if (token) {
+              const parts = token.split('.');
+              if (parts.length === 3 && typeof atob === 'function') {
+                const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+                const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+                const payload = JSON.parse(atob(padded));
+                const issuedMs = Number(payload?.iat || 0) * 1000;
+                if (issuedMs > 0 && issuedMs < minMs) {
+                  await executeEmergencyLockdown(
+                    false,
+                    customNotice ||
+                      'Выполнен глобальный сброс активных сессий StevsMedia Shield. Аккаунт защищён — войди заново через Google.'
+                  );
+                  return false;
+                }
+              }
+            }
+          } catch {}
+        }
+      }
+      return true;
+    },
+    [executeEmergencyLockdown]
+  );
+
+  const recheckShieldStatus = useCallback(async (): Promise<boolean> => {
+    if (!cloudConfigured) return true;
+    try {
+      const res = await fetch(
+        `${SUPABASE_URL}/rest/v1/security_status?id=eq.1&select=lockdown_active,min_valid_iat,min_app_version,notice,updated_at`,
+        {
+          headers: { apikey: SUPABASE_ANON_KEY, Accept: 'application/json' },
+        }
+      );
+      if (!res.ok) return true;
+      const rows = await res.json();
+      const row = Array.isArray(rows) ? rows[0] : null;
+      const safe = await evaluateShieldRow(row);
+      if (safe && !row?.lockdown_active) {
+        setShieldLockedDown(false);
+        setShieldHardLock(false);
+      }
+      return safe;
+    } catch {
+      return true;
+    }
+  }, [evaluateShieldRow]);
+
+  const dismissShieldLockdown = useCallback(() => {
+    if (!shieldHardLock) {
+      setShieldLockedDown(false);
+    }
+  }, [shieldHardLock]);
+
+  const panicSignOutAllDevices = useCallback(async () => {
+    await executeEmergencyLockdown(
+      false,
+      'Выполнен экстренный выход со всех устройств. Все сессии Google и Supabase отозваны, данные Keychain/Keystore и кэш полностью очищены.'
+    );
+  }, [executeEmergencyLockdown]);
+
+  // StevsMedia Shield: Realtime + Periodic + Foreground Watchdog
+  useEffect(() => {
+    if (!cloudConfigured || !supabase) return;
+    void recheckShieldStatus();
+    const timer = setInterval(() => {
+      void recheckShieldStatus();
+    }, 45000);
+    const appSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void recheckShieldStatus();
+      }
+    });
+    const channel = supabase
+      .channel('stevsmedia-shield-status')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'security_status' },
+        (payload) => {
+          const rec = (payload.new || null) as { lockdown_active?: boolean; min_valid_iat?: string; notice?: string } | null;
+          if (rec) void evaluateShieldRow(rec);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      clearInterval(timer);
+      appSub.remove();
+      void supabase?.removeChannel(channel);
+    };
+  }, [recheckShieldStatus, evaluateShieldRow]);
+
   const sendEmailOtp = useCallback(
     async (rawEmail: string): Promise<{ ok: boolean; error?: string }> => {
       const clean = rawEmail.trim().toLowerCase();
@@ -1857,6 +2015,12 @@ export function MusicProvider({ children }: PropsWithChildren) {
       getTrackPlays,
       saveLocalProfile,
       signOutAccount,
+      panicSignOutAllDevices,
+      shieldLockedDown,
+      shieldHardLock,
+      shieldNotice,
+      recheckShieldStatus,
+      dismissShieldLockdown,
       sendEmailOtp,
       verifyEmailOtp,
       signInWithGoogle,
@@ -1941,6 +2105,12 @@ export function MusicProvider({ children }: PropsWithChildren) {
       getTrackPlays,
       saveLocalProfile,
       signOutAccount,
+      panicSignOutAllDevices,
+      shieldLockedDown,
+      shieldHardLock,
+      shieldNotice,
+      recheckShieldStatus,
+      dismissShieldLockdown,
       sendEmailOtp,
       verifyEmailOtp,
       signInWithGoogle,

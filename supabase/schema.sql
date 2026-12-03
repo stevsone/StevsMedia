@@ -140,3 +140,47 @@ begin
     alter publication supabase_realtime add table public.user_devices;
   end if;
 end $$;
+
+-- ============================================================================
+-- StevsMedia Shield v1.5.0: Global Emergency Breach Lockdown & Session Revocation
+-- ============================================================================
+-- Read-only security broadcast row (id = 1). ONLY project owner (admin /
+-- Supabase SQL Editor) can update this table. Every desktop, web, iOS & Android
+-- client subscribes via Realtime and immediately ejects + wipes all accounts
+-- within ~1 second if lockdown_active = true or min_valid_iat is bumped.
+create table if not exists public.security_status (
+  id integer primary key default 1 check (id = 1),
+  lockdown_active boolean not null default false,
+  min_valid_iat timestamptz not null default '2026-01-01T00:00:00Z',
+  min_app_version text not null default '1.5.0',
+  notice text not null default '',
+  updated_at timestamptz not null default now()
+);
+
+insert into public.security_status (id, lockdown_active, min_valid_iat, min_app_version, notice)
+values (1, false, '2026-01-01T00:00:00Z', '1.5.0', '')
+on conflict (id) do nothing;
+
+alter table public.security_status enable row level security;
+
+drop policy if exists "Public read-only StevsMedia Shield status" on public.security_status;
+create policy "Public read-only StevsMedia Shield status"
+  on public.security_status for select to anon, authenticated
+  using (id = 1);
+
+-- Strictly read-only for clients: ZERO write/update/delete permissions!
+revoke all on public.security_status from anon, authenticated, public;
+grant usage on schema public to anon, authenticated;
+grant select on public.security_status to anon, authenticated;
+
+alter table public.security_status replica identity full;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'security_status'
+  ) then
+    alter publication supabase_realtime add table public.security_status;
+  end if;
+end $$;

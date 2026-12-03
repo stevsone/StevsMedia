@@ -5,6 +5,7 @@ import { CreateSheet } from '../components/CreateSheet';
 import { NowPlayingModal } from '../components/NowPlayingModal';
 import { ProfileDrawer } from '../components/ProfileDrawer';
 import { QueueAndConnectModals } from '../components/QueueAndConnectModals';
+import { ShieldLockdownModal } from '../components/ShieldLockdownModal';
 import { MusicProvider } from '../src/providers/MusicProvider';
 import { theme } from '../src/theme';
 
@@ -36,6 +37,7 @@ export default function RootLayout() {
         <NowPlayingModal />
         <QueueAndConnectModals />
         <AuthGateModal />
+        <ShieldLockdownModal />
       </ThemeProvider>
     </MusicProvider>
   );

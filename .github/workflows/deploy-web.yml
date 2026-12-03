@@ -75,7 +75,8 @@ jobs:
             echo "Website is already up to date."
             exit 0
           fi
-          git -C gh-pages commit -m "Deploy StevsMedia Web & Mobile PWA v1.1.0 (${GITHUB_SHA::7})"
+          VER="$(node -p "require('./package.json').version")"
+          git -C gh-pages commit -m "Deploy StevsMedia Web & Mobile PWA v${VER} (${GITHUB_SHA::7})"
           git -C gh-pages fetch origin gh-pages
           expected_pages_sha="$(git -C gh-pages rev-parse origin/gh-pages)"
           git -C gh-pages push --force-with-lease="refs/heads/gh-pages:${expected_pages_sha}" origin HEAD:gh-pages

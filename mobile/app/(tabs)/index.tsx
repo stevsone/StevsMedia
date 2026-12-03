@@ -301,20 +301,57 @@ export default function HomeScreen() {
         </View>
       )}
 
-      {/* Top Releases Rail (exact Screenshot 1 typography: Альбом / Title / Artist) */}
+      {/* «Только для тебя» — Любимые треки (только если добавлены) + Открытия недели */}
       {filter !== 'followed' && (
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Новые релизы</Text>
+          <Text style={styles.sectionTitle}>Только для тебя</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
-            {albums.slice(0, 12).map(renderAlbumCard)}
+            {favorites.length > 0 && (
+              <Pressable
+                onPress={() => router.navigate('/(tabs)/library')}
+                style={({ pressed }) => [styles.albumCard, { width: cardWidth }, pressed && styles.pressed]}
+              >
+                <LinearGradient
+                  colors={['#4f46e5', accentColor, '#1e1b4b']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={[styles.albumCover, { width: cardWidth, height: cardWidth, alignItems: 'center', justifyContent: 'center' }]}
+                >
+                  <AppIcon name="heart" size={46} color="#ffffff" />
+                </LinearGradient>
+                <Text style={styles.albumType}>Плейлист</Text>
+                <Text numberOfLines={1} style={styles.albumTitle}>
+                  Любимые треки
+                </Text>
+                <Text numberOfLines={1} style={styles.albumArtist}>
+                  {favorites.length} сохранённых
+                </Text>
+              </Pressable>
+            )}
+
+            <Pressable
+              onPress={() => router.push(`/playlist/${WEEKLY_DISCOVERIES_ID}` as never)}
+              style={({ pressed }) => [styles.albumCard, { width: cardWidth }, pressed && styles.pressed]}
+            >
+              <View style={[styles.albumCover, { width: cardWidth, height: cardWidth, backgroundColor: '#191b22' }]}>
+                <Image source={WEEKLY_COVER} style={styles.coverImg} />
+              </View>
+              <Text style={styles.albumType}>Плейлист</Text>
+              <Text numberOfLines={1} style={styles.albumTitle}>
+                Открытия недели
+              </Text>
+              <Text numberOfLines={1} style={styles.albumArtist}>
+                StevsMedia · 30 треков
+              </Text>
+            </Pressable>
           </ScrollView>
         </View>
       )}
 
-      {/* «Любимые исполнители» — LARGE Circular Avatars (exact Screenshot 1 centerpiece!) */}
+      {/* «Исполнители» — Circular Artist Cards (BONES + future artists) */}
       {filter !== 'followed' && (
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Любимые исполнители</Text>
+          <Text style={styles.sectionTitle}>Исполнители</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
             {featuredArtists.map((name) => {
               const avatar = getArtistAvatar(name, allTracks);
@@ -346,38 +383,21 @@ export default function HomeScreen() {
         </View>
       )}
 
-      {/* «Похоже на: BONES» — exact Screenshot 1 bottom section! */}
+      {/* «Новые релизы» */}
       {filter !== 'followed' && (
         <View style={styles.section}>
-          <Pressable
-            onPress={() => router.push('/artist/BONES' as never)}
-            style={({ pressed }) => [styles.similarHeader, pressed && styles.pressed]}
-          >
-            <Image source={BONES_AVATAR} style={styles.similarAvatar} />
-            <View>
-              <Text style={styles.similarKicker}>Похоже на:</Text>
-              <Text style={styles.similarTitle}>BONES</Text>
-            </View>
-          </Pressable>
-
+          <Text style={styles.sectionTitle}>Новые релизы</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
-            {/* First card: Weekly Discoveries Porsche GT3RS */}
-            <Pressable
-              onPress={() => router.push(`/playlist/${WEEKLY_DISCOVERIES_ID}` as never)}
-              style={({ pressed }) => [styles.albumCard, { width: cardWidth }, pressed && styles.pressed]}
-            >
-              <View style={[styles.albumCover, { width: cardWidth, height: cardWidth, backgroundColor: '#191b22' }]}>
-                <Image source={WEEKLY_COVER} style={styles.coverImg} />
-              </View>
-              <Text style={styles.albumType}>Плейлист</Text>
-              <Text numberOfLines={1} style={styles.albumTitle}>
-                Открытия недели
-              </Text>
-              <Text numberOfLines={1} style={styles.albumArtist}>
-                StevsMedia · 30 треков
-              </Text>
-            </Pressable>
+            {albums.slice(0, 14).map(renderAlbumCard)}
+          </ScrollView>
+        </View>
+      )}
 
+      {/* «Популярные альбомы и синглы» */}
+      {filter !== 'followed' && (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Популярные альбомы и синглы</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
             {similarToBonesCards.map(renderAlbumCard)}
           </ScrollView>
         </View>

@@ -14,6 +14,7 @@ const rootDir = path.resolve(webDir, '..');
 
 const CORE_FILES = [
   'styles.css',
+  'security-shield.js',
   'bones-catalog.js',
   'app.js',
   'playback-sync.js',
@@ -68,19 +69,19 @@ for (const rel of CORE_FILES) {
 // 2. Build web/index.html from root index.html + inject web-platform.css & web-platform.js
 let html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
 if (html.includes('web-platform.css')) {
-  html = html.replace(/<link\b[^>]*web-platform\.css[^>]*>/, '  <link rel="stylesheet" href="./web-platform.css?v=98">');
+  html = html.replace(/<link\b[^>]*web-platform\.css[^>]*>/, '  <link rel="stylesheet" href="./web-platform.css?v=150">');
 } else {
   html = html.replace(
     '</head>',
-    '  <link rel="stylesheet" href="./web-platform.css?v=98">\n</head>'
+    '  <link rel="stylesheet" href="./web-platform.css?v=150">\n</head>'
   );
 }
 if (html.includes('web-platform.js')) {
-  html = html.replace(/<script\b[^>]*web-platform\.js[^>]*><\/script>/, '  <script src="./web-platform.js?v=98"></script>');
+  html = html.replace(/<script\b[^>]*web-platform\.js[^>]*><\/script>/, '  <script src="./web-platform.js?v=150"></script>');
 } else {
   html = html.replace(
     '</body>',
-    '  <script src="./web-platform.js?v=98"></script>\n</body>'
+    '  <script src="./web-platform.js?v=150"></script>\n</body>'
   );
 }
 fs.writeFileSync(path.join(webDir, 'index.html'), html, 'utf8');
@@ -95,7 +96,7 @@ const distDir = path.join(rootDir, 'dist');
 if (fs.existsSync(distDir)) {
   const distFiles = fs.readdirSync(distDir);
   const macDmg =
-    distFiles.find(f => /StevsMedia-1\.1\.0-universal\.dmg$/i.test(f)) ||
+    distFiles.find(f => /StevsMedia-.*-universal\.dmg$/i.test(f)) ||
     distFiles.find(f => /universal\.dmg$/i.test(f)) ||
     distFiles.find(f => /\.dmg$/i.test(f));
   if (macDmg) {

@@ -46,6 +46,8 @@ export default function AccountScreen() {
     localProfile,
     saveLocalProfile,
     signOutAccount,
+    panicSignOutAllDevices,
+    isAuthenticated,
     sendEmailOtp,
     verifyEmailOtp,
     signInWithGoogle,
@@ -109,8 +111,8 @@ export default function AccountScreen() {
   const handleAuth = async () => {
     const cleanEmail = email.trim().toLowerCase();
     const cleanUser = username.trim() || cleanEmail.split('@')[0] || 'StevsOnE';
-    if (!cleanEmail || password.length < 6) {
-      setAuthMsg('Введи e-mail/Gmail и пароль (минимум 6 символов).');
+    if (!cleanEmail || !cleanEmail.includes('@') || password.length < 8) {
+      setAuthMsg('Введи корректный e-mail/Gmail и пароль (минимум 8 символов).');
       return;
     }
     setBusy(true);
@@ -158,16 +160,7 @@ export default function AccountScreen() {
       }
     }
     setBusy(false);
-    saveLocalProfile({
-      id: `user-${Date.now()}`,
-      username: cleanUser,
-      email: cleanEmail,
-      provider: 'email',
-      totpEnabled: false,
-      totpSecret: null,
-    });
-    setPassword('');
-    showToast(`Добро пожаловать, ${cleanUser}!`);
+    setAuthMsg('Облачная авторизация Supabase недоступна. Попробуй позже.');
   };
 
   const handleQrPair = () => {
@@ -561,9 +554,58 @@ export default function AccountScreen() {
             style={({ pressed }) => [styles.actionLinkRow, pressed && { opacity: 0.72 }]}
           >
             <AppIcon name="megaphone" size={20} color={theme.white} />
-            <Text style={styles.actionLinkText}>Что нового в StevsMedia v1.1.0</Text>
+            <Text style={styles.actionLinkText}>Что нового в StevsMedia v1.5.0</Text>
             <AppIcon name="chevron-right" size={18} color={theme.dim} />
           </Pressable>
+        </View>
+
+        {/* StevsMedia Shield v1.5.0 Security Card */}
+        <View style={[styles.card, { marginTop: 14, borderColor: 'rgba(16, 185, 129, 0.28)' }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+            <AppIcon name="shield" size={18} color="#34d399" />
+            <Text style={[styles.eyebrow, { marginBottom: 0, color: '#34d399' }]}>STEVSMEDIA SHIELD · v1.5.0</Text>
+          </View>
+          <Text style={styles.cardTitle}>Защита аккаунта активна</Text>
+          <Text style={styles.mutedCopy}>
+            Токены шифруются в Keychain / Keystore. При угрозе взлома сессия и данные почты мгновенно удаляются со всех устройств.
+          </Text>
+          {isAuthenticated && (
+            <Pressable
+              onPress={() => {
+                Alert.alert(
+                  'Экстренный выход StevsMedia Shield',
+                  'Отозвать сессии Google и Supabase на всех устройствах (iPhone, Android, Mac, Windows, браузер) и полностью очистить ключи входа на этом устройстве?',
+                  [
+                    { text: 'Отмена', style: 'cancel' },
+                    {
+                      text: 'Выйти везде',
+                      style: 'destructive',
+                      onPress: () => {
+                        void panicSignOutAllDevices();
+                      },
+                    },
+                  ]
+                );
+              }}
+              style={({ pressed }) => [
+                {
+                  marginTop: 14,
+                  height: 44,
+                  borderRadius: 999,
+                  backgroundColor: 'rgba(244, 63, 94, 0.16)',
+                  borderWidth: 1,
+                  borderColor: 'rgba(244, 63, 94, 0.48)',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                },
+                pressed && { opacity: 0.8 },
+              ]}
+            >
+              <Text style={{ color: '#fda4af', fontSize: 13.5, fontWeight: '800' }}>
+                Экстренный выход со всех устройств
+              </Text>
+            </Pressable>
+          )}
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

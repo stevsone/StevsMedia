@@ -381,7 +381,7 @@ export function ProfileDrawer() {
         </View>
       </Modal>
 
-      {/* 4. Updates v1.1.0 Changelog Modal */}
+      {/* 4. Updates v1.5.0 Changelog Modal */}
       <Modal
         visible={updatesModalOpen}
         transparent
@@ -390,11 +390,11 @@ export function ProfileDrawer() {
       >
         <View style={styles.sheetBackdrop}>
           <Pressable style={StyleSheet.absoluteFill} onPress={() => setUpdatesModalOpen(false)} />
-          <View style={[styles.sheetCard, { maxHeight: '80%', paddingBottom: Math.max(insets.bottom + 18, 24) }]}>
+          <View style={[styles.sheetCard, { maxHeight: '82%', paddingBottom: Math.max(insets.bottom + 18, 24) }]}>
             <View style={styles.sheetHandle} />
             <View style={styles.sheetHeader}>
               <View>
-                <Text style={[styles.sheetEyebrow, { color: accentColor }]}>ВЕРСИЯ 1.1.0 · НОВЫЙ ДИЗАЙН</Text>
+                <Text style={[styles.sheetEyebrow, { color: accentColor }]}>ВЕРСИЯ 1.5.0 · КРУПНОЕ ОБНОВЛЕНИЕ</Text>
                 <Text style={styles.sheetTitle}>Обновления StevsMedia</Text>
               </View>
               <Pressable onPress={() => setUpdatesModalOpen(false)} style={styles.closeBtn}>
@@ -403,14 +403,20 @@ export function ProfileDrawer() {
             </View>
             <ScrollView showsVerticalScrollIndicator={false}>
               <View style={styles.updateCard}>
-                <Text style={styles.updateCardTitle}>Новый мобильный интерфейс Obsidian Glass</Text>
+                <Text style={styles.updateCardTitle}>StevsMedia v1.5.0 — Защита Shield и единая экосистема</Text>
                 <Text style={styles.updateCardBody}>
-                  • Выдвижное меню профиля, статистики, недавних и настроек по тапу на аватарку.{'\n'}
-                  • Крупные круглые «Любимые исполнители» с портретом BONES и секция «Похоже на: BONES».{'\n'}
-                  • Плейлист «Открытия недели» (30 треков) с обложкой Porsche GT3RS.{'\n'}
-                  • Все 150 треков и 63 альбома BONES полностью кликабельны с сортировкой по годам.{'\n'}
-                  • Парящий тонированный мини-плеер, чистые векторные иконки и выбор любого акцентного цвета.{'\n'}
-                  • Поиск с сохраняемой и очищаемой историей запросов.
+                  • StevsMedia Shield: аппаратное шифрование сессии в iOS Keychain / Android Keystore и мгновенное экстренное отключение всех аккаунтов с полной очисткой токенов, почты и Google-привязки при угрозе.{'\n'}
+                  • StevsMedia Connect: живая синхронизация воспроизведения между iPhone, Android, MacBook, Windows и веб-сайтом с точностью до секунды.{'\n'}
+                  • Обновлённая главная в стиле Spotify: «Только для тебя» с динамическими «Любимыми треками» и «Открытиями недели», круглые «Исполнители», «Новые релизы» и «Недавно прослушано».{'\n'}
+                  • Очищен каталог (150 треков и 63 альбома BONES) и удалены старые файлы — приложение и APK стали легче почти на 50 МБ.{'\n'}
+                  • Единая версия 1.5.0 на macOS, Windows, в браузере, на iPhone и Android.
+                </Text>
+              </View>
+              <View style={[styles.updateCard, { marginTop: 10, opacity: 0.8 }]}>
+                <Text style={styles.updateCardTitle}>v1.1.0 — Obsidian Glass и BONES</Text>
+                <Text style={styles.updateCardBody}>
+                  • Выдвижное меню профиля, статистики, недавних и настроек.{'\n'}
+                  • 150 треков и 63 альбома BONES, «Открытия недели» и поиск с историей.
                 </Text>
               </View>
             </ScrollView>

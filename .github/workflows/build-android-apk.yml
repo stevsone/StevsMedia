@@ -81,7 +81,13 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Attach APK and checksum to the latest GitHub release
+      - name: Attach APK and checksum to the current GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload v1.1.0 artifacts/StevsMedia-Android-APK.apk artifacts/StevsMedia-Android-APK.apk.sha256 --clobber --repo "$GITHUB_REPOSITORY"
+        run: |
+          TAG="v$(node -p "require('../package.json').version")"
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" artifacts/StevsMedia-Android-APK.apk artifacts/StevsMedia-Android-APK.apk.sha256 --target "${{ github.sha }}" --title "StevsMedia $TAG" --notes "StevsMedia $TAG (Android APK)" --latest --repo "$GITHUB_REPOSITORY"
+          else
+            gh release upload "$TAG" artifacts/StevsMedia-Android-APK.apk artifacts/StevsMedia-Android-APK.apk.sha256 --clobber --repo "$GITHUB_REPOSITORY"
+          fi

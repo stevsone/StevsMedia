@@ -41,3 +41,46 @@ Get-FileHash StevsMedia-Setup.exe -Algorithm SHA256
 ```
 
 Сравните полученный хэш со строкой в файле `SHA256SUMS.txt` на странице [GitHub Releases](https://github.com/stevsone/StevsMedia/releases/latest).
+
+---
+
+## StevsMedia Shield v1.5.0 — Экстренная защита аккаунтов при взломе
+
+Начиная с **v1.5.0**, во все платформы (macOS, Windows, Web, iPhone PWA, Android APK) встроен модуль **StevsMedia Shield**:
+
+1. **Zero-Exposure хранилище**:
+   - **macOS / Windows**: токены шифруются через Keychain / Windows DPAPI (`safeStorage`, права `0600`).
+   - **iOS / Android**: токены хранятся в аппаратном `expo-secure-store` (iOS Keychain / Android Keystore, `WHEN_UNLOCKED_THIS_DEVICE_ONLY`).
+   - Пароли никогда не сохраняются в открытом виде (PBKDF2-SHA256 100 000 итераций), Google Client Secret отсутствует в клиентском коде, а адрес сервера `STEVSMEDIA_CONFIG` заморожен (`Object.freeze`).
+2. **Автоматическое отключение при локальной угрозе**:
+   - При нарушении CSP (`script-src` / XSS), подмене адреса сервера, кликджекинге (`iframe`) или подделке/повреждении подписи сессии Shield мгновенно останавливает воспроизведение, отзывает сессию глобально (`/auth/v1/logout?scope=global`), стирает почту/токены/Keychain/Keystore/кэш и блокирует экран.
+3. **Глобальный Kill-Switch для мгновенного спасения всех пользователей (Supabase `public.security_status`)**:
+   - Таблица `public.security_status` доступна клиентам **строго на чтение (`SELECT`)**; обновлять её может только владелец проекта в Supabase SQL Editor.
+   - **Мгновенно выбить и защитить ВСЕХ пользователей (~1 сек через Realtime)**:
+     ```sql
+     update public.security_status
+     set lockdown_active = true,
+         min_valid_iat = now(),
+         notice = 'Активирован экстренный режим StevsMedia Shield. Все аккаунты автоматически отключены и защищены.',
+         updated_at = now()
+     where id = 1;
+     ```
+   - **Волна принудительного перелогина без блокировки приложения**:
+     ```sql
+     update public.security_status
+     set lockdown_active = false,
+         min_valid_iat = now(),
+         notice = 'Выполнен плановый сброс сессий безопасности. Войди заново через Google.',
+         updated_at = now()
+     where id = 1;
+     ```
+   - **Снять экстренную блокировку после устранения инцидента**:
+     ```sql
+     update public.security_status
+     set lockdown_active = false,
+         notice = '',
+         updated_at = now()
+     where id = 1;
+     ```
+4. **Кнопка пользователя «Экстренный выход со всех устройств»**:
+   - Доступна в Настройках на всех платформах — мгновенно отзывает все сессии Google/Supabase и стирает локальные ключи.
