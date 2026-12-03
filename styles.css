@@ -404,7 +404,7 @@ html,body{width:100%;height:100%;overflow:hidden}
 .quick-art{width:100%!important;aspect-ratio:1!important;height:auto!important;margin-bottom:10px;border-radius:9px!important;overflow:hidden}
 .quick-card-open>b,.quick-card-open>small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.quick-card-open>b{font-size:12px}.quick-card-open>small{margin-top:4px;color:#a2a4aa;font-size:10px}
 .quick-play{position:absolute!important;right:15px!important;top:calc(clamp(142px,17vw,196px) - 47px)!important;width:38px!important;height:38px!important;display:grid!important;place-items:center!important;border-radius:50%!important;background:#f1f2f3!important;color:#111!important;box-shadow:0 8px 18px #0007!important;opacity:0!important;transform:translateY(7px)!important;transition:opacity .2s,transform .22s cubic-bezier(.22,1,.36,1)!important}
-.quick-card:hover .quick-play,.quick-play:focus-visible{opacity:1!important;transform:translateY(0)!important}
+.quick-card:hover .quick-play,.quick-play:focus-visible,.quick-card.is-playing-ctx .quick-play,.quick-play.is-playing-ctx{opacity:1!important;transform:translateY(0)!important}
 .discovery-albums{display:flex!important;gap:12px!important;overflow-x:auto!important;scrollbar-width:none!important;scroll-snap-type:x mandatory}
 .discovery-albums::-webkit-scrollbar{display:none}
 .discovery-album{flex:0 0 clamp(148px,18vw,204px)!important;scroll-snap-align:start}
@@ -1293,7 +1293,9 @@ body.sidebar-collapsed .main-area{margin-left:0!important}
 }
 
 .home-media-card:hover .home-media-play-btn,
-.home-media-card:focus-within .home-media-play-btn {
+.home-media-card:focus-within .home-media-play-btn,
+.home-media-card.is-playing-ctx .home-media-play-btn,
+.home-media-play-btn.is-playing-ctx {
   opacity: 1;
   transform: translateY(0);
 }
@@ -12257,7 +12259,9 @@ body.sm-v2[data-theme-mode="light"] .q-more-note {
   margin-left: 2px;
 }
 .home-artist-card:hover .home-artist-play-btn,
-.home-artist-card:focus-within .home-artist-play-btn {
+.home-artist-card:focus-within .home-artist-play-btn,
+.home-artist-card.is-playing-ctx .home-artist-play-btn,
+.home-artist-play-btn.is-playing-ctx {
   opacity: 1;
   transform: translateY(0) scale(1);
 }
