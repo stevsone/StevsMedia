@@ -6,7 +6,6 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { TrackRow } from '../../components/TrackRow';
 import { AppIcon } from '../../components/Icons';
 import {
-  buildWeeklyDiscoveriesTracks,
   MusicTrack,
   WEEKLY_COVER,
   WEEKLY_DISCOVERIES_ID,
@@ -22,7 +21,6 @@ export default function PlaylistDetailScreen() {
 
   const {
     playlists,
-    allTracks,
     allSearchableTracks,
     current,
     playing,
@@ -40,6 +38,13 @@ export default function PlaylistDetailScreen() {
     addToQueue,
     getTrackPlays,
     setPlayerSheetOpen,
+    offlineTrackIds,
+    toggleOfflineCollection,
+    weeklyTracks,
+    weeklyResetLabel,
+    weeklyNeedsInterests,
+    weeklyExhausted,
+    weeklySeenCount,
   } = useMusic();
 
   const [finderQuery, setFinderQuery] = useState('');
@@ -53,17 +58,20 @@ export default function PlaylistDetailScreen() {
   );
 
   const playlistTracks = useMemo(() => {
-    if (isWeekly) return buildWeeklyDiscoveriesTracks(allTracks);
+    if (isWeekly) return weeklyTracks;
     if (!playlist) return [];
     return playlist.trackIds
       .map((tid) => trackMap.get(tid))
       .filter((t): t is MusicTrack => Boolean(t));
-  }, [isWeekly, allTracks, playlist, trackMap]);
+  }, [isWeekly, weeklyTracks, playlist, trackMap]);
 
   const playableTracks = useMemo(
     () => playlistTracks.filter((t) => !isTrackHidden(playlistId, t.id)),
     [playlistTracks, isTrackHidden, playlistId]
   );
+
+  const allOffline =
+    playableTracks.length > 0 && playableTracks.every((t) => offlineTrackIds.includes(t.id));
 
   const finderResults = useMemo(() => {
     if (!showFinder || isWeekly) return [];
@@ -113,7 +121,7 @@ export default function PlaylistDetailScreen() {
           <Text style={styles.title}>{isWeekly ? 'Открытия недели' : playlist?.name || 'Плейлист'}</Text>
           <Text style={styles.meta}>
             {isWeekly
-              ? `Персональный микс Porsche GT3RS · ${trackCountLabel(playlistTracks.length)}`
+              ? `${trackCountLabel(playlistTracks.length)} · без повторов · ${weeklyResetLabel}`
               : `${trackCountLabel(playlistTracks.length)} · Плейлист StevsMedia`}
           </Text>
 
@@ -124,6 +132,18 @@ export default function PlaylistDetailScreen() {
                 <Text style={styles.addBtnText}>{showFinder ? 'Скрыть поиск' : 'Добавить треки'}</Text>
               </Pressable>
             )}
+
+            <Pressable
+              onPress={() => void toggleOfflineCollection(playableTracks)}
+              style={[styles.iconCircle, allOffline && { borderColor: accentColor }]}
+              accessibilityLabel={allOffline ? 'Удалить офлайн-копии' : 'Скачать плейлист офлайн'}
+            >
+              <AppIcon
+                name={allOffline ? 'download-circle-filled' : 'download-circle'}
+                size={21}
+                color={allOffline ? accentColor : '#ffffff'}
+              />
+            </Pressable>
 
             <View style={{ flex: 1 }} />
 
@@ -179,8 +199,22 @@ export default function PlaylistDetailScreen() {
         <View style={styles.listWrap}>
           {playlistTracks.length === 0 ? (
             <View style={styles.emptyBox}>
-              <Text style={styles.emptyText}>В этом плейлисте пока нет треков.</Text>
-              <Text style={styles.emptySub}>Нажми «Добавить треки», чтобы собрать подборку.</Text>
+              <Text style={styles.emptyText}>
+                {isWeekly
+                  ? weeklyExhausted
+                    ? `Все треки текущего каталога (${weeklySeenCount}) уже открыты без повторов.`
+                    : weeklyNeedsInterests
+                      ? 'Выбери интерес — и мы соберём «Открытия недели»'
+                      : 'Собираем персональную подборку…'
+                  : 'В этом плейлисте пока нет треков.'}
+              </Text>
+              <Text style={styles.emptySub}>
+                {isWeekly
+                  ? weeklyExhausted
+                    ? 'Мы никогда не повторяем треки. Как только появятся новые релизы, они попадут сюда в пн 00:00 (США).'
+                    : 'Послушай пару треков, поставь лайк или подпишись на исполнителя — треки не повторяются и обновляются каждый понедельник в 00:00 по времени США.'
+                  : 'Нажми «Добавить треки», чтобы собрать подборку.'}
+              </Text>
             </View>
           ) : (
             playlistTracks.map((track, idx) => {

@@ -41,6 +41,8 @@ export default function ArtistDetailScreen() {
     getArtistListeners,
     getTrackPlays,
     setPlayerSheetOpen,
+    offlineTrackIds,
+    toggleOfflineCollection,
   } = useMusic();
 
   const [showAllTracks, setShowAllTracks] = useState(false);
@@ -71,6 +73,8 @@ export default function ArtistDetailScreen() {
   const listeners = getArtistListeners(artistName);
   const isFollowing = followedArtists.includes(artistName);
   const isPlayingArtist = Boolean(current && artistTracks.some((t) => t.id === current.id));
+  const allOffline =
+    popularTracks.length > 0 && popularTracks.every((t) => offlineTrackIds.includes(t.id));
 
   const onMainPlay = () => {
     if (!popularTracks.length) return;
@@ -144,6 +148,18 @@ export default function ArtistDetailScreen() {
             <Text style={styles.followBtnText}>
               {isFollowing ? 'Уже подписаны' : 'Подписаться'}
             </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => void toggleOfflineCollection(popularTracks)}
+            style={[styles.iconCircle, allOffline && { borderColor: accentColor }]}
+            accessibilityLabel={allOffline ? 'Удалить офлайн-копии' : 'Скачать треки исполнителя офлайн'}
+          >
+            <AppIcon
+              name={allOffline ? 'download-circle-filled' : 'download-circle'}
+              size={21}
+              color={allOffline ? accentColor : theme.white}
+            />
           </Pressable>
 
           <View style={{ flex: 1 }} />

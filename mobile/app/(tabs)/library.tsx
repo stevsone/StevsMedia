@@ -5,7 +5,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import {
   artistNames,
-  buildWeeklyDiscoveriesTracks,
   FAVORITES_COVER,
   getArtistAvatar,
   getGroupedAlbums,
@@ -38,6 +37,9 @@ export default function LibraryScreen() {
     allSearchableTracks,
     setProfileDrawerOpen,
     setCreateSheetOpen,
+    offlineTrackIds,
+    toggleOfflineCollection,
+    weeklyTracks,
   } = useMusic();
 
   const [tab, setTab] = useState<TabKind>('all');
@@ -49,7 +51,8 @@ export default function LibraryScreen() {
     [allSearchableTracks, favorites]
   );
 
-  const weeklyTracks = useMemo(() => buildWeeklyDiscoveriesTracks(allTracks), [allTracks]);
+  const allFavOffline =
+    favTracks.length > 0 && favTracks.every((t) => offlineTrackIds.includes(t.id));
   const allAlbums = useMemo(() => getGroupedAlbums(allTracks), [allTracks]);
   const savedAlbums = useMemo(
     () => allAlbums.filter((a) => savedReleaseKeys.includes(a.releaseKey)),
@@ -163,6 +166,19 @@ export default function LibraryScreen() {
               <AppIcon name="shuffle" size={17} color={shuffleMode > 0 ? accentColor : theme.white} />
               <Text style={[styles.toolText, shuffleMode > 0 && { color: accentColor }]}>
                 {shuffleMode === 2 ? 'Smart Shuffle' : 'Перемешать'}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => void toggleOfflineCollection(favTracks)}
+              style={[styles.toolBtn, allFavOffline && { borderColor: accentColor }]}
+            >
+              <AppIcon
+                name={allFavOffline ? 'download-circle-filled' : 'download-circle'}
+                size={18}
+                color={allFavOffline ? accentColor : theme.white}
+              />
+              <Text style={[styles.toolText, allFavOffline && { color: accentColor }]}>
+                {allFavOffline ? 'Офлайн' : 'Скачать'}
               </Text>
             </Pressable>
           </View>

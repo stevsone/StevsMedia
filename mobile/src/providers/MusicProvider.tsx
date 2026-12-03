@@ -98,6 +98,13 @@ type UserDeviceRow = {
   last_seen_at: string;
 };
 
+type WeeklyUserState = {
+  weekKey: string;
+  trackIds: string[];
+  seenTrackIds: string[];
+  generatedAt?: number;
+};
+
 type PersistedState = {
   favorites: string[];
   playlists: Playlist[];
@@ -117,6 +124,8 @@ type PersistedState = {
   searchHistory?: SearchHistoryItem[];
   updatesReadVersion?: string;
   localProfile?: LocalUserProfile | null;
+  offlineTrackMap?: Record<string, string>;
+  weeklyByUser?: Record<string, WeeklyUserState>;
 };
 
 type MusicContextValue = {
@@ -219,6 +228,17 @@ type MusicContextValue = {
   verifyEmailOtp: (email: string, code: string) => Promise<{ ok: boolean; error?: string }>;
   signInWithGoogle: () => Promise<{ ok: boolean; needsProviderSetup?: boolean; error?: string }>;
   importAudio: () => Promise<void>;
+  isOnline: boolean;
+  offlineTrackIds: string[];
+  offlineDownloadingIds: string[];
+  isTrackOffline: (trackId: string) => boolean;
+  toggleOfflineTrack: (track: MusicTrack) => Promise<void>;
+  toggleOfflineCollection: (items: MusicTrack[]) => Promise<void>;
+  weeklyTracks: MusicTrack[];
+  weeklyResetLabel: string;
+  weeklyNeedsInterests: boolean;
+  weeklyExhausted: boolean;
+  weeklySeenCount: number;
   toastText: string;
   showToast: (msg: string) => void;
 };
@@ -261,6 +281,58 @@ function interpolatedPosition(row: RemotePlaybackRow | null): number {
   return dur > 0 ? Math.min(dur, base + elapsed) : base + elapsed;
 }
 
+const MOBILE_OFFLINE_CACHE_NAME = 'stevsmedia-mobile-offline-v1';
+
+function getUsWeeklyClockMobile(now = new Date()): { weekKey: string; label: string } {
+  try {
+    const fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+    const parts: Record<string, string> = {};
+    for (const p of fmt.formatToParts(now)) {
+      if (p.type !== 'literal') parts[p.type] = p.value;
+    }
+    const y = Number(parts.year) || now.getUTCFullYear();
+    const m = Number(parts.month) || now.getUTCMonth() + 1;
+    const d = Number(parts.day) || now.getUTCDate();
+    const h = (Number(parts.hour) || 0) % 24;
+    const min = Number(parts.minute) || 0;
+    const wdMap: Record<string, number> = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 };
+    const daysSinceMonday = wdMap[parts.weekday] ?? (now.getUTCDay() + 6) % 7;
+    const monUtc = new Date(Date.UTC(y, m - 1, d - daysSinceMonday));
+    const weekKey = `${monUtc.getUTCFullYear()}-${String(monUtc.getUTCMonth() + 1).padStart(2, '0')}-${String(monUtc.getUTCDate()).padStart(2, '0')}`;
+    const totalMins = 7 * 24 * 60;
+    const elapsed = daysSinceMonday * 24 * 60 + h * 60 + min;
+    const rem = Math.max(1, totalMins - elapsed);
+    const rd = Math.floor(rem / (24 * 60));
+    const rh = Math.floor((rem % (24 * 60)) / 60);
+    const rm = rem % 60;
+    const countdown = rd > 0 ? `${rd} дн. ${rh} ч.` : rh > 0 ? `${rh} ч. ${rm} мин.` : `${rm} мин.`;
+    return { weekKey, label: `Обновление: пн 00:00 (США · ET) · через ${countdown}` };
+  } catch {
+    const utcDay = (now.getUTCDay() + 6) % 7;
+    const mon = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - utcDay));
+    const weekKey = `${mon.getUTCFullYear()}-${String(mon.getUTCMonth() + 1).padStart(2, '0')}-${String(mon.getUTCDate()).padStart(2, '0')}`;
+    return { weekKey, label: 'Обновление: пн 00:00 (США · ET)' };
+  }
+}
+
+function weeklyHashMobile(str: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return (h >>> 0) / 4294967295;
+}
+
 const MusicContext = createContext<MusicContextValue | null>(null);
 
 export function MusicProvider({ children }: PropsWithChildren) {
@@ -273,10 +345,17 @@ export function MusicProvider({ children }: PropsWithChildren) {
   const [favorites, setFavorites] = useState<string[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [savedReleaseKeys, setSavedReleaseKeys] = useState<string[]>([]);
-  const [followedArtists, setFollowedArtists] = useState<string[]>(['BONES']);
+  const [followedArtists, setFollowedArtists] = useState<string[]>([]);
   const [hiddenTracks, setHiddenTracks] = useState<Record<string, string[]>>({});
   const [recentIds, setRecentIds] = useState<string[]>([]);
   const [localTracks, setLocalTracks] = useState<MusicTrack[]>([]);
+  const [offlineTrackMap, setOfflineTrackMap] = useState<Record<string, string>>({});
+  const [offlineDownloadingIds, setOfflineDownloadingIds] = useState<string[]>([]);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    Platform.OS === 'web' && typeof navigator !== 'undefined' ? navigator.onLine !== false : true
+  );
+  const [weeklyByUser, setWeeklyByUser] = useState<Record<string, WeeklyUserState>>({});
+  const [weeklyClockTick, setWeeklyClockTick] = useState<string>(() => getUsWeeklyClockMobile().weekKey);
   const [artistListenerDeltas, setArtistListenerDeltas] = useState<Record<string, number>>({});
   const [trackPlayDeltas, setTrackPlayDeltas] = useState<Record<string, number>>({});
   const [crossfadeEnabled, setCrossfadeEnabled] = useState(true);
@@ -526,12 +605,16 @@ export function MusicProvider({ children }: PropsWithChildren) {
               }))
           );
           setSavedReleaseKeys(Array.isArray(saved.savedReleaseKeys) ? saved.savedReleaseKeys : []);
-          setFollowedArtists(
-            Array.isArray(saved.followedArtists) && saved.followedArtists.length ? saved.followedArtists : ['BONES']
-          );
+          setFollowedArtists(Array.isArray(saved.followedArtists) ? saved.followedArtists : []);
           setHiddenTracks(saved.hiddenTracks && typeof saved.hiddenTracks === 'object' ? saved.hiddenTracks : {});
           setRecentIds(Array.isArray(saved.recentIds) ? saved.recentIds.filter((id) => !isRemovedBuiltinId(id)) : []);
           setLocalTracks(Array.isArray(saved.localTracks) ? saved.localTracks : []);
+          if (saved.offlineTrackMap && typeof saved.offlineTrackMap === 'object') {
+            setOfflineTrackMap(saved.offlineTrackMap);
+          }
+          if (saved.weeklyByUser && typeof saved.weeklyByUser === 'object') {
+            setWeeklyByUser(saved.weeklyByUser);
+          }
           setArtistListenerDeltas(saved.artistListenerDeltas ?? {});
           setTrackPlayDeltas(saved.trackPlayDeltas ?? {});
           if (typeof saved.crossfadeEnabled === 'boolean') setCrossfadeEnabled(saved.crossfadeEnabled);
@@ -611,6 +694,8 @@ export function MusicProvider({ children }: PropsWithChildren) {
       searchHistory,
       updatesReadVersion,
       localProfile,
+      offlineTrackMap,
+      weeklyByUser,
     };
     void localStore.setItem(STORAGE_KEY, JSON.stringify(payload));
   }, [
@@ -632,6 +717,8 @@ export function MusicProvider({ children }: PropsWithChildren) {
     searchHistory,
     updatesReadVersion,
     localProfile,
+    offlineTrackMap,
+    weeklyByUser,
     localLoaded,
   ]);
 
@@ -812,14 +899,366 @@ export function MusicProvider({ children }: PropsWithChildren) {
     [privateSession]
   );
 
+  const isOnlineRef = useRef(isOnline);
+  isOnlineRef.current = isOnline;
+  const offlineTrackMapRef = useRef(offlineTrackMap);
+  offlineTrackMapRef.current = offlineTrackMap;
+  const localTracksRef = useRef(localTracks);
+  localTracksRef.current = localTracks;
+  const webOfflineBlobUrlsRef = useRef<Record<string, string>>({});
+
+  const isTrackOffline = useCallback((trackId: string): boolean => {
+    if (!trackId) return false;
+    if (Boolean(offlineTrackMapRef.current[trackId])) return true;
+    return localTracksRef.current.some((t) => t.id === trackId);
+  }, []);
+
+  const offlineTrackIds = useMemo(() => Object.keys(offlineTrackMap), [offlineTrackMap]);
+
+  // Monitor browser online/offline state on PWA
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const handleOffline = () => {
+      setIsOnline(false);
+      const cur = currentRef.current;
+      if (cur && statusRef.current.playing && !isTrackOffline(cur.id)) {
+        try {
+          player.pause();
+        } catch {}
+        showToast(`Нет интернета — «${cur.title}» не скачан для офлайн.`);
+      } else if (cur && statusRef.current.playing && isTrackOffline(cur.id)) {
+        showToast(`Офлайн-режим: «${cur.title}» скачан и продолжает играть.`);
+      } else {
+        showToast('Офлайн-режим: доступны только скачанные треки.');
+      }
+    };
+    const handleOnline = () => {
+      setIsOnline(true);
+      showToast('Интернет подключён — вся музыка снова доступна.');
+    };
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [isTrackOffline, player, showToast]);
+
+  const resolvePlayableSource = useCallback(async (track: MusicTrack): Promise<number | string> => {
+    const saved = offlineTrackMapRef.current[track.id];
+    if (saved) {
+      if (Platform.OS !== 'web' && saved.startsWith('file://')) {
+        return saved;
+      }
+      if (Platform.OS === 'web' && saved.startsWith('cached:')) {
+        if (webOfflineBlobUrlsRef.current[track.id]) {
+          return webOfflineBlobUrlsRef.current[track.id];
+        }
+        try {
+          if (typeof caches !== 'undefined') {
+            const cache = await caches.open(MOBILE_OFFLINE_CACHE_NAME);
+            const resp = await cache.match(saved.slice('cached:'.length));
+            if (resp) {
+              const blob = await resp.blob();
+              const url = URL.createObjectURL(blob);
+              webOfflineBlobUrlsRef.current[track.id] = url;
+              return url;
+            }
+          }
+        } catch {}
+      }
+    }
+    return track.source;
+  }, []);
+
+  const downloadSingleTrackOffline = useCallback(
+    async (track: MusicTrack, silent = false): Promise<boolean> => {
+      if (offlineTrackMapRef.current[track.id]) {
+        if (!silent) showToast(`«${track.title}» уже скачан офлайн.`);
+        return true;
+      }
+      if (!isOnlineRef.current) {
+        if (!silent) showToast('Для скачивания нужно подключение к интернету.');
+        return false;
+      }
+      if (typeof track.source !== 'string' || !/^https?:\/\//i.test(track.source)) {
+        setOfflineTrackMap((prev) => ({ ...prev, [track.id]: String(track.source || 'local') }));
+        if (!silent) showToast(`«${track.title}» доступен офлайн.`);
+        return true;
+      }
+      setOfflineDownloadingIds((prev) => (prev.includes(track.id) ? prev : [...prev, track.id]));
+      try {
+        if (Platform.OS === 'web') {
+          const resp = await fetch(track.source);
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          if (typeof caches !== 'undefined') {
+            const cache = await caches.open(MOBILE_OFFLINE_CACHE_NAME);
+            await cache.put(track.source, resp.clone());
+          }
+          const blob = await resp.blob();
+          webOfflineBlobUrlsRef.current[track.id] = URL.createObjectURL(blob);
+          setOfflineTrackMap((prev) => ({ ...prev, [track.id]: `cached:${track.source}` }));
+        } else {
+          const dir = `${FileSystem.documentDirectory ?? ''}offline/`;
+          await FileSystem.makeDirectoryAsync(dir, { intermediates: true }).catch(() => {});
+          const safeId = track.id.replace(/[^a-zA-Z0-9_-]/g, '_');
+          const localUri = `${dir}${safeId}.mp3`;
+          const res = await FileSystem.downloadAsync(track.source, localUri);
+          if (res.status < 200 || res.status >= 300) throw new Error(`HTTP ${res.status}`);
+          setOfflineTrackMap((prev) => ({ ...prev, [track.id]: res.uri }));
+        }
+        if (!silent) showToast(`«${track.title}» скачан для офлайн.`);
+        return true;
+      } catch {
+        if (!silent) showToast(`Не удалось скачать «${track.title}».`);
+        return false;
+      } finally {
+        setOfflineDownloadingIds((prev) => prev.filter((x) => x !== track.id));
+      }
+    },
+    [showToast]
+  );
+
+  const removeSingleTrackOffline = useCallback(
+    async (track: MusicTrack, silent = false): Promise<void> => {
+      const saved = offlineTrackMapRef.current[track.id];
+      if (!saved) return;
+      try {
+        if (Platform.OS === 'web') {
+          if (saved.startsWith('cached:') && typeof caches !== 'undefined') {
+            const cache = await caches.open(MOBILE_OFFLINE_CACHE_NAME);
+            await cache.delete(saved.slice('cached:'.length));
+          }
+          if (webOfflineBlobUrlsRef.current[track.id]) {
+            URL.revokeObjectURL(webOfflineBlobUrlsRef.current[track.id]);
+            delete webOfflineBlobUrlsRef.current[track.id];
+          }
+        } else if (saved.startsWith('file://')) {
+          await FileSystem.deleteAsync(saved, { idempotent: true }).catch(() => {});
+        }
+      } catch {}
+      setOfflineTrackMap((prev) => {
+        const nextMap = { ...prev };
+        delete nextMap[track.id];
+        return nextMap;
+      });
+      if (!silent) showToast(`Офлайн-копия «${track.title}» удалена.`);
+    },
+    [showToast]
+  );
+
+  const toggleOfflineTrack = useCallback(
+    async (track: MusicTrack) => {
+      if (offlineTrackMapRef.current[track.id]) {
+        await removeSingleTrackOffline(track);
+      } else {
+        await downloadSingleTrackOffline(track);
+      }
+    },
+    [downloadSingleTrackOffline, removeSingleTrackOffline]
+  );
+
+  const toggleOfflineCollection = useCallback(
+    async (items: MusicTrack[]) => {
+      if (!items.length) {
+        showToast('Нет треков для скачивания.');
+        return;
+      }
+      const allSaved = items.every((t) => Boolean(offlineTrackMapRef.current[t.id]));
+      if (allSaved) {
+        for (const t of items) {
+          await removeSingleTrackOffline(t, true);
+        }
+        showToast(`Удалено из офлайн-доступа: ${items.length}`);
+        return;
+      }
+      if (!isOnlineRef.current) {
+        showToast('Для скачивания нужно подключение к интернету.');
+        return;
+      }
+      const missing = items.filter((t) => !offlineTrackMapRef.current[t.id]);
+      showToast(`Скачиваю офлайн (${missing.length})…`);
+      let ok = 0;
+      for (const t of missing) {
+        if (!isOnlineRef.current) break;
+        if (await downloadSingleTrackOffline(t, true)) ok++;
+      }
+      showToast(`Скачано для офлайн: ${ok}/${missing.length}`);
+    },
+    [downloadSingleTrackOffline, removeSingleTrackOffline, showToast]
+  );
+
+  // Personalized Zero-Repeat Weekly Discoveries (Resets Monday 00:00 US Eastern Time)
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const nextKey = getUsWeeklyClockMobile().weekKey;
+      setWeeklyClockTick((prev) => {
+        if (prev !== nextKey) {
+          showToast('Открытия недели обновились! Новые треки без повторов уже ждут.');
+          return nextKey;
+        }
+        return prev;
+      });
+    }, 60000);
+    return () => clearInterval(timer);
+  }, [showToast]);
+
+  const weeklyUserKey = useMemo(
+    () => (userId || localProfile?.email || 'guest').trim().toLowerCase() || 'guest',
+    [userId, localProfile?.email]
+  );
+
+  const hasMusicalInterests = useMemo(
+    () =>
+      favorites.length > 0 ||
+      recentIds.length > 0 ||
+      followedArtists.length > 0 ||
+      playlists.some((p) => p.trackIds.length > 0) ||
+      searchHistory.length > 0,
+    [favorites.length, recentIds.length, followedArtists.length, playlists, searchHistory.length]
+  );
+
+  // Ensure current week's zero-repeat personalized selection is generated & persisted per user
+  useEffect(() => {
+    if (!localLoaded) return;
+    const clock = getUsWeeklyClockMobile();
+    const cur = weeklyByUser[weeklyUserKey];
+    const catalogIds = new Set(allTracks.map((t) => t.id));
+    const validSeen = (cur?.seenTrackIds || []).filter((id) => catalogIds.has(id));
+
+    if (cur && cur.weekKey === clock.weekKey && cur.trackIds.some((id) => catalogIds.has(id))) {
+      return;
+    }
+
+    if (!hasMusicalInterests) {
+      if (!cur || cur.weekKey !== clock.weekKey || cur.trackIds.length > 0) {
+        setWeeklyByUser((prev) => ({
+          ...prev,
+          [weeklyUserKey]: { weekKey: clock.weekKey, trackIds: [], seenTrackIds: validSeen, generatedAt: Date.now() },
+        }));
+      }
+      return;
+    }
+
+    const priorSeenSet = new Set(validSeen);
+    const candidates = allTracks.filter((t) => !priorSeenSet.has(t.id));
+    if (!candidates.length) {
+      if (!cur || cur.weekKey !== clock.weekKey || cur.trackIds.length > 0) {
+        setWeeklyByUser((prev) => ({
+          ...prev,
+          [weeklyUserKey]: { weekKey: clock.weekKey, trackIds: [], seenTrackIds: validSeen, generatedAt: Date.now() },
+        }));
+      }
+      return;
+    }
+
+    const artistWeights = new Map<string, number>();
+    const styleWeights = new Map<string, number>();
+    const albumWeights = new Map<string, number>();
+    const years: number[] = [];
+    const bump = (map: Map<string, number>, key: string, w: number) => {
+      const k = key.trim().toLowerCase();
+      if (k) map.set(k, (map.get(k) || 0) + w);
+    };
+    const ingest = (t: MusicTrack | undefined, w: number) => {
+      if (!t) return;
+      t.artist.split(/,\s*/).forEach((a) => bump(artistWeights, a, w));
+      if (t.style) t.style.split(/[;,/|]/).forEach((s) => bump(styleWeights, s, w * 0.65));
+      if (t.releaseTitle || t.album) bump(albumWeights, t.releaseTitle || t.album, w * 0.45);
+      if (t.year && t.year > 1990) years.push(t.year);
+    };
+    followedArtists.forEach((a) => bump(artistWeights, a, 7));
+    favorites.forEach((id) => ingest(trackMap.get(id), 4.5));
+    playlists.forEach((p) => p.trackIds.forEach((id) => ingest(trackMap.get(id), 3.2)));
+    recentIds.forEach((id, idx) => ingest(trackMap.get(id), Math.max(1.2, 3.6 - idx * 0.12)));
+    searchHistory.forEach((item) => {
+      if (item.type === 'artist') bump(artistWeights, item.id, 2.5);
+      else if (item.type === 'track') ingest(trackMap.get(item.id), 1.8);
+    });
+    const avgYear = years.length ? years.reduce((s, y) => s + y, 0) / years.length : 0;
+    const favSet = new Set(favorites);
+    const recentTopSet = new Set(recentIds.slice(0, 6));
+    const targetSize = allTracks.length > 200 ? 30 : 20;
+
+    const scored = candidates
+      .map((t) => {
+        let score = weeklyHashMobile(`${weeklyUserKey}::${clock.weekKey}::${t.id}`) * 3.2;
+        t.artist.split(/,\s*/).forEach((a) => {
+          score += artistWeights.get(a.trim().toLowerCase()) || 0;
+        });
+        if (t.style) {
+          t.style.split(/[;,/|]/).forEach((s) => {
+            score += styleWeights.get(s.trim().toLowerCase()) || 0;
+          });
+        }
+        score += albumWeights.get((t.releaseTitle || t.album).trim().toLowerCase()) || 0;
+        if (avgYear && t.year && t.year > 1990 && Math.abs(t.year - avgYear) <= 3) score += 1.8;
+        if (!favSet.has(t.id)) score += 2.4;
+        if (!recentTopSet.has(t.id)) score += 1.8;
+        return { track: t, score };
+      })
+      .sort((a, b) => b.score - a.score);
+
+    const pickedIds = scored.slice(0, Math.min(targetSize, scored.length)).map((x) => x.track.id);
+    const updatedSeen = [...new Set([...validSeen, ...pickedIds])];
+    setWeeklyByUser((prev) => ({
+      ...prev,
+      [weeklyUserKey]: {
+        weekKey: clock.weekKey,
+        trackIds: pickedIds,
+        seenTrackIds: updatedSeen,
+        generatedAt: Date.now(),
+      },
+    }));
+  }, [
+    localLoaded,
+    weeklyClockTick,
+    weeklyUserKey,
+    weeklyByUser,
+    hasMusicalInterests,
+    allTracks,
+    trackMap,
+    favorites,
+    recentIds,
+    followedArtists,
+    playlists,
+    searchHistory,
+  ]);
+
+  const weeklyMeta = useMemo(() => {
+    const clock = getUsWeeklyClockMobile();
+    const cur = weeklyByUser[weeklyUserKey];
+    const items = (cur?.weekKey === clock.weekKey ? cur.trackIds : [])
+      .map((id) => trackMap.get(id))
+      .filter((t): t is MusicTrack => Boolean(t));
+    const seenCount = cur?.seenTrackIds?.length || 0;
+    const needsInterests = !hasMusicalInterests && items.length === 0;
+    const exhausted = hasMusicalInterests && items.length === 0 && seenCount > 0;
+    return {
+      weeklyTracks: items,
+      weeklyResetLabel: clock.label,
+      weeklyNeedsInterests: needsInterests,
+      weeklyExhausted: exhausted,
+      weeklySeenCount: seenCount,
+    };
+  }, [weeklyByUser, weeklyUserKey, weeklyClockTick, trackMap, hasMusicalInterests]);
+
   const loadAndPlay = useCallback(
     (track: MusicTrack, startAt?: number, autoplay = true, skipPush = false) => {
+      if (!skipPush && !isOnlineRef.current && !isTrackOffline(track.id)) {
+        try {
+          player.pause();
+        } catch {}
+        showToast(`Нет интернета. Скачай «${track.title}» заранее для офлайн-прослушивания.`);
+        return;
+      }
       autoAdvancedRef.current = '';
       setCurrentId(track.id);
       recordTrackStart(track);
       claimLocalPlayback();
-      if (track.source) {
-        player.replace(track.source);
+      void resolvePlayableSource(track).then((resolvedSource) => {
+        if (!resolvedSource) return;
+        player.replace(resolvedSource);
         try {
           player.volume = volumeRef.current;
         } catch {}
@@ -852,7 +1291,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
             player.pause();
           } catch {}
         }
-      }
+      });
       if (!skipPush) {
         void pushLocalPlayback(true, {
           track,
@@ -861,7 +1300,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
         });
       }
     },
-    [player, recordTrackStart, claimLocalPlayback, pushLocalPlayback]
+    [player, recordTrackStart, claimLocalPlayback, pushLocalPlayback, isTrackOffline, resolvePlayableSource, showToast]
   );
 
   const play = useCallback(
@@ -871,6 +1310,10 @@ export function MusicProvider({ children }: PropsWithChildren) {
       options?: { startAt?: number; autoplay?: boolean; _fromConnect?: boolean }
     ) => {
       if (!options?._fromConnect && !requireAuth({ track, action: 'play' })) return;
+      if (!options?._fromConnect && !isOnlineRef.current && !isTrackOffline(track.id)) {
+        showToast(`Нет интернета. Скачай «${track.title}» заранее для офлайн-прослушивания.`);
+        return;
+      }
       let list = sourceQueue.length ? [...sourceQueue] : [track];
       if (!list.some((item) => item.id === track.id)) list = [track, ...list];
       if (shuffleMode === 2 && !options?._fromConnect) {
@@ -891,7 +1334,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
       }
       loadAndPlay(track, options?.startAt, options?.autoplay ?? true, Boolean(options?._fromConnect));
     },
-    [allTracks, shuffleMode, loadAndPlay, requireAuth]
+    [allTracks, shuffleMode, loadAndPlay, requireAuth, isTrackOffline, showToast]
   );
 
   const next = useCallback(
@@ -910,20 +1353,37 @@ export function MusicProvider({ children }: PropsWithChildren) {
         void pushLocalPlayback(true, { positionSec: 0 });
         return;
       }
-      let nextIdx = queueIndexRef.current + direction;
-      if (nextIdx < 0) nextIdx = repeatModeRef.current === 2 ? q.length - 1 : 0;
-      if (nextIdx >= q.length) {
-        if (repeatModeRef.current === 2) nextIdx = 0;
-        else {
-          player.pause();
-          void pushLocalPlayback(true, { isPlaying: false });
+      const step = direction < 0 ? -1 : 1;
+      let cand = queueIndexRef.current;
+      for (let tries = 0; tries < q.length; tries++) {
+        cand += step;
+        if (cand < 0) {
+          if (repeatModeRef.current === 2) cand = q.length - 1;
+          else {
+            try {
+              void player.seekTo(0);
+            } catch {}
+            return;
+          }
+        }
+        if (cand >= q.length) {
+          if (repeatModeRef.current === 2) cand = 0;
+          else {
+            player.pause();
+            void pushLocalPlayback(true, { isPlaying: false });
+            return;
+          }
+        }
+        if (isOnlineRef.current || isTrackOffline(q[cand].id)) {
+          setQueueIndex(cand);
+          loadAndPlay(q[cand]);
           return;
         }
       }
-      setQueueIndex(nextIdx);
-      loadAndPlay(q[nextIdx]);
+      player.pause();
+      showToast('Нет интернета — в очереди нет скачанных треков.');
     },
-    [player, loadAndPlay, requireAuth, sendRemoteCommand, pushLocalPlayback]
+    [player, loadAndPlay, requireAuth, sendRemoteCommand, pushLocalPlayback, isTrackOffline, showToast]
   );
 
   const handleRemotePlaybackRow = useCallback(
@@ -2025,6 +2485,17 @@ export function MusicProvider({ children }: PropsWithChildren) {
       verifyEmailOtp,
       signInWithGoogle,
       importAudio,
+      isOnline,
+      offlineTrackIds,
+      offlineDownloadingIds,
+      isTrackOffline,
+      toggleOfflineTrack,
+      toggleOfflineCollection,
+      weeklyTracks: weeklyMeta.weeklyTracks,
+      weeklyResetLabel: weeklyMeta.weeklyResetLabel,
+      weeklyNeedsInterests: weeklyMeta.weeklyNeedsInterests,
+      weeklyExhausted: weeklyMeta.weeklyExhausted,
+      weeklySeenCount: weeklyMeta.weeklySeenCount,
       toastText,
       showToast,
     }),
@@ -2115,6 +2586,13 @@ export function MusicProvider({ children }: PropsWithChildren) {
       verifyEmailOtp,
       signInWithGoogle,
       importAudio,
+      isOnline,
+      offlineTrackIds,
+      offlineDownloadingIds,
+      isTrackOffline,
+      toggleOfflineTrack,
+      toggleOfflineCollection,
+      weeklyMeta,
       toastText,
       showToast,
     ]

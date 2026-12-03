@@ -7,7 +7,6 @@ import {
   ArtistAlbum,
   artistNames,
   BONES_AVATAR,
-  buildWeeklyDiscoveriesTracks,
   FAVORITES_COVER,
   getArtistAvatar,
   getGroupedAlbums,
@@ -39,12 +38,12 @@ export default function HomeScreen() {
     setProfileDrawerOpen,
     isAuthenticated,
     setAuthGateContext,
+    weeklyTracks,
   } = useMusic();
 
   const [filter, setFilter] = useState<HomeFilter>('all');
 
   const albums = useMemo(() => getGroupedAlbums(allTracks), [allTracks]);
-  const weeklyTracks = useMemo(() => buildWeeklyDiscoveriesTracks(allTracks), [allTracks]);
 
   const followedAlbums = useMemo(
     () =>

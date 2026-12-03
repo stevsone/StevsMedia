@@ -31,6 +31,8 @@ export default function ReleaseDetailScreen() {
     addToQueue,
     getTrackPlays,
     setPlayerSheetOpen,
+    offlineTrackIds,
+    toggleOfflineCollection,
   } = useMusic();
 
   const [pickTrack, setPickTrack] = useState<MusicTrack | null>(null);
@@ -40,6 +42,9 @@ export default function ReleaseDetailScreen() {
     if (found.length) return found;
     return allTracks.filter((t) => t.releaseKey === decodedKey.toLowerCase());
   }, [decodedKey, allTracks]);
+
+  const allOffline =
+    albumTracks.length > 0 && albumTracks.every((t) => offlineTrackIds.includes(t.id));
 
   const primary = albumTracks[0];
   const primaryArtist = primary ? primary.artist.split(/,\s*/)[0].trim() : '';
@@ -119,6 +124,18 @@ export default function ReleaseDetailScreen() {
                 name={isSaved ? 'check-circle' : 'plus-circle'}
                 size={23}
                 color={isSaved ? accentColor : '#ffffff'}
+              />
+            </Pressable>
+
+            <Pressable
+              onPress={() => void toggleOfflineCollection(albumTracks)}
+              style={[styles.iconCircle, allOffline && { borderColor: accentColor }]}
+              accessibilityLabel={allOffline ? 'Удалить офлайн-копии' : 'Скачать альбом офлайн'}
+            >
+              <AppIcon
+                name={allOffline ? 'download-circle-filled' : 'download-circle'}
+                size={21}
+                color={allOffline ? accentColor : '#ffffff'}
               />
             </Pressable>
 

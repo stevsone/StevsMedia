@@ -36,8 +36,19 @@ export function TrackRow({
   onToggleHide,
 }: TrackRowProps) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const { accentColor } = useMusic();
+  const {
+    accentColor,
+    isOnline,
+    offlineTrackIds,
+    offlineDownloadingIds,
+    isTrackOffline,
+    toggleOfflineTrack,
+  } = useMusic();
   const primaryArtist = track.artist.split(/,\s*/)[0]?.trim() || track.artist;
+  const isDownloaded = offlineTrackIds.includes(track.id);
+  const isDownloading = offlineDownloadingIds.includes(track.id);
+  const offlineReady = isTrackOffline(track.id);
+  const dimmedOffline = !isOnline && !offlineReady;
 
   return (
     <>
@@ -47,6 +58,7 @@ export function TrackRow({
           styles.row,
           active && styles.activeRow,
           hidden && styles.hiddenRow,
+          dimmedOffline && { opacity: 0.42 },
           pressed && !hidden && styles.pressed,
         ]}
       >
@@ -97,6 +109,22 @@ export function TrackRow({
         </View>
 
         <View style={styles.actions}>
+          <Pressable
+            hitSlop={8}
+            disabled={isDownloading}
+            onPress={(e) => {
+              e.stopPropagation();
+              void toggleOfflineTrack(track);
+            }}
+            style={[styles.iconBtn, isDownloading && { opacity: 0.5 }]}
+            accessibilityLabel={isDownloaded ? 'Удалить офлайн-копию' : 'Скачать для офлайн'}
+          >
+            <AppIcon
+              name={isDownloaded ? 'download-circle-filled' : 'download-circle'}
+              size={19}
+              color={isDownloaded ? accentColor : theme.muted}
+            />
+          </Pressable>
           {onFavorite && (
             <Pressable
               hitSlop={8}
@@ -191,6 +219,15 @@ export function TrackRow({
               onPress={() => {
                 setMenuOpen(false);
                 router.push(`/release/${encodeURIComponent(track.releaseKey)}` as never);
+              }}
+            />
+            <MenuAction
+              icon={isDownloaded ? 'download-circle-filled' : 'download-circle'}
+              iconColor={isDownloaded ? accentColor : theme.white}
+              label={isDownloaded ? 'Удалить офлайн-копию' : 'Скачать для офлайн'}
+              onPress={() => {
+                setMenuOpen(false);
+                void toggleOfflineTrack(track);
               }}
             />
             <MenuAction
