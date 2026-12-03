@@ -113,8 +113,7 @@
     const pool = typeof allTracks === 'function' ? allTracks() : [];
     if (!pool.length) {
       e.stopImmediatePropagation();
-      if (typeof window.triggerStevsAudioImport === 'function') window.triggerStevsAudioImport();
-      else $('#localAudioUpload')?.click();
+      if (typeof setPage === 'function') setPage('browse');
     }
   }, true);
 
@@ -178,11 +177,7 @@
       newRail.querySelectorAll('[data-slot-action]').forEach(card => {
         card.addEventListener('click', () => {
           const act = card.dataset.slotAction;
-          if (act === 'upload') {
-            if (typeof window.triggerStevsAudioImport === 'function') window.triggerStevsAudioImport();
-            else $('#localAudioUpload')?.click();
-          }
-          else if (act === 'folder') $('#createFolderBtn')?.click();
+          if (act === 'folder') $('#createFolderBtn')?.click();
           else $('#createPlaylist')?.click();
         });
       });

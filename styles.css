@@ -14618,64 +14618,8 @@ body.sm-v2[data-theme-mode="light"] .recap-toggle-pill > span:first-child {
 }
 
 /* ============================================================================
- * StevsMedia v159 — Accessible Device File Picker, Settings Nav Bar & Library Import
+ * StevsMedia v159 — Settings Nav Bar
  * ============================================================================ */
-.sr-file-input {
-  position: fixed !important;
-  left: -9999px !important;
-  top: 0 !important;
-  width: 1px !important;
-  height: 1px !important;
-  opacity: 0.001 !important;
-  pointer-events: none !important;
-}
-
-.library-device-bar {
-  padding: 0 12px 10px;
-}
-
-body.sidebar-collapsed .library-device-bar {
-  padding: 0 8px 10px;
-}
-
-.library-device-import-btn {
-  width: 100%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  height: 36px;
-  padding: 0 12px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  background: rgba(255, 255, 255, 0.055);
-  color: #eef1f7;
-  font-size: 12.5px;
-  font-weight: 650;
-  cursor: pointer;
-  transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
-}
-
-.library-device-import-btn:hover {
-  background: rgba(255, 255, 255, 0.11);
-  border-color: color-mix(in srgb, var(--sm-accent, #e11d48) 55%, rgba(255, 255, 255, 0.2));
-  color: #ffffff;
-}
-
-.library-device-import-btn:active {
-  transform: scale(0.98);
-}
-
-body.sidebar-collapsed .library-device-import-btn span {
-  display: none;
-}
-
-body.sm-v2[data-theme-mode="light"] .library-device-import-btn {
-  background: rgba(15, 23, 42, 0.05);
-  border-color: rgba(15, 23, 42, 0.12);
-  color: #0f172a;
-}
-
 .settings-nav-bar {
   position: sticky;
   top: 0;
