@@ -29,6 +29,9 @@ export default function HomeScreen() {
 
   const {
     play,
+    toggle,
+    current,
+    playing,
     favorites,
     playlists,
     recentTracks,
@@ -263,12 +266,23 @@ export default function HomeScreen() {
             <Pressable
               onPress={(e) => {
                 e.stopPropagation();
-                if (weeklyTracks.length) play(weeklyTracks[0], weeklyTracks);
+                if (!weeklyTracks.length) return;
+                const isWeeklyActive = Boolean(current && weeklyTracks.some((t) => t.id === current.id));
+                if (isWeeklyActive) toggle();
+                else play(weeklyTracks[0], weeklyTracks);
               }}
               style={[styles.heroPlayCircle, { backgroundColor: accentColor }]}
-              accessibilityLabel="Включить Открытия недели"
+              accessibilityLabel={
+                Boolean(current && playing && weeklyTracks.some((t) => t.id === current.id))
+                  ? 'Пауза Открытия недели'
+                  : 'Включить Открытия недели'
+              }
             >
-              <AppIcon name="play" size={21} color={accentTextColor(accentColor)} />
+              <AppIcon
+                name={Boolean(current && playing && weeklyTracks.some((t) => t.id === current.id)) ? 'pause' : 'play'}
+                size={21}
+                color={accentTextColor(accentColor)}
+              />
             </Pressable>
           </View>
         </Pressable>
@@ -406,7 +420,7 @@ export default function HomeScreen() {
             {recentTracks.slice(0, 10).map((tr) => (
               <Pressable
                 key={`rec-${tr.id}`}
-                onPress={() => play(tr, recentTracks)}
+                onPress={() => (current?.id === tr.id ? toggle() : play(tr, recentTracks))}
                 style={({ pressed }) => [styles.albumCard, { width: cardWidth - 16 }, pressed && styles.pressed]}
               >
                 <View
