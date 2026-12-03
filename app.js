@@ -1778,35 +1778,36 @@ function showUpdates(tab='platform'){
   $$('[data-update-tab]').forEach(b=>b.classList.toggle('selected',b.dataset.updateTab===tab));
   content.innerHTML=tab==='platform'
     ? `<article class="update-card update-card-featured">
+        <span>ВЕРСИЯ 1.5.1 · ОПТИМИЗАЦИЯ И QA-РЕЛИЗ</span>
+        <b>StevsMedia v1.5.1 — Автономный Android APK, проверенные профили артистов и полировка интерфейса</b>
+        <p>• <b>Автономный Android APK (Release)</b>: исправлен запуск на реальных телефонах, устранена авто-пауза через 2 секунды при синхронизации Connect, открываются все окна Профиля и Настроек, добавлена шестерёнка настроек на Главной.<br>
+        • <b>Оптимизация без лагов и треска звука</b>: переработана частота ререндеров плеера, на мобильных устройствах отключён тяжёлый Web Audio/blur-оверхед, убран тяжёлый 2D-canvas с Главной — интерфейс работает плавно и звук чистый.<br>
+        • <b>Исполнители и «Открытия недели»</b>: подтверждённые профили (галочки, аватарки, баннеры и официальные соцсети) для BONES, Xavier Wulf, Chris Travis, Brevin Kim и eliozie; в «Открытиях недели» теперь 30 треков без повторов.<br>
+        • <b>Умный Play / Pause</b>: повторное нажатие кнопки Play на активном плейлисте, альбоме или артисте ставит музыку на паузу и продолжает с того же места, а не запускает с первого трека.<br>
+        • <b>Полная QA-проверка (ПК, планшеты, телефоны, Светлая тема)</b>: исправлена горизонтальная прокрутка Настроек, контраст в теме Frost Light, верхняя панель и поиск на iPhone/Android, компактный гостевой баннер, нижняя навигация и убрана лишняя кнопка локального импорта.</p>
+      </article>
+      <article class="update-card">
         <span>ВЕРСИЯ 1.5.0 · КРУПНОЕ ОБНОВЛЕНИЕ</span>
         <b>StevsMedia v1.5.0 — Единая экосистема, Spotify-главная и защита StevsMedia Shield</b>
         <p>• <b>StevsMedia Connect (единый аккаунт)</b>: мгновенная синхронизация воспроизведения между macOS, Windows, браузером, iPhone и Android с передачей трека с точностью до секунды и пультом управления устройствами.<br>
-        • <b>StevsMedia Shield (экстренная защита аккаунтов)</b>: многоуровневая защита, шифрование токенов в Keychain / DPAPI / SecureStore, контроль целостности сессии, защита от XSS/подмены сервера и глобальный экстренный выход со всех устройств с мгновенной очисткой почты, токенов и привязок Google.<br>
-        • <b>Новая главная в стиле Spotify</b>: «Только для тебя» с динамическими «Любимыми треками» и «Открытиями недели», круглые карточки «Исполнители», сгруппированные «Новые релизы», «Недавно прослушано» и «Популярные альбомы».<br>
-        • <b>Очередь и «Недавно прослушано»</b>: полноценная правая панель очереди в стиле Spotify с перетаскиванием треков (drag-and-drop), источником очереди и историей прослушиваний.<br>
-        • <b>4 темы оформления + Светлый режим (Frost Light)</b>: Ночная, Тёмная, Графит и полноценная Светлая тема, обновлённая студия Профиля и Настроек.<br>
-        • <b>Адаптация сайта под телефоны и планшеты + оптимизация без лагов</b>: мобильный мини-плеер, нижняя навигация, выдвижная медиатека, оптимизация GPU/CPU анимаций и очистка каталога под новых исполнителей.</p>
+        • <b>StevsMedia Shield (экстренная защита аккаунтов)</b>: многоуровневая защита, шифрование токенов в Keychain / DPAPI / SecureStore, контроль целостности сессии, защита от XSS/подмены сервера и глобальный экстренный выход со всех устройств.<br>
+        • <b>Новая главная в стиле Spotify, Итоги в сторис, очередь и 4 темы оформления</b>.</p>
       </article>
       <article class="update-card">
         <span>ВЕРСИЯ 1.1.0 · ПРОШЛЫЙ РЕЛИЗ</span>
         <b>Каталог BONES (150 треков), Эквалайзер и Веб-платформа</b>
         <p>Добавлен полный каталог BONES (150 треков и 63 альбома), 6-полосный Web Audio эквалайзер, универсальные Фрагменты, мини-плеер в Menu Bar macOS и браузерный сайт.</p>
-      </article>
-      <article class="update-card">
-        <span>ВЕРСИЯ 1.0.0 · БАЗОВЫЙ РЕЛИЗ</span>
-        <b>Стеклянный плеер, кроссфейд и офлайн</b>
-        <p>Плавное сворачивание медиатеки, панель «Сейчас играет», три режима перемешивания, кроссфейд и офлайн-хранение треков.</p>
       </article>`
-    : `<article class="update-card"><span>НОВЫЕ РЕЛИЗЫ · v1.5.0</span><b>${trackCountLabel(allTracks().length)} в каталоге</b><p>Чистый каталог BONES (150 треков и 63 альбома), обновлённая подборка «Открытия недели» на 30 треков и готовая архитектура для добавления новых исполнителей.</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;"><button class="soft-button" id="updatesOpenBones">Открыть BONES</button><button class="soft-button" id="updatesOpenTracks">Все треки</button></div></article>`;
+    : `<article class="update-card"><span>НОВЫЕ РЕЛИЗЫ · v1.5.1</span><b>${trackCountLabel(allTracks().length)} в каталоге</b><p>Чистый каталог BONES (150 треков и 63 альбома), подтверждённые профили BONES, Xavier Wulf, Chris Travis, Brevin Kim и eliozie, а также обновлённая подборка «Открытия недели» на 30 треков без повторов.</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;"><button class="soft-button" id="updatesOpenBones">Открыть BONES</button><button class="soft-button" id="updatesOpenTracks">Все треки</button></div></article>`;
   if(!dialog.open)dialog.showModal();
   if(tab==='releases'){
     $('#updatesOpenTracks')?.addEventListener('click',()=>{dialog.close();setPage('new');});
     $('#updatesOpenBones')?.addEventListener('click',()=>{dialog.close();openArtist('BONES');});
   }
-  localStorage.setItem('stevsmedia-updates-read-v1.5.0','true');
+  localStorage.setItem('stevsmedia-updates-read-v1.5.1','true');
   $('#updatesUnread').hidden=true;
 }
-$('#updatesButton').onclick=()=>showUpdates('platform');$('#friendsButton').onclick=()=>{if(typeof window.openFriendsModal==='function')window.openFriendsModal();else $('#friendsDialog').showModal();};$$('[data-update-tab]').forEach(b=>b.onclick=()=>showUpdates(b.dataset.updateTab));$$('[data-close-dialog]').forEach(b=>b.onclick=()=>$('#'+b.dataset.closeDialog).close());if($('#inviteFriends'))$('#inviteFriends').onclick=async()=>{try{await navigator.clipboard.writeText(location.href);toast('Ссылка на StevsMedia скопирована.');}catch{toast('Скопируй адрес StevsMedia из адресной строки.');}};if(localStorage.getItem('stevsmedia-updates-read-v1.5.0'))$('#updatesUnread').hidden=true;
+$('#updatesButton').onclick=()=>showUpdates('platform');$('#friendsButton').onclick=()=>{if(typeof window.openFriendsModal==='function')window.openFriendsModal();else $('#friendsDialog').showModal();};$$('[data-update-tab]').forEach(b=>b.onclick=()=>showUpdates(b.dataset.updateTab));$$('[data-close-dialog]').forEach(b=>b.onclick=()=>$('#'+b.dataset.closeDialog).close());if($('#inviteFriends'))$('#inviteFriends').onclick=async()=>{try{await navigator.clipboard.writeText(location.href);toast('Ссылка на StevsMedia скопирована.');}catch{toast('Скопируй адрес StevsMedia из адресной строки.');}};if(localStorage.getItem('stevsmedia-updates-read-v1.5.1'))$('#updatesUnread').hidden=true;
 $$('[data-home-filter]').forEach(button=>button.onclick=()=>applyHomeFilter(button.dataset.homeFilter));$$('.carousel-arrow').forEach(button=>button.onclick=()=>{const track=$(`#${button.dataset.carousel}`);if(track)track.scrollBy({left:(button.classList.contains('prev')?-1:1)*Math.max(260,track.clientWidth*.78),behavior:'smooth'});});
 function drawAudioVisualizer(){const canvas=$('#audioVisualizer');if(!canvas)return;cancelAnimationFrame(visualizerFrame);if(document.body.classList.contains('sm-v2')||!canvas.clientWidth||!canvas.clientHeight)return;const ctx=canvas.getContext('2d');if(!ctx)return;const bars=32,gap=3;let values=new Uint8Array(analyser?.frequencyBinCount||bars);const draw=()=>{if(!canvas.isConnected||document.hidden||!canvas.clientWidth||!canvas.clientHeight){visualizerFrame=0;return;}if(analyser&&values.length!==analyser.frequencyBinCount)values=new Uint8Array(analyser.frequencyBinCount);const ratio=Math.min(window.devicePixelRatio||1,2),width=canvas.clientWidth,height=canvas.clientHeight;if(canvas.width!==Math.round(width*ratio)||canvas.height!==Math.round(height*ratio)){canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);}ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,width,height);const barWidth=Math.max(2,(width-gap*(bars-1))/bars);if(analyser&&audioContext?.state==='running'&&!audio.paused)analyser.getByteFrequencyData(values);const color=document.documentElement.style.getPropertyValue('--accent').trim()||'#d7d9de';ctx.fillStyle=color;for(let i=0;i<bars;i++){const level=analyser&&!audio.paused?values[Math.floor(i*values.length/bars)]/255:0.08;const barHeight=Math.max(2,level*(height-2));ctx.globalAlpha=analyser&&!audio.paused?0.9:0.28;ctx.fillRect(i*(barWidth+gap),height-barHeight,barWidth,barHeight);}ctx.globalAlpha=1;if(!audio.paused)visualizerFrame=requestAnimationFrame(draw);else visualizerFrame=0;};draw();}
 const isMobileTouchDevice=(typeof navigator!=='undefined'&&/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent||''))||(typeof window!=='undefined'&&window.matchMedia?.('(pointer: coarse)')?.matches);
@@ -2572,4 +2573,4 @@ window.stevsPlayerApi={
 const hasSavedAuth=(()=>{try{const s=JSON.parse(localStorage.getItem('stevsmedia-auth-session')||'null');if(s?.access_token&&s?.user?.id)return true;const p=JSON.parse(localStorage.getItem('stevsmedia-user-profile-v1')||'null');return Boolean(p?.signedIn&&p?.email&&p.email!=='stevsone@stevsmedia.app');}catch{return false;}})();
 const rememberedTrackId=hasSavedAuth?localStorage.getItem('stevsmedia-current-track-v1'):null;if(rememberedTrackId){const rememberedTrack=trackById(rememberedTrackId);if(rememberedTrack){queue=allTracks().map(t=>t.id);queueBase=[...queue];queueIndex=queue.indexOf(rememberedTrack.id);setCurrentTrack(rememberedTrack);if(rememberedTrack.src&&!/^(?:blob:|data:)/i.test(rememberedTrack.src)){audio.src=new URL(rememberedTrack.src,document.baseURI).href;audio.load();audio.pause();applyTrackRate(audio,rememberedTrack);}}}
 void initializeCloudSession();
-if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./service-worker.js?v=161').catch(()=>{});
+if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./service-worker.js?v=162').catch(()=>{});

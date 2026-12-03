@@ -102,7 +102,7 @@ export default function PlaylistDetailScreen() {
           style={[styles.hero, { paddingTop: Math.max(insets.top + 8, 16) }]}
         >
           <View style={styles.navBar}>
-            <Pressable onPress={() => router.back()} style={styles.backBtn} hitSlop={10}>
+            <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)' as never))} style={styles.backBtn} hitSlop={10}>
               <AppIcon name="back" size={20} color="#ffffff" />
             </Pressable>
             <View style={styles.badgePill}>

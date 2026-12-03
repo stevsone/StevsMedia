@@ -395,7 +395,7 @@ export function ProfileDrawer() {
         </View>
       </Modal>
 
-      {/* 4. Updates v1.5.0 Changelog Modal */}
+      {/* 4. Updates v1.5.1 Changelog Modal */}
       <Modal
         visible={updatesModalOpen}
         transparent
@@ -408,7 +408,7 @@ export function ProfileDrawer() {
             <View style={styles.sheetHandle} />
             <View style={styles.sheetHeader}>
               <View>
-                <Text style={[styles.sheetEyebrow, { color: accentColor }]}>ВЕРСИЯ 1.5.0 · КРУПНОЕ ОБНОВЛЕНИЕ</Text>
+                <Text style={[styles.sheetEyebrow, { color: accentColor }]}>ВЕРСИЯ 1.5.1 · ОБНОВЛЕНИЕ</Text>
                 <Text style={styles.sheetTitle}>Обновления StevsMedia</Text>
               </View>
               <Pressable onPress={() => setUpdatesModalOpen(false)} style={styles.closeBtn}>
@@ -417,13 +417,20 @@ export function ProfileDrawer() {
             </View>
             <ScrollView showsVerticalScrollIndicator={false}>
               <View style={styles.updateCard}>
-                <Text style={styles.updateCardTitle}>StevsMedia v1.5.0 — Защита Shield и единая экосистема</Text>
+                <Text style={styles.updateCardTitle}>StevsMedia v1.5.1 — Android APK, оптимизация и артисты</Text>
                 <Text style={styles.updateCardBody}>
-                  • StevsMedia Shield: аппаратное шифрование сессии в iOS Keychain / Android Keystore и мгновенное экстренное отключение всех аккаунтов с полной очисткой токенов, почты и Google-привязки при угрозе.{'\n'}
-                  • StevsMedia Connect: живая синхронизация воспроизведения между iPhone, Android, MacBook, Windows и веб-сайтом с точностью до секунды.{'\n'}
-                  • Обновлённая главная в стиле Spotify: «Только для тебя» с динамическими «Любимыми треками» и «Открытиями недели», круглые «Исполнители», «Новые релизы» и «Недавно прослушано».{'\n'}
-                  • Очищен каталог (150 треков и 63 альбома BONES) и удалены старые файлы — приложение и APK стали легче почти на 50 МБ.{'\n'}
-                  • Единая версия 1.5.0 на macOS, Windows, в браузере, на iPhone и Android.
+                  • Автономный Android APK (Release): мгновенный запуск без Metro, устранена пауза через 2 сек и исправлено открытие окон Профиля и Настроек.{'\n'}
+                  • Плавность и чистый звук без треска: разделён контекст прогресса плеера и мемоизированы списки треков.{'\n'}
+                  • Подтверждённые артисты с галочками, баннерами и соцсетями: BONES, Xavier Wulf, Chris Travis, Brevin Kim и eliozie; в «Открытиях недели» 30 треков.{'\n'}
+                  • Умный Play/Pause, кнопка настроек на Главной и Итоги в сторис в Профиле.
+                </Text>
+              </View>
+              <View style={[styles.updateCard, { marginTop: 10, opacity: 0.85 }]}>
+                <Text style={styles.updateCardTitle}>v1.5.0 — Защита Shield и единая экосистема</Text>
+                <Text style={styles.updateCardBody}>
+                  • StevsMedia Shield: аппаратное шифрование сессии в iOS Keychain / Android Keystore и экстренный выход со всех устройств.{'\n'}
+                  • StevsMedia Connect: живая синхронизация воспроизведения между iPhone, Android, MacBook, Windows и сайтом.{'\n'}
+                  • Обновлённая главная в стиле Spotify и 150 треков BONES.
                 </Text>
               </View>
               <View style={[styles.updateCard, { marginTop: 10, opacity: 0.8 }]}>

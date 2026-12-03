@@ -56,7 +56,7 @@ export function AuthGateModal() {
 
   const handleOpenAccount = () => {
     close();
-    router.navigate('/(tabs)/account');
+    router.push('/settings' as never);
   };
 
   return (

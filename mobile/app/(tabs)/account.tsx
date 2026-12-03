@@ -610,16 +610,16 @@ export default function AccountScreen() {
             style={({ pressed }) => [styles.actionLinkRow, pressed && { opacity: 0.72 }]}
           >
             <AppIcon name="megaphone" size={20} color={theme.white} />
-            <Text style={styles.actionLinkText}>Что нового в StevsMedia v1.5.0</Text>
+            <Text style={styles.actionLinkText}>Что нового в StevsMedia v1.5.1</Text>
             <AppIcon name="chevron-right" size={18} color={theme.dim} />
           </Pressable>
         </View>
 
-        {/* StevsMedia Shield v1.5.0 Security Card */}
+        {/* StevsMedia Shield v1.5.1 Security Card */}
         <View style={[styles.card, { marginTop: 14, borderColor: 'rgba(16, 185, 129, 0.28)' }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
             <AppIcon name="shield" size={18} color="#34d399" />
-            <Text style={[styles.eyebrow, { marginBottom: 0, color: '#34d399' }]}>STEVSMEDIA SHIELD · v1.5.0</Text>
+            <Text style={[styles.eyebrow, { marginBottom: 0, color: '#34d399' }]}>STEVSMEDIA SHIELD · v1.5.1</Text>
           </View>
           <Text style={styles.cardTitle}>Защита аккаунта активна</Text>
           <Text style={styles.mutedCopy}>

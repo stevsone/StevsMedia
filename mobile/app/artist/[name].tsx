@@ -114,7 +114,7 @@ export default function ArtistDetailScreen() {
           />
 
           <View style={styles.navBar}>
-            <Pressable onPress={() => router.back()} style={styles.backBtn} hitSlop={10}>
+            <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)' as never))} style={styles.backBtn} hitSlop={10}>
               <AppIcon name="back" size={20} color="#ffffff" />
             </Pressable>
             <Pressable

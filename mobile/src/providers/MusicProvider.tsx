@@ -258,7 +258,7 @@ type MusicContextValue = {
 
 const STORAGE_KEY = 'stevsmedia-mobile-v2';
 const DEVICE_ID_STORAGE_KEY = 'stevsmedia-mobile-device-id-v2';
-const CURRENT_VERSION_TAG = '1.5.0';
+const CURRENT_VERSION_TAG = '1.5.1';
 
 // Only remove obsolete legacy tracks — keep all BONES & user tracks intact!
 const isRemovedBuiltinId = (id: string) => /^(?:import-|emin-nilsen-bastilla)/.test(id);
@@ -2254,8 +2254,10 @@ export function MusicProvider({ children }: PropsWithChildren) {
     [executeEmergencyLockdown]
   );
 
+  const shieldTableMissingRef = useRef(false);
+
   const recheckShieldStatus = useCallback(async (): Promise<boolean> => {
-    if (!cloudConfigured) return true;
+    if (!cloudConfigured || shieldTableMissingRef.current) return true;
     try {
       const res = await fetch(
         `${SUPABASE_URL}/rest/v1/security_status?id=eq.1&select=lockdown_active,min_valid_iat,min_app_version,notice,updated_at`,
@@ -2263,6 +2265,10 @@ export function MusicProvider({ children }: PropsWithChildren) {
           headers: { apikey: SUPABASE_ANON_KEY, Accept: 'application/json' },
         }
       );
+      if (res.status === 404) {
+        shieldTableMissingRef.current = true;
+        return true;
+      }
       if (!res.ok) return true;
       const rows = await res.json();
       const row = Array.isArray(rows) ? rows[0] : null;
