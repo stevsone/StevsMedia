@@ -2757,7 +2757,7 @@ body.sm-v2 .hero-listen {
 
 .rp-v2-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
   padding: 3px;
   border-radius: 10px;
@@ -2766,13 +2766,18 @@ body.sm-v2 .hero-listen {
 }
 
 .rp-v2-tabs button {
-  height: 30px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
   border: 0;
   border-radius: 7px;
   background: transparent;
   color: #9da1ae;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   transition: background 0.15s ease, color 0.15s ease;
 }
 
@@ -8743,7 +8748,7 @@ html.platform-win32 #snippetPlayer .snippet-topbar {
   padding-left: 0 !important;
   padding-right: 140px !important;
 }
-.now-panel-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:12px 0 10px;padding:4px;border:1px solid #ffffff14;border-radius:12px;background:#ffffff08}.now-panel-tabs button{min-width:0;padding:9px 5px;border:0;border-radius:9px;background:transparent;color:#a8abb3;font-family:inherit;font-size:12px;font-weight:600;cursor:pointer}.now-panel-tabs button.selected{background:#ffffff18;color:#fff}.now-panel-tab-content{min-height:44px}.now-panel-tab-content[hidden]{display:none!important}.now-panel-tab-content .panel-section-title{margin:8px 0}.panel-track-facts{display:grid;gap:8px;padding:13px;border:1px solid #ffffff12;border-radius:12px;background:#ffffff06}.panel-track-facts b{font-size:13px}.panel-track-facts span{color:#a7a9b0;font-size:12px}
+.now-panel-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:12px 0 10px;padding:4px;border:1px solid #ffffff14;border-radius:12px;background:#ffffff08}.now-panel-tabs button{min-width:0;padding:9px 10px;border:0;border-radius:9px;background:transparent;color:#a8abb3;font-family:inherit;font-size:12px;font-weight:600;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;transition:background .15s ease,color .15s ease}.now-panel-tabs button.selected{background:#ffffff18;color:#fff}.now-panel-tab-content{min-height:44px;min-width:0}.now-panel-tab-content[hidden]{display:none!important}.now-panel-tab-content .panel-section-title{margin:8px 0}.panel-track-facts{display:grid;gap:8px;padding:13px;border:1px solid #ffffff12;border-radius:12px;background:#ffffff06;min-width:0}.panel-track-facts b{font-size:13px;overflow-wrap:anywhere}.panel-track-facts span{color:#a7a9b0;font-size:12px;overflow-wrap:anywhere}
 
 /* ============================================================================
  * SPOTIFY-STYLE FROSTED TRANSLUCENT SEARCH POPOVER
@@ -13176,5 +13181,317 @@ body.sm-v2[data-theme-mode="light"] .weekly-onboarding-empty p {
 @media (max-width: 767px) {
   .row-offline-btn {
     opacity: 0.85;
+  }
+}
+
+/* ============================================================================
+ * GLOBAL TEXT-OVERFLOW & RESPONSIVE LAYOUT PROTECTION (ALL VIEWPORTS)
+ * Prevents text collision, ugly mid-word breaks, and grid squishing everywhere
+ * ============================================================================ */
+
+/* Right panel: fluid ellipsis inside Similar / Track Facts / Artist Info */
+.now-playing-panel .up-next-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
+.now-playing-panel .up-next-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.now-playing-panel .up-next-row span b,
+.now-playing-panel .up-next-row span small,
+.now-playing-panel .up-next-meta b,
+.now-playing-panel .up-next-meta small {
+  display: block;
+  max-width: 100% !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.now-playing-panel .artist-info-card,
+.now-playing-panel .artist-info-body {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.now-playing-panel .artist-info-body small {
+  display: block;
+  line-height: 1.35;
+  overflow-wrap: break-word;
+}
+
+/* Track rows & toolbars: never collide even with ultra-long track/artist names */
+.track-row.spotify-track-row .row-title-cell,
+.track-row.spotify-track-row .row-meta,
+.track-row.spotify-track-row .row-title-line,
+.track-row.spotify-track-row .row-artist-links {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.track-row.spotify-track-row .row-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.track-row.spotify-track-row .row-title-line > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.track-row.spotify-track-row .row-meta small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.track-row.spotify-track-row .row-artist-links {
+  display: block;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spotify-toolbar {
+  flex-wrap: wrap;
+}
+
+.spotify-toolbar .artist-follow-button,
+.spotify-toolbar .library-toolbar-right,
+.spotify-toolbar .offline-progress-label,
+.artist-discog-pills button,
+.auth-mode-tabs button,
+.account-switch button,
+.queue-drawer-head .queue-tabs button {
+  white-space: nowrap;
+}
+
+.auth-mode-tabs button,
+.account-switch button,
+.scale-preset-card,
+.theme-mode-card,
+.profile-stat-card {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.theme-mode-card .tm-title,
+.theme-mode-card .tm-sub,
+.scale-preset-card span,
+.profile-stat-label,
+.profile-stat-card b {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Search popover & profile/track menus */
+.search-pop-meta,
+.search-pop-title,
+.search-pop-sub {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.search-pop-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.search-pop-title > span:first-child,
+.search-pop-sub > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Theater View & Fullscreen Player: clean wrapping on long single-word track titles */
+.tv-topbar {
+  min-width: 0;
+}
+
+.tv-context-btn {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tv-toolbar {
+  flex: none;
+}
+
+.tv-caption h2,
+.tv-caption p,
+.fs-info-column h1,
+.fs-artist {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
+.fs-brand-pill {
+  min-width: 0;
+  max-width: calc(100% - 130px);
+  overflow: hidden;
+}
+
+.fs-brand-pill > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fs-exit-btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* Offline banner & Weekly reset pill: never clip on narrow panes */
+.offline-status-banner {
+  flex-wrap: wrap;
+}
+
+.weekly-reset-badge {
+  max-width: 100%;
+  line-height: 1.35;
+}
+
+/* Section headings & cards: protect titles against overflow */
+.section-heading {
+  gap: 12px;
+}
+
+.section-heading > div {
+  min-width: 0;
+}
+
+.section-heading .text-button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.quick-card b,
+.quick-card small,
+.home-media-card b,
+.home-media-card small,
+.home-artist-card .home-artist-name,
+.home-artist-card .home-artist-role {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-artist-card .home-artist-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.home-artist-card .home-artist-name > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Sidebar nav items: never clip awkwardly */
+.sidebar .playlist-label,
+.sidebar .playlist-label b,
+.sidebar .playlist-label small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Tablet & Narrow Desktop breakpoints (<= 960px) */
+@media (max-width: 960px) {
+  body.sm-v2 .theme-mode-cards.theme-mode-4,
+  body.sm-v2 .profile-bento-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+
+  .tv-stage {
+    flex-direction: column;
+    gap: 20px;
+    padding: 10px 18px 20px;
+    overflow-y: auto;
+  }
+
+  .tv-artist-card {
+    width: min(440px, 100%);
+  }
+}
+
+/* Phone breakpoints (<= 767px) */
+@media (max-width: 767px) {
+  body.sm-v2 .mobile-nav button {
+    min-width: 0 !important;
+    overflow: hidden !important;
+  }
+
+  body.sm-v2 .mobile-nav button span {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  body.sm-v2 .scale-preset-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+
+  body.sm-v2 .scale-preset-card {
+    padding: 10px 6px !important;
+  }
+
+  body.sm-v2 .scale-preset-card span {
+    font-size: 11px !important;
+  }
+
+  body.sm-v2 .browse-cat-header {
+    flex-wrap: wrap !important;
+    gap: 12px !important;
+  }
+
+  body.sm-v2 .offline-status-banner {
+    font-size: 12px !important;
+    padding: 9px 12px !important;
+  }
+
+  body.sm-v2 .weekly-reset-badge {
+    font-size: 10px !important;
+    padding: 5px 10px !important;
+  }
+}
+
+@media (max-width: 420px) {
+  body.sm-v2 .scale-preset-cards {
+    grid-template-columns: 1fr !important;
+  }
+
+  body.sm-v2 .theme-mode-cards.theme-mode-4 {
+    gap: 8px !important;
   }
 }

@@ -218,7 +218,9 @@ export function MobileTabBar({ state, navigateToTab }: MobileTabBarProps) {
                 size={23}
                 color={focused ? '#ffffff' : theme.muted}
               />
-              <Text style={[styles.label, focused && styles.activeLabel]}>{item.label}</Text>
+              <Text numberOfLines={1} style={[styles.label, focused && styles.activeLabel]}>
+                {item.label}
+              </Text>
             </Pressable>
           );
         })}

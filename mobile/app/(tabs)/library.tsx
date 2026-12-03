@@ -503,8 +503,9 @@ const styles = StyleSheet.create({
   },
   favToolbar: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
     marginBottom: 16,
   },
   bigPlayBtn: {
@@ -518,8 +519,8 @@ const styles = StyleSheet.create({
   toolBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
+    gap: 7,
+    paddingHorizontal: 13,
     height: 40,
     borderRadius: 999,
     backgroundColor: 'rgba(255,255,255,0.08)',
@@ -528,7 +529,7 @@ const styles = StyleSheet.create({
   },
   toolText: {
     color: theme.white,
-    fontSize: 13.5,
+    fontSize: 13,
     fontWeight: '700',
   },
   empty: {

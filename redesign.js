@@ -323,8 +323,8 @@
         });
       });
     }
-    if (artistCard) artistCard.style.display = (mode === 'queue' || mode === 'about') ? '' : 'none';
-    if (upNext) upNext.style.display = mode === 'queue' ? '' : 'none';
+    if (artistCard) artistCard.style.display = mode === 'about' ? '' : 'none';
+    if (upNext) upNext.style.display = 'none';
     if (rightsBox) rightsBox.style.display = mode === 'about' ? '' : 'none';
     if (similarBox) similarBox.style.display = mode === 'similar' ? '' : 'none';
   }
@@ -345,8 +345,7 @@
       ? `<canvas id="rpWaveCanvas" width="268" height="44" aria-hidden="true"></canvas>`
       : `<canvas id="rpWaveCanvas" width="268" height="44" aria-hidden="true"></canvas>
       <div class="rp-v2-tabs" role="tablist">
-        <button type="button" data-rp-tab="queue">Очередь</button>
-        <button type="button" data-rp-tab="about">О треке</button>
+        <button type="button" data-rp-tab="about">Об исполнителе</button>
         <button type="button" data-rp-tab="similar">Похожие</button>
       </div>`;
     meta.insertAdjacentElement('afterend', waveWrap);
@@ -355,7 +354,7 @@
       waveWrap.querySelectorAll('[data-rp-tab]').forEach(btn => {
         btn.addEventListener('click', () => applyRightPanelTab(panel, btn.dataset.rpTab));
       });
-      applyRightPanelTab(panel, rpTabMode);
+      applyRightPanelTab(panel, rpTabMode === 'similar' ? 'similar' : 'about');
     }
     if (!rpWaveRunning) {
       rpWaveRunning = true;

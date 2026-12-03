@@ -70,13 +70,17 @@ export function QueueAndConnectModals() {
                 onPress={() => setQueueTab('queue')}
                 style={[styles.tabPill, queueTab === 'queue' && styles.tabPillActive]}
               >
-                <Text style={[styles.tabText, queueTab === 'queue' && styles.tabTextActive]}>Очередь</Text>
+                <Text numberOfLines={1} style={[styles.tabText, queueTab === 'queue' && styles.tabTextActive]}>
+                  Очередь
+                </Text>
               </Pressable>
               <Pressable
                 onPress={() => setQueueTab('recent')}
                 style={[styles.tabPill, queueTab === 'recent' && styles.tabPillActive]}
               >
-                <Text style={[styles.tabText, queueTab === 'recent' && styles.tabTextActive]}>Недавно прослушано</Text>
+                <Text numberOfLines={1} style={[styles.tabText, queueTab === 'recent' && styles.tabTextActive]}>
+                  Недавно прослушано
+                </Text>
               </Pressable>
             </View>
 
@@ -354,6 +358,7 @@ const styles = StyleSheet.create({
   },
   tabs: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
     marginBottom: 14,
   },

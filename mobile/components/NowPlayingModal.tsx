@@ -246,11 +246,11 @@ export function NowPlayingModal() {
             </Pressable>
             <Pressable onPress={stop} style={styles.utilPill}>
               <AppIcon name="stop" size={14} color={theme.platinum} />
-              <Text style={styles.utilText}>Стоп</Text>
+              <Text numberOfLines={1} style={styles.utilText}>Стоп</Text>
             </Pressable>
             <Pressable onPress={() => setQueueSheetOpen(true)} style={styles.utilPill}>
               <AppIcon name="queue" size={16} color={theme.platinum} />
-              <Text style={styles.utilText}>Очередь</Text>
+              <Text numberOfLines={1} style={styles.utilText}>Очередь</Text>
             </Pressable>
           </View>
 
@@ -264,7 +264,7 @@ export function NowPlayingModal() {
                   onPress={() => setDetailTab(tab)}
                   style={[styles.detailTab, active && styles.detailTabActive]}
                 >
-                  <Text style={[styles.detailTabText, active && styles.detailTabTextActive]}>
+                  <Text numberOfLines={1} style={[styles.detailTabText, active && styles.detailTabTextActive]}>
                     {tab === 'queue' ? 'Очередь' : tab === 'about' ? 'О треке' : 'Похожие'}
                   </Text>
                 </Pressable>
@@ -519,7 +519,9 @@ const styles = StyleSheet.create({
   },
   detailTab: {
     flex: 1,
+    minWidth: 0,
     paddingVertical: 8,
+    paddingHorizontal: 6,
     borderRadius: 9,
     alignItems: 'center',
   },

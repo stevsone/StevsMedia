@@ -596,6 +596,8 @@ const styles = StyleSheet.create({
     borderColor: '#121318',
   },
   menuLabel: {
+    flex: 1,
+    flexShrink: 1,
     color: theme.white,
     fontSize: 15.5,
     fontWeight: '600',
