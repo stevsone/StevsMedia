@@ -11,6 +11,7 @@ web/downloads/
 web/assets/
 web/index.html
 web/styles.css
+web/security-shield.js
 web/app.js
 web/bones-catalog.js
 web/playback-sync.js
