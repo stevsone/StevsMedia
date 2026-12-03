@@ -192,8 +192,16 @@ function artistFactIconSvg(kind){
   if(kind==='ticket')return '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2.5a1.5 1.5 0 0 0 0 3V16a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2.5a1.5 1.5 0 0 0 0-3V8Z"></path><path d="M9 6v12"></path></svg>';
   return '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="8" r="3.6"></circle><path d="M3.5 20a6.5 6.5 0 0 1 13 0"></path><path d="M16.5 11.5l1.6 1.6 3.2-3.4"></path></svg>';
 }
+function findArtistProfile(name){
+  const profiles=window.STEVSMEDIA_ARTIST_PROFILES||{};
+  if(!name)return null;
+  if(profiles[name])return profiles[name];
+  const lower=String(name).trim().toLowerCase();
+  const key=Object.keys(profiles).find(k=>k.toLowerCase()===lower);
+  return key?profiles[key]:null;
+}
 function getArtistProfileData(name,tracks){
-  const custom=window.STEVSMEDIA_ARTIST_PROFILES?.[name]||null;
+  const custom=findArtistProfile(name);
   const listeners=getLiveArtistListeners(name);
   const albumsSet=new Set(tracks.map(t=>t.releaseTitle||t.album||t.title));
   if(custom)return{...custom,monthlyListeners:listeners};
@@ -529,7 +537,7 @@ function renderSnippetTrack(autoplay=true){
   $('#snippetTags').innerHTML=trackTags(track).map(tag=>`<span>#${esc(tag.replace(/^#/,'').replace(/\s+/g,''))}</span>`).join('')||'<span>#StevsMedia</span>';
 
   const artist=String(track.artist||'Локальный файл').split(/,\s*/)[0].trim();
-  const prof=window.STEVSMEDIA_ARTIST_PROFILES?.[artist];
+  const prof=findArtistProfile(artist);
   const avatarUrl=prof?.avatar||track.cover||'';
   const following=followedArtists().has(artist);
   const liveListeners=getLiveArtistListeners(artist);
@@ -753,7 +761,12 @@ function renderHomeArtists(){
       });
     }
   }
-  const artists=[...artistMap.values()].sort((a,b)=>b.tracks.length-a.tracks.length);
+  const artists=[...artistMap.values()].sort((a,b)=>{
+    if(a.name==='BONES')return -1;
+    if(b.name==='BONES')return 1;
+    if(a.verified!==b.verified)return a.verified?-1:1;
+    return b.tracks.length-a.tracks.length;
+  });
   if(section)section.hidden=!artists.length;
   rail.innerHTML=artists.map((a,i)=>{
     const palette=art[i%art.length]||art[0];
@@ -1256,20 +1269,52 @@ function getWeeklyDiscoveryData(){
   const catalogIds=new Set(catalog.map(t=>t.id));
   const validSeen=(saved.seenTrackIds||[]).filter(id=>catalogIds.has(id));
 
-  // If this week's playlist is already locked in for the current US week, keep it stable (filtering excluded/missing tracks)
+  const targetSize=30;
+  const priorSeenSet=new Set(validSeen);
+  const scoreCandidates=list=>list.map(t=>{
+    let score=weeklySeedHash(`${userKey}::${clock.weekKey}::${t.id}`)*3.2;
+    const artists=String(t.artist||'').split(/,\s*/).map(a=>a.trim().toLowerCase());
+    for(const a of artists)score+=taste.artistWeights.get(a)||0;
+    if(t.style)String(t.style).split(/[;,/|]/).forEach(s=>{score+=taste.styleWeights.get(s.trim().toLowerCase())||0;});
+    score+=taste.albumWeights.get(String(t.releaseTitle||t.album||'').trim().toLowerCase())||0;
+    if(taste.avgYear&&Number(t.year)>1990&&Math.abs(Number(t.year)-taste.avgYear)<=3)score+=1.8;
+    // Prefer fresh discoveries the user hasn't already liked or just played
+    if(!taste.favSet.has(t.id))score+=2.4;
+    if(!taste.recentTopSet.has(t.id))score+=1.8;
+    return {track:t,score};
+  }).sort((a,b)=>b.score-a.score);
+
+  // If this week's playlist is already locked in for the current US week, keep it stable (and top up to 30 if upgraded from 20)
   if(saved.weekKey===clock.weekKey&&saved.trackIds.length>0){
-    const activeTracks=saved.trackIds
+    let activeTracks=saved.trackIds
       .filter(id=>catalogIds.has(id)&&!taste.excluded.has(id))
       .map(trackById)
       .filter(Boolean);
     if(activeTracks.length>0){
+      let finalSeen=validSeen;
+      if(activeTracks.length<targetSize){
+        const activeIdSet=new Set(activeTracks.map(t=>t.id));
+        const extraCandidates=catalog.filter(t=>!priorSeenSet.has(t.id)&&!activeIdSet.has(t.id)&&!taste.excluded.has(t.id));
+        if(extraCandidates.length>0){
+          const extras=scoreCandidates(extraCandidates).slice(0,Math.min(targetSize-activeTracks.length,extraCandidates.length)).map(x=>x.track);
+          activeTracks=[...activeTracks,...extras];
+          const updatedIds=activeTracks.map(t=>t.id);
+          finalSeen=[...new Set([...validSeen,...updatedIds])];
+          saveWeeklyUserState(userKey,{
+            weekKey:clock.weekKey,
+            trackIds:updatedIds,
+            seenTrackIds:finalSeen,
+            generatedAt:saved.generatedAt||Date.now()
+          });
+        }
+      }
       return {
         weekKey:clock.weekKey,
         clock,
         tracks:activeTracks,
         needsInterests:false,
         exhausted:false,
-        seenCount:validSeen.length
+        seenCount:finalSeen.length
       };
     }
   }
@@ -1290,7 +1335,6 @@ function getWeeklyDiscoveryData(){
   }
 
   // Strict zero-repeat rule: exclude EVERY track ever placed in any prior week for this user
-  const priorSeenSet=new Set(validSeen);
   const candidates=catalog.filter(t=>!priorSeenSet.has(t.id)&&!taste.excluded.has(t.id));
   if(!candidates.length){
     saveWeeklyUserState(userKey,{weekKey:clock.weekKey,trackIds:[],seenTrackIds:validSeen,generatedAt:Date.now()});
@@ -1304,20 +1348,7 @@ function getWeeklyDiscoveryData(){
     };
   }
 
-  const targetSize=catalog.length>200?30:20;
-  const scored=candidates.map(t=>{
-    let score=weeklySeedHash(`${userKey}::${clock.weekKey}::${t.id}`)*3.2;
-    const artists=String(t.artist||'').split(/,\s*/).map(a=>a.trim().toLowerCase());
-    for(const a of artists)score+=taste.artistWeights.get(a)||0;
-    if(t.style)String(t.style).split(/[;,/|]/).forEach(s=>{score+=taste.styleWeights.get(s.trim().toLowerCase())||0;});
-    score+=taste.albumWeights.get(String(t.releaseTitle||t.album||'').trim().toLowerCase())||0;
-    if(taste.avgYear&&Number(t.year)>1990&&Math.abs(Number(t.year)-taste.avgYear)<=3)score+=1.8;
-    // Prefer fresh discoveries the user hasn't already liked or just played
-    if(!taste.favSet.has(t.id))score+=2.4;
-    if(!taste.recentTopSet.has(t.id))score+=1.8;
-    return {track:t,score};
-  }).sort((a,b)=>b.score-a.score);
-
+  const scored=scoreCandidates(candidates);
   const picked=scored.slice(0,Math.min(targetSize,scored.length)).map(x=>x.track);
   const pickedIds=picked.map(t=>t.id);
   const updatedSeen=[...new Set([...validSeen,...pickedIds])];
@@ -1389,7 +1420,7 @@ function artistCardLinksHtml(value){const list=String(value||'Локальный
 const artistListenersKey='stevsmedia-artist-listeners-v1';
 function getStoredArtistListeners(){try{return JSON.parse(localStorage.getItem(artistListenersKey)||'{}');}catch{return {};}}
 function artistMetric(name){let hash=0;for(const char of String(name||''))hash=(hash*31+char.charCodeAt(0))>>>0;return 15000+(hash%850000);}
-function getLiveArtistListeners(name){const map=getStoredArtistListeners();const base=window.STEVSMEDIA_ARTIST_PROFILES?.[name]?.monthlyListeners||artistMetric(name);return base+(Number(map[name])||0);}
+function getLiveArtistListeners(name){const map=getStoredArtistListeners();const base=findArtistProfile(name)?.monthlyListeners||artistMetric(name);return base+(Number(map[name])||0);}
 function incrementArtistListeners(artistString){const map=getStoredArtistListeners();String(artistString||'').split(/,\s*/).map(s=>s.trim()).filter(Boolean).forEach(name=>{map[name]=(Number(map[name])||0)+1;});localStorage.setItem(artistListenersKey,JSON.stringify(map));}
 function pluralizeListeners(n){const abs=Math.abs(Number(n)||0)%100,last=abs%10;if(abs>10&&abs<20)return 'слушателей';if(last===1)return 'слушатель';if(last>=2&&last<=4)return 'слушателя';return 'слушателей';}
 function formattedMetric(value){return new Intl.NumberFormat('ru-RU').format(value);}
@@ -1403,7 +1434,7 @@ function renderPlaylistNav(){
  const nav=$('#playlistNav');if(!nav)return;
  const savedRelIds=getSavedReleases();
  const isExpandedGrid=document.body.classList.contains('sidebar-expanded');
- const artistItems=[...followedArtists()].map(name=>{const prof=window.STEVSMEDIA_ARTIST_PROFILES?.[name];const track=allTracks().find(t=>String(t.artist||'').split(/,\s*/).includes(name));return {type:'artist',pinKey:`artist:${name}`,name,subtitle:'Исполнитель',track:prof?.avatar?{...(track||{}),cover:prof.avatar}:track};});
+ const artistItems=[...followedArtists()].map(name=>{const prof=findArtistProfile(name);const track=allTracks().find(t=>String(t.artist||'').split(/,\s*/).includes(name));return {type:'artist',pinKey:`artist:${name}`,name,subtitle:'Исполнитель',track:prof?.avatar?{...(track||{}),cover:prof.avatar}:track};});
  const relItems=savedRelIds.map(trackById).filter(Boolean).map(t=>({type:'release',pinKey:`release:${t.id}`,name:t.releaseTitle||t.album||t.title,subtitle:`Релиз · ${t.artist||'StevsMedia'}`,track:t}));
  const plItems=[...state.playlists].reverse().map(p=>({type:p.kind==='folder'?'folder':'playlist',pinKey:`playlist:${p.id}`,name:p.name,subtitle:p.kind==='folder'?`Папка · ${trackCountLabel((p.trackIds||[]).length)}`:`Плейлист · ${trackCountLabel((p.trackIds||[]).length)}`,playlist:p,track:(p.trackIds||[]).map(trackById).find(Boolean)}));
  const validFavorites=state.favorites.map(trackById).filter(Boolean);
@@ -1547,7 +1578,7 @@ function renderNowPlaying(t=activeTrackId?trackById(activeTrackId):null){
  const similarTracks=allTracks().filter(x=>x.id!==t.id&&((t.style&&x.style===t.style)||(t.artist&&String(t.artist).split(/,\s*/).some(a=>String(x.artist||'').split(/,\s*/).includes(a))))).slice(0,6);
  const panelSimilarHtml=similarTracks.map(q=>{const qThumb=q.cover?`<span class="up-next-cover" style="background:center/cover url('${esc(q.cover)}')"></span>`:cover(q.art||0,'up-next-cover');return `<button class="up-next-row" data-play-similar="${q.id}">${qThumb}<span class="up-next-meta"><b>${esc(q.title)}</b><small>${esc(q.artist||'Локальный файл')}</small></span><i>▶</i></button>`;}).join('')||'<small class="empty-queue">Похожие треки пока не найдены.</small>';
  const primaryArtistName=String(t.artist||'StevsMedia').split(/,\s*/)[0].trim();
- const artistProf=window.STEVSMEDIA_ARTIST_PROFILES?.[primaryArtistName];
+ const artistProf=findArtistProfile(primaryArtistName);
  const artistBannerImg=artistProf?.banner||artistProf?.avatar||t.cover||'';
  const isSavedFav=state.favorites.includes(t.id);
  const expandSvg='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4.5h5v5M19.5 4.5l-6 6M9.5 19.5h-5v-5M4.5 19.5l6-6"></path></svg>';
@@ -2076,7 +2107,7 @@ function openSearchPopover(){
   positionSearchPopover();
 }
 function resolveArtistSearchCover(name){
-  const prof=window.STEVSMEDIA_ARTIST_PROFILES?.[name];
+  const prof=findArtistProfile(name);
   if(prof?.avatar)return prof.avatar;
   const sample=allTracks().find(t=>String(t.artist||'').split(/,\s*/).includes(name)&&t.cover);
   return sample?.cover||'';
@@ -2087,7 +2118,7 @@ function buildSearchRowHtml(item,{removable=false}={}){
   const artHtml=coverUrl
     ? `<span class="search-pop-art ${isArtist?'is-circle':''}" style="background-image:url('${esc(coverUrl)}')"></span>`
     : `<span class="search-pop-art ${isArtist?'is-circle':''} is-fallback">${esc((item.title||'♫').slice(0,1).toUpperCase())}</span>`;
-  const verifiedBadge=isArtist&&window.STEVSMEDIA_ARTIST_PROFILES?.[item.title]?.verified?verifiedSealSvg:'';
+  const verifiedBadge=isArtist&&findArtistProfile(item.title)?.verified?verifiedSealSvg:'';
   const expBadge=item.explicit?'<span class="explicit-pill">E</span>':'';
   const durHtml=item.duration?`<span class="search-pop-dur">${formatTime(item.duration)}</span>`:'';
   const remBtn=removable?`<button type="button" class="search-pop-remove" data-sp-remove="${esc(item.key)}" title="Удалить из истории" aria-label="Удалить из истории">×</button>`:'';
@@ -2340,4 +2371,4 @@ window.stevsPlayerApi={
 const hasSavedAuth=(()=>{try{const s=JSON.parse(localStorage.getItem('stevsmedia-auth-session')||'null');if(s?.access_token&&s?.user?.id)return true;const p=JSON.parse(localStorage.getItem('stevsmedia-user-profile-v1')||'null');return Boolean(p?.signedIn&&p?.email&&p.email!=='stevsone@stevsmedia.app');}catch{return false;}})();
 const rememberedTrackId=hasSavedAuth?localStorage.getItem('stevsmedia-current-track-v1'):null;if(rememberedTrackId){const rememberedTrack=trackById(rememberedTrackId);if(rememberedTrack){queue=allTracks().map(t=>t.id);queueBase=[...queue];queueIndex=queue.indexOf(rememberedTrack.id);setCurrentTrack(rememberedTrack);if(rememberedTrack.src&&!/^(?:blob:|data:)/i.test(rememberedTrack.src)){audio.src=new URL(rememberedTrack.src,document.baseURI).href;audio.load();audio.pause();applyTrackRate(audio,rememberedTrack);}}}
 void initializeCloudSession();
-if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./service-worker.js?v=154').catch(()=>{});
+if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./service-worker.js?v=155').catch(()=>{});
