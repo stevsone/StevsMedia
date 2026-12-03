@@ -216,20 +216,26 @@
    * ------------------------------------------------------------------------- */
   let rpWavePhase = 0;
   let rpWaveRunning = false;
+  let rpWaveTimer = 0;
+  let rpFreqBuf = null;
   let rpTabMode = 'queue';
 
   function drawRightPanelWaveform() {
     const canvas = $('#rpWaveCanvas');
-    if (!canvas) {
+    if (!canvas || !canvas.isConnected) {
       rpWaveRunning = false;
       return;
     }
-    if (document.hidden || !canvas.clientWidth || $('#nowPlayingPanel')?.classList.contains('collapsed')) {
-      window.setTimeout(() => requestAnimationFrame(drawRightPanelWaveform), 250);
+    const panel = $('#nowPlayingPanel');
+    if (document.hidden || !canvas.clientWidth || !canvas.clientHeight || panel?.classList.contains('collapsed')) {
+      rpWaveRunning = false;
       return;
     }
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) {
+      rpWaveRunning = false;
+      return;
+    }
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const cw = Math.max(1, canvas.clientWidth || 268);
     const ch = Math.max(1, canvas.clientHeight || 44);
@@ -243,35 +249,58 @@
     const isPlaying = Boolean(audio && !audio.paused);
     const graph = window.stevsAudioGraph;
     const analyser = graph?.analyser;
-    const frequencies = analyser ? new Uint8Array(analyser.frequencyBinCount) : null;
-    if (frequencies && isPlaying && graph?.ctx?.state === 'running') analyser.getByteFrequencyData(frequencies);
+    if (analyser && (!rpFreqBuf || rpFreqBuf.length !== analyser.frequencyBinCount)) {
+      rpFreqBuf = new Uint8Array(analyser.frequencyBinCount);
+    }
+    if (rpFreqBuf && isPlaying && graph?.ctx?.state === 'running') {
+      analyser.getByteFrequencyData(rpFreqBuf);
+    }
 
     ctx.clearRect(0, 0, cw, ch);
     const bars = 46;
     const step = cw / bars;
     const mid = ch / 2;
+    const isLight = document.body.dataset.themeMode === 'light';
+    ctx.fillStyle = isLight
+      ? (isPlaying ? 'rgba(17,20,30,.76)' : 'rgba(17,20,30,.24)')
+      : (isPlaying ? 'rgba(255,255,255,.82)' : 'rgba(255,255,255,.42)');
     for (let i = 0; i < bars; i++) {
       const position = i / (bars - 1);
       const envelope = Math.sin(position * Math.PI);
-      const live = frequencies ? frequencies[Math.floor((i * frequencies.length) / bars)] / 255 : 0;
+      const live = rpFreqBuf && isPlaying ? rpFreqBuf[Math.floor((i * rpFreqBuf.length) / bars)] / 255 : 0;
       const idle = isPlaying
         ? 0.24 + 0.76 * Math.abs(Math.sin(rpWavePhase * 1.9 + i * 0.42) * Math.cos(rpWavePhase * 0.85 - i * 0.19))
         : 0.16 + 0.3 * Math.abs(Math.sin(i * 0.72));
       const energy = isPlaying && live > 0.02 ? live * 0.72 + idle * 0.28 : idle;
       const amplitude = Math.max(2, envelope * energy * (mid - 3));
       const x = i * step + 1;
-      const isLight = document.body.dataset.themeMode === 'light';
-      ctx.fillStyle = isLight
-        ? (isPlaying ? 'rgba(17,20,30,.76)' : 'rgba(17,20,30,.24)')
-        : (isPlaying ? 'rgba(255,255,255,.82)' : 'rgba(255,255,255,.42)');
       ctx.beginPath();
       ctx.roundRect(x, mid - amplitude, Math.max(2, step - 2.6), amplitude * 2, 1.8);
       ctx.fill();
     }
 
-    rpWavePhase += isPlaying ? 0.068 : 0.01;
-    window.setTimeout(() => requestAnimationFrame(drawRightPanelWaveform), document.hidden ? 250 : 40);
+    if (isPlaying) {
+      rpWavePhase += 0.068;
+      rpWaveRunning = true;
+      clearTimeout(rpWaveTimer);
+      rpWaveTimer = window.setTimeout(() => requestAnimationFrame(drawRightPanelWaveform), 42);
+    } else {
+      // Zero-CPU idle state: static wave is already drawn; wake on next play/theme event
+      rpWaveRunning = false;
+    }
   }
+
+  function wakeRightPanelWaveform() {
+    clearTimeout(rpWaveTimer);
+    rpWaveRunning = true;
+    requestAnimationFrame(drawRightPanelWaveform);
+  }
+  window.addEventListener('stevsmedia:playback-ui', wakeRightPanelWaveform);
+  window.addEventListener('stevsmedia:theme-change', wakeRightPanelWaveform);
+  window.addEventListener('stevsmedia:track-changed', wakeRightPanelWaveform);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) wakeRightPanelWaveform();
+  });
 
   function applyRightPanelTab(panel, mode) {
     rpTabMode = mode;
@@ -392,6 +421,46 @@
 
     const freqBuf = new Uint8Array(32);
     let shimmerPhase = 0;
+    let lastFrameAt = 0;
+    let heroVisible = true;
+    let rafId = 0;
+
+    // Pre-render soft volumetric smoke puff sprite ONCE (eliminates 34 createRadialGradient calls/frame)
+    const puffSprite = document.createElement('canvas');
+    puffSprite.width = 64;
+    puffSprite.height = 64;
+    const pCtx = puffSprite.getContext('2d');
+    if (pCtx) {
+      const g = pCtx.createRadialGradient(32, 32, 0, 32, 32, 32);
+      g.addColorStop(0, 'rgba(255, 255, 255, 1)');
+      g.addColorStop(0.5, 'rgba(218, 222, 232, 0.46)');
+      g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      pCtx.fillStyle = g;
+      pCtx.fillRect(0, 0, 64, 64);
+    }
+
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver(entries => {
+        heroVisible = Boolean(entries[0]?.isIntersecting);
+        if (heroVisible && !rafId && !document.hidden) {
+          rafId = requestAnimationFrame(frame);
+        }
+      }, { threshold: 0.02 });
+      io.observe(canvas);
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && heroVisible && !rafId) {
+        rafId = requestAnimationFrame(frame);
+      }
+    });
+    const homePageEl = $('#page-home');
+    if (homePageEl && 'MutationObserver' in window) {
+      new MutationObserver(() => {
+        if (homePageEl.classList.contains('active') && heroVisible && !document.hidden && !rafId) {
+          rafId = requestAnimationFrame(frame);
+        }
+      }).observe(homePageEl, { attributes: true, attributeFilter: ['class'] });
+    }
 
     function drawTireTrack(w, h, x0, y0, cx1, cy1, cx2, cy2, x1, y1, trackWidth, shimmer) {
       // Soft dark burned-rubber base shadow
@@ -436,16 +505,22 @@
       ctx.restore();
     }
 
-    function frame() {
+    function frame(now = 0) {
+      rafId = 0;
       const homePage = $('#page-home');
-      if (document.hidden || (homePage && !homePage.classList.contains('active'))) {
-        requestAnimationFrame(frame);
+      if (document.hidden || !heroVisible || (homePage && !homePage.classList.contains('active'))) {
         return;
       }
+      if (now - lastFrameAt < 32) {
+        rafId = requestAnimationFrame(frame);
+        return;
+      }
+      lastFrameAt = now;
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       const w = Math.max(1, canvas.clientWidth);
       const h = Math.max(1, canvas.clientHeight);
+      if (w < 4 || h < 4) return;
       if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
         canvas.width = Math.round(w * dpr);
         canvas.height = Math.round(h * dpr);
@@ -460,7 +535,7 @@
         graph.analyser.getByteFrequencyData(freqBuf);
         bassBoost = ((freqBuf[1] + freqBuf[2] + freqBuf[3]) / (3 * 255)) * 0.5;
       }
-      shimmerPhase += 0.016 + bassBoost * 0.025;
+      shimmerPhase += 0.028 + bassBoost * 0.04;
 
       // 1. Dual curved sweeping tire drift skid marks across dark wet tarmac
       drawTireTrack(
@@ -492,9 +567,9 @@
       );
       ctx.restore();
 
-      // 2. Volumetric white tire smoke rolling off both rear tire tracks
+      // 2. Volumetric white tire smoke rolling off both rear tire tracks (fast sprite draw)
       for (const p of smokePuffs) {
-        p.progress += p.speed * (1 + bassBoost * 0.95);
+        p.progress += p.speed * 1.65 * (1 + bassBoost * 0.95);
         if (p.progress > 1) p.progress -= 1;
         const t = p.progress;
         const startX = p.lane === 0 ? w * 0.83 : w * 0.89;
@@ -505,19 +580,14 @@
         const fade = Math.sin(t * Math.PI);
         const a = Math.min(0.3, p.alpha * fade * (1 + bassBoost * 0.85));
         if (a <= 0.004) continue;
-        const g = ctx.createRadialGradient(px, py, 0, px, py, rad);
-        g.addColorStop(0, `rgba(255, 255, 255, ${a.toFixed(3)})`);
-        g.addColorStop(0.5, `rgba(218, 222, 232, ${(a * 0.46).toFixed(3)})`);
-        g.addColorStop(1, 'rgba(255, 255, 255, 0)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(px, py, rad, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.globalAlpha = a;
+        ctx.drawImage(puffSprite, px - rad, py - rad, rad * 2, rad * 2);
       }
+      ctx.globalAlpha = 1;
 
       // 3. Silver mist/rubber particles swept off the rear tires
       for (const e of embers) {
-        e.progress += e.speed * (1 + bassBoost * 1.2);
+        e.progress += e.speed * 1.65 * (1 + bassBoost * 1.2);
         if (e.progress > 1) e.progress -= 1;
         const t = e.progress;
         const ex = w * 0.84 - t * (w * 0.48);
@@ -532,8 +602,8 @@
       // 4. Fine silver midnight rain streaks
       ctx.lineWidth = 0.85;
       for (const r of rainDrops) {
-        r.x -= r.speed * 0.34;
-        r.y += r.speed * 1.45;
+        r.x -= r.speed * 0.54;
+        r.y += r.speed * 2.3;
         if (r.y > 1.05) { r.y = -0.08; r.x = Math.random() * 1.15; }
         if (r.x < -0.05) r.x = 1.08;
         const rx = r.x * w;
@@ -545,9 +615,9 @@
         ctx.stroke();
       }
 
-      requestAnimationFrame(frame);
+      rafId = requestAnimationFrame(frame);
     }
-    requestAnimationFrame(frame);
+    rafId = requestAnimationFrame(frame);
   }
   initHeroDriftCanvas();
 
