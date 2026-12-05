@@ -8,6 +8,8 @@ import {
   FAVORITES_COVER,
   getArtistAvatar,
   getGroupedAlbums,
+  RELEASE_RADAR_COVER,
+  RELEASE_RADAR_ID,
   WEEKLY_COVER,
   WEEKLY_DISCOVERIES_ID,
 } from '../../src/data/tracks';
@@ -40,6 +42,7 @@ export default function LibraryScreen() {
     offlineTrackIds,
     toggleOfflineCollection,
     weeklyTracks,
+    radarTracks,
   } = useMusic();
 
   const [tab, setTab] = useState<TabKind>('all');
@@ -235,6 +238,22 @@ export default function LibraryScreen() {
               <View style={styles.itemInfo}>
                 <Text style={styles.itemTitle}>Открытия недели</Text>
                 <Text style={styles.itemSub}>Плейлист · StevsMedia · {trackCountLabel(weeklyTracks.length)}</Text>
+              </View>
+            </Pressable>
+          )}
+
+          {/* Release Radar Pinned Row */}
+          {(tab === 'all' || tab === 'playlists') && (!q || 'радар новинок'.includes(q)) && (
+            <Pressable
+              onPress={() => router.push(`/playlist/${RELEASE_RADAR_ID}` as never)}
+              style={({ pressed }) => [styles.itemRow, pressed && styles.pressed]}
+            >
+              <View style={styles.itemThumb}>
+                <Image source={RELEASE_RADAR_COVER} style={styles.coverImg} />
+              </View>
+              <View style={styles.itemInfo}>
+                <Text style={styles.itemTitle}>Радар новинок</Text>
+                <Text style={styles.itemSub}>Плейлист · StevsMedia · {trackCountLabel(radarTracks.length)} · по средам</Text>
               </View>
             </Pressable>
           )}

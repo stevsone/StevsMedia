@@ -15,7 +15,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { cloudConfigured, getMobileRedirectUrl, supabase } from '../../src/lib/supabase';
-import { WEEKLY_COVER } from '../../src/data/tracks';
+import { getYearRecapTargetYear, isYearRecapSeasonActive, WEEKLY_COVER } from '../../src/data/tracks';
 import { useMusic } from '../../src/providers/MusicProvider';
 import { ACCENT_PRESETS, accentTextColor, theme } from '../../src/theme';
 import { AppIcon } from '../../components/Icons';
@@ -240,16 +240,18 @@ export default function AccountScreen() {
           </View>
         </View>
 
-        {/* Recap Stories for Instagram / Telegram (Month · 3 Months · Year) */}
+        {/* Year Recap Stories (Dec 1 – Jan 1) */}
         <View style={[styles.card, { marginTop: 14 }]}>
           <View style={styles.settingRow}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.eyebrow}>STEVSMEDIA WRAPPED · ДЛЯ СТОРИС</Text>
-              <Text style={styles.cardTitle}>Итоги для сторис</Text>
+              <Text style={styles.eyebrow}>ИТОГИ ГОДА · 1 ДЕК — 1 ЯНВ</Text>
+              <Text style={styles.cardTitle}>Итоги года {getYearRecapTargetYear()}</Text>
               <Text style={styles.mutedCopy}>
                 {recapStoriesEnabled
-                  ? 'Итоги месяца, 3 месяцев и года в формате сторис'
-                  : 'Скрыто — включи тумблер, когда захочешь открыть'}
+                  ? isYearRecapSeasonActive()
+                    ? 'Сезон итогов открыт (1 декабря — 1 января) · плашка на главной активна'
+                    : 'Итоги фиксируются каждый год с 1 декабря по 1 января'
+                  : 'Скрыто — включи тумблер, когда захочешь открыть итоги года'}
               </Text>
             </View>
             <Switch
@@ -261,35 +263,24 @@ export default function AccountScreen() {
           </View>
 
           {recapStoriesEnabled && (
-            <View style={styles.recapGrid}>
-              {(
-                [
-                  ['month', 'МЕСЯЦ', 'Итоги месяца', 'За 30 дней'],
-                  ['quarter', '3 МЕСЯЦА', 'За 3 месяца', 'Квартал'],
-                  ['year', `ГОД ${new Date().getFullYear()}`, `Итоги ${new Date().getFullYear()}`, 'Wrapped'],
-                ] as const
-              ).map(([p, badge, title, sub]) => (
-                <Pressable
-                  key={p}
-                  onPress={() => setRecapModalPeriod(p)}
-                  style={({ pressed }) => [
-                    styles.recapCard,
-                    p === 'year' && { borderColor: accentColor },
-                    pressed && { opacity: 0.8 },
-                  ]}
-                >
-                  <Text numberOfLines={1} style={[styles.recapBadge, { color: accentColor }]}>
-                    {badge}
-                  </Text>
-                  <Text numberOfLines={1} style={styles.recapCardTitle}>
-                    {title}
-                  </Text>
-                  <Text numberOfLines={1} style={styles.recapCardSub}>
-                    {sub} · ▶
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
+            <Pressable
+              onPress={() => setRecapModalPeriod('year')}
+              style={({ pressed }) => [
+                styles.recapCard,
+                { borderColor: accentColor, marginTop: 12, width: '100%' },
+                pressed && { opacity: 0.8 },
+              ]}
+            >
+              <Text numberOfLines={1} style={[styles.recapBadge, { color: accentColor }]}>
+                ИТОГИ {getYearRecapTargetYear()} · 1 ДЕК — 1 ЯНВ
+              </Text>
+              <Text numberOfLines={1} style={styles.recapCardTitle}>
+                Это твой {getYearRecapTargetYear()} — смотреть сторис
+              </Text>
+              <Text numberOfLines={1} style={styles.recapCardSub}>
+                Топ треков, артист #1 и твои минуты года · ▶
+              </Text>
+            </Pressable>
           )}
         </View>
 

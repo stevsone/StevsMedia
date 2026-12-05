@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=163">
+  <link rel="stylesheet" href="./styles.css?v=164">
   <title>StevsMedia</title>
 </head>
 <body class="sm-v2">
@@ -149,16 +149,22 @@
       </div>
 
       <section class="page active" id="page-home">
-        <section class="home-curated-strip" id="homeCuratedStrip" aria-label="Быстрые подборки">
-          <div class="home-curated-pills">
-            <button type="button" class="home-curated-pill is-accent" data-home-mix="weekly">▶ Открытия недели</button>
-            <button type="button" class="home-curated-pill" data-home-mix="qmiir">QMIIR · Funk &amp; Phonk</button>
-            <button type="button" class="home-curated-pill" data-home-mix="night">Ночной драйв</button>
-            <button type="button" class="home-curated-pill" data-home-mix="classic">Классика 2014–2018</button>
-            <button type="button" class="home-curated-pill" data-home-mix="collabs">Коллаборации</button>
-            <button type="button" class="home-curated-pill" data-home-mix="all">Все треки</button>
+        <section class="home-curated-strip" id="homeCuratedStrip" aria-label="Быстрые фильтры и подборки">
+          <div class="home-curated-pills" id="homeTopPills">
+            <button type="button" class="home-curated-pill home-mode-pill selected" data-home-tab="all" aria-pressed="true">Все</button>
+            <button type="button" class="home-curated-pill home-mode-pill home-recap-pill" data-home-tab="recap" id="homeRecapPill" aria-pressed="false">Итоги года</button>
+            <button type="button" class="home-curated-pill home-mode-pill" data-home-tab="music" aria-pressed="false">Музыка</button>
+            <span class="home-pills-sep" aria-hidden="true"></span>
+            <button type="button" class="home-curated-pill home-nav-pill" data-home-open="playlist:release-radar">Радар новинок</button>
+            <button type="button" class="home-curated-pill home-nav-pill" data-home-open="playlist:weekly-discoveries">Открытия недели</button>
+            <button type="button" class="home-curated-pill home-nav-pill" data-home-open="artist:QMIIR">QMIIR</button>
+            <button type="button" class="home-curated-pill home-nav-pill" data-home-open="playlist:curated:night">Ночной драйв</button>
+            <button type="button" class="home-curated-pill home-nav-pill" data-home-open="playlist:curated:classic">Классика 2014–2018</button>
+            <button type="button" class="home-curated-pill home-nav-pill" data-home-open="playlist:curated:collabs">Коллаборации</button>
           </div>
         </section>
+
+        <section class="home-recap-hub" id="homeYearRecapHub" aria-label="Итоги года" hidden></section>
 
         <section class="content-section first-rail">
           <div class="section-heading">
@@ -287,6 +293,7 @@
       <section class="page" id="page-playlist"><div id="playlistDetail"></div></section>
       <section class="page" id="page-album"><div id="albumDetail"></div></section>
       <section class="page" id="page-artist"><div id="artistDetail"></div></section>
+      <section class="page" id="page-discography"><div id="artistDiscographyPage"></div></section>
       <section class="page" id="page-profile"><div id="profilePageRoot"></div></section>
       <section class="page" id="page-settings"><div id="settingsPageRoot"></div></section>
       <section class="theater-view" id="theaterView" aria-label="Развёрнутый просмотр трека" hidden></section>
@@ -776,10 +783,8 @@
         <header class="recap-story-head">
           <div class="recap-story-brand">
             <span class="recap-brand-badge">SM</span>
-            <span class="recap-period-pills" id="recapPeriodPills" role="tablist" aria-label="Период итогов">
-              <button type="button" data-recap-period="month">Месяц</button>
-              <button type="button" data-recap-period="quarter">3 мес.</button>
-              <button type="button" data-recap-period="year">Год</button>
+            <span class="recap-period-pills" id="recapPeriodPills" aria-label="Итоги года">
+              <span class="recap-year-badge" id="recapYearBadge">Итоги 2026</span>
             </span>
           </div>
           <div class="recap-head-actions">
@@ -800,11 +805,11 @@
 
   <script src="./backend-config.js?v=150"></script>
   <script src="./security-shield.js?v=162"></script>
-  <script src="./bones-catalog.js?v=163"></script>
-  <script src="./app.js?v=163"></script>
+  <script src="./bones-catalog.js?v=164"></script>
+  <script src="./app.js?v=164"></script>
   <script src="./playback-sync.js?v=150"></script>
-  <script src="./features.js?v=163"></script>
-  <script src="./redesign.js?v=162"></script>
-  <script src="./account-settings.js?v=163"></script>
+  <script src="./features.js?v=164"></script>
+  <script src="./redesign.js?v=164"></script>
+  <script src="./account-settings.js?v=164"></script>
 </body>
 </html>

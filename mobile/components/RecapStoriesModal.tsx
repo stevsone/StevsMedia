@@ -3,8 +3,8 @@ import { Image, Modal, Pressable, Share, StyleSheet, Text, View } from 'react-na
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { getArtistAvatar, MusicTrack } from '../src/data/tracks';
-import { RecapPeriod, useMusic } from '../src/providers/MusicProvider';
+import { getArtistAvatar, getYearRecapTargetYear, MusicTrack } from '../src/data/tracks';
+import { useMusic } from '../src/providers/MusicProvider';
 import { accentTextColor, hexToRgba, theme } from '../src/theme';
 import { AppIcon } from './Icons';
 
@@ -65,7 +65,6 @@ function RecapStoriesModalBody() {
   const [slide, setSlide] = useState(0);
   const [paused, setPaused] = useState(false);
 
-  const period: RecapPeriod = recapModalPeriod ?? 'year';
   const trackMap = useMemo(
     () => new Map(allSearchableTracks.map((t) => [t.id, t])),
     [allSearchableTracks]
@@ -92,27 +91,12 @@ function RecapStoriesModalBody() {
 
   const stats = useMemo(() => {
     const now = new Date();
-    const year = now.getFullYear();
-    const monthName = MONTHS_RU[now.getMonth()] || 'Месяц';
-    const msDay = 86400000;
-    let cutoff = new Date(year, 0, 1).getTime();
-    let title = `Итоги ${year}`;
-    let shortLabel = `Год ${year}`;
-    let badge = `WRAPPED · ${year}`;
-    let rangeLabel = `Весь ${year} год`;
-    if (period === 'month') {
-      cutoff = Date.now() - 30 * msDay;
-      title = 'Итоги месяца';
-      shortLabel = `${monthName} ${year}`;
-      badge = `ИТОГИ · ${monthName.toUpperCase()}`;
-      rangeLabel = 'Последние 30 дней';
-    } else if (period === 'quarter') {
-      cutoff = Date.now() - 90 * msDay;
-      title = 'Итоги за 3 месяца';
-      shortLabel = getQuarterShort(now);
-      badge = 'КВАРТАЛ · 3 МЕСЯЦА';
-      rangeLabel = 'Последние 90 дней';
-    }
+    const year = getYearRecapTargetYear(now);
+    const cutoff = new Date(year, 0, 1).getTime();
+    const title = `Итоги ${year}`;
+    const shortLabel = `1 дек — 1 янв · ${year}`;
+    const badge = `ИТОГИ ГОДА · ${year}`;
+    const rangeLabel = `Весь ${year} год (1 дек — 1 янв)`;
 
     const trackCounts = new Map<string, number>();
     const artistCounts = new Map<string, number>();
@@ -139,7 +123,7 @@ function RecapStoriesModalBody() {
     }
 
     if (totalPlays === 0 && (recentTracks.length > 0 || favorites.length > 0)) {
-      const mult = period === 'year' ? 3 : period === 'quarter' ? 2 : 1;
+      const mult = 3;
       recentTracks.slice(0, 12).forEach((tr, i) => {
         ingest(tr, Math.max(1, Math.round((i < 3 ? 3 : i < 7 ? 2 : 1) * mult)), tr.durationSec);
       });
@@ -187,7 +171,7 @@ function RecapStoriesModalBody() {
       vibeTitle,
       userName: localProfile?.username || localProfile?.email?.split('@')[0] || 'StevsMedia',
     };
-  }, [period, playLog, recentTracks, favorites, trackMap, allTracks, localProfile]);
+  }, [playLog, recentTracks, favorites, trackMap, allTracks, localProfile]);
 
   const close = () => setRecapModalPeriod(null);
 
@@ -217,10 +201,11 @@ function RecapStoriesModalBody() {
     }
   };
 
-  const gradientColors: [string, string, string] =
-    period === 'quarter'
-      ? ['#251646', '#101222', '#07080d']
-      : [hexToRgba(accentColor, 0.52), '#121018', '#07080d'];
+  const gradientColors: [string, string, string] = [
+    hexToRgba(accentColor, 0.52),
+    '#141024',
+    '#07080d',
+  ];
 
   return (
     <Modal visible={Boolean(recapModalPeriod)} animationType="fade" presentationStyle="fullScreen" onRequestClose={close}>
@@ -247,30 +232,11 @@ function RecapStoriesModalBody() {
         {/* Top controls */}
         <View style={styles.head}>
           <View style={styles.periodRow}>
-            {(
-              [
-                ['month', 'Месяц'],
-                ['quarter', '3 мес.'],
-                ['year', 'Год'],
-              ] as [RecapPeriod, string][]
-            ).map(([p, label]) => {
-              const active = period === p;
-              return (
-                <Pressable
-                  key={p}
-                  onPress={() => {
-                    setRecapModalPeriod(p);
-                    setSlide(0);
-                    setPaused(false);
-                  }}
-                  style={[styles.periodPill, active && styles.periodPillActive]}
-                >
-                  <Text numberOfLines={1} style={[styles.periodText, active && styles.periodTextActive]}>
-                    {label}
-                  </Text>
-                </Pressable>
-              );
-            })}
+            <View style={[styles.periodPill, styles.periodPillActive]}>
+              <Text numberOfLines={1} style={[styles.periodText, styles.periodTextActive]}>
+                Итоги {stats.year}
+              </Text>
+            </View>
           </View>
           <View style={styles.headActions}>
             <Pressable onPress={() => setPaused((v) => !v)} style={styles.circleBtn} hitSlop={8}>

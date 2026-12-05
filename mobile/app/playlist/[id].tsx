@@ -6,7 +6,11 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { TrackRow } from '../../components/TrackRow';
 import { AppIcon } from '../../components/Icons';
 import {
+  getYearRecapTargetYear,
   MusicTrack,
+  RELEASE_RADAR_BANNER,
+  RELEASE_RADAR_COVER,
+  RELEASE_RADAR_ID,
   WEEKLY_COVER,
   WEEKLY_DISCOVERIES_ID,
 } from '../../src/data/tracks';
@@ -18,6 +22,9 @@ export default function PlaylistDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const playlistId = decodeURIComponent(String(id || ''));
   const isWeekly = playlistId === WEEKLY_DISCOVERIES_ID;
+  const isRadar = playlistId === RELEASE_RADAR_ID;
+  const isTopYear = playlistId === 'curated:top-year';
+  const isEditorial = isWeekly || isRadar || isTopYear;
 
   const {
     playlists,
@@ -45,6 +52,11 @@ export default function PlaylistDetailScreen() {
     weeklyNeedsInterests,
     weeklyExhausted,
     weeklySeenCount,
+    radarTracks,
+    radarResetLabel,
+    radarExhausted,
+    radarSeenCount,
+    recentTracks,
   } = useMusic();
 
   const [finderQuery, setFinderQuery] = useState('');
@@ -59,11 +71,24 @@ export default function PlaylistDetailScreen() {
 
   const playlistTracks = useMemo(() => {
     if (isWeekly) return weeklyTracks;
+    if (isRadar) return radarTracks;
+    if (isTopYear) {
+      const seen = new Set<string>();
+      const out: MusicTrack[] = [];
+      for (const tr of [...recentTracks, ...favorites.map((fid) => trackMap.get(fid)).filter((t): t is MusicTrack => Boolean(t)), ...allSearchableTracks]) {
+        if (!seen.has(tr.id)) {
+          seen.add(tr.id);
+          out.push(tr);
+        }
+        if (out.length >= 30) break;
+      }
+      return out;
+    }
     if (!playlist) return [];
     return playlist.trackIds
       .map((tid) => trackMap.get(tid))
       .filter((t): t is MusicTrack => Boolean(t));
-  }, [isWeekly, weeklyTracks, playlist, trackMap]);
+  }, [isWeekly, isRadar, isTopYear, weeklyTracks, radarTracks, recentTracks, favorites, allSearchableTracks, playlist, trackMap]);
 
   const playableTracks = useMemo(
     () => playlistTracks.filter((t) => !isTrackHidden(playlistId, t.id)),
@@ -74,17 +99,31 @@ export default function PlaylistDetailScreen() {
     playableTracks.length > 0 && playableTracks.every((t) => offlineTrackIds.includes(t.id));
 
   const finderResults = useMemo(() => {
-    if (!showFinder || isWeekly) return [];
+    if (!showFinder || isEditorial) return [];
     const q = finderQuery.trim().toLowerCase();
     const existing = new Set(playlist?.trackIds || []);
     return allSearchableTracks
       .filter((t) => !existing.has(t.id))
       .filter((t) => !q || `${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(q))
       .slice(0, 14);
-  }, [showFinder, isWeekly, finderQuery, playlist, allSearchableTracks]);
+  }, [showFinder, isEditorial, finderQuery, playlist, allSearchableTracks]);
 
   const heroTrack = playlistTracks[0];
-  const heroCover = isWeekly ? WEEKLY_COVER : heroTrack?.cover;
+  const heroCover = isRadar ? RELEASE_RADAR_COVER : isWeekly ? WEEKLY_COVER : heroTrack?.cover;
+  const heroTitle = isRadar
+    ? 'Радар новинок'
+    : isWeekly
+      ? 'Открытия недели'
+      : isTopYear
+        ? `Твой топ треков — ${getYearRecapTargetYear()}`
+        : playlist?.name || 'Плейлист';
+  const heroMeta = isRadar
+    ? `${trackCountLabel(playlistTracks.length)} · без повторов · ${radarResetLabel}`
+    : isWeekly
+      ? `${trackCountLabel(playlistTracks.length)} · без повторов · ${weeklyResetLabel}`
+      : isTopYear
+        ? `${trackCountLabel(playlistTracks.length)} · Итоги года · 1 дек — 1 янв`
+        : `${trackCountLabel(playlistTracks.length)} · Плейлист StevsMedia`;
   const isPlayingPlaylist = Boolean(current && playableTracks.some((t) => t.id === current.id));
 
   const onMainPlay = () => {
@@ -97,16 +136,31 @@ export default function PlaylistDetailScreen() {
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <LinearGradient
-          colors={[isWeekly ? '#242731' : heroTrack?.color || '#2b2d34', '#111218', theme.bg]}
+          colors={[isRadar ? '#23162f' : isWeekly ? '#242731' : isTopYear ? '#1a1e38' : heroTrack?.color || '#2b2d34', '#111218', theme.bg]}
           locations={[0, 0.58, 1]}
           style={[styles.hero, { paddingTop: Math.max(insets.top + 8, 16) }]}
         >
+          {isRadar && (
+            <Image
+              source={RELEASE_RADAR_BANNER}
+              style={[StyleSheet.absoluteFill, { opacity: 0.34 }]}
+              resizeMode="cover"
+            />
+          )}
           <View style={styles.navBar}>
             <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)' as never))} style={styles.backBtn} hitSlop={10}>
               <AppIcon name="back" size={20} color="#ffffff" />
             </Pressable>
             <View style={styles.badgePill}>
-              <Text style={styles.badgeText}>{isWeekly ? 'STEVSMEDIA · ПОДБОРКА' : 'ПЛЕЙЛИСТ'}</Text>
+              <Text style={styles.badgeText}>
+                {isRadar
+                  ? 'STEVSMEDIA · КАЖДУЮ СРЕДУ'
+                  : isWeekly
+                    ? 'STEVSMEDIA · ПОДБОРКА'
+                    : isTopYear
+                      ? `ИТОГИ ${getYearRecapTargetYear()}`
+                      : 'ПЛЕЙЛИСТ'}
+              </Text>
             </View>
           </View>
 
@@ -118,15 +172,11 @@ export default function PlaylistDetailScreen() {
             )}
           </View>
 
-          <Text style={styles.title}>{isWeekly ? 'Открытия недели' : playlist?.name || 'Плейлист'}</Text>
-          <Text style={styles.meta}>
-            {isWeekly
-              ? `${trackCountLabel(playlistTracks.length)} · без повторов · ${weeklyResetLabel}`
-              : `${trackCountLabel(playlistTracks.length)} · Плейлист StevsMedia`}
-          </Text>
+          <Text style={styles.title}>{heroTitle}</Text>
+          <Text style={styles.meta}>{heroMeta}</Text>
 
           <View style={styles.actionRow}>
-            {!isWeekly && (
+            {!isEditorial && (
               <Pressable onPress={() => setShowFinder((v) => !v)} style={styles.addBtn}>
                 <AppIcon name="plus" size={16} color="#ffffff" />
                 <Text style={styles.addBtnText}>{showFinder ? 'Скрыть поиск' : 'Добавить треки'}</Text>
@@ -168,7 +218,7 @@ export default function PlaylistDetailScreen() {
           </View>
         </LinearGradient>
 
-        {showFinder && !isWeekly && (
+        {showFinder && !isEditorial && (
           <View style={styles.finderBox}>
             <TextInput
               value={finderQuery}
@@ -204,20 +254,26 @@ export default function PlaylistDetailScreen() {
           {playlistTracks.length === 0 ? (
             <View style={styles.emptyBox}>
               <Text style={styles.emptyText}>
-                {isWeekly
-                  ? weeklyExhausted
-                    ? `Все треки текущего каталога (${weeklySeenCount}) уже открыты без повторов.`
-                    : weeklyNeedsInterests
-                      ? 'Выбери интерес — и мы соберём «Открытия недели»'
-                      : 'Собираем персональную подборку…'
-                  : 'В этом плейлисте пока нет треков.'}
+                {isRadar
+                  ? radarExhausted
+                    ? `Все треки текущего каталога (${radarSeenCount}) уже прозвучали в «Радаре новинок».`
+                    : 'Собираем свежий «Радар новинок»…'
+                  : isWeekly
+                    ? weeklyExhausted
+                      ? `Все треки текущего каталога (${weeklySeenCount}) уже открыты без повторов.`
+                      : weeklyNeedsInterests
+                        ? 'Выбери интерес — и мы соберём «Открытия недели»'
+                        : 'Собираем персональную подборку…'
+                    : 'В этом плейлисте пока нет треков.'}
               </Text>
               <Text style={styles.emptySub}>
-                {isWeekly
-                  ? weeklyExhausted
-                    ? 'Мы никогда не повторяем треки. Как только появятся новые релизы, они попадут сюда в пн 00:00 (США).'
-                    : 'Послушай пару треков, поставь лайк или подпишись на исполнителя — треки не повторяются и обновляются каждый понедельник в 00:00 по времени США.'
-                  : 'Нажми «Добавить треки», чтобы собрать подборку.'}
+                {isRadar
+                  ? '20 треков обновляются каждую среду в 00:00 и никогда не повторяются.'
+                  : isWeekly
+                    ? weeklyExhausted
+                      ? 'Мы никогда не повторяем треки. Как только появятся новые релизы, они попадут сюда в пн 00:00 (США).'
+                      : 'Послушай пару треков, поставь лайк или подпишись на исполнителя — треки не повторяются и обновляются каждый понедельник в 00:00 по времени США.'
+                    : 'Нажми «Добавить треки», чтобы собрать подборку.'}
               </Text>
             </View>
           ) : (
@@ -240,7 +296,7 @@ export default function PlaylistDetailScreen() {
                       onAddQueue={() => addToQueue(track)}
                     />
                   </View>
-                  {!isWeekly && (
+                  {!isEditorial && (
                     <Pressable
                       onPress={() => removeFromPlaylist(playlistId, track.id)}
                       hitSlop={8}

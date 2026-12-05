@@ -48,7 +48,10 @@ export type IconName =
   | 'chevron-up'
   | 'shield'
   | 'download-circle'
-  | 'download-circle-filled';
+  | 'download-circle-filled'
+  | 'list'
+  | 'grid'
+  | 'check';
 
 type IconProps = {
   name: IconName;
@@ -321,6 +324,21 @@ function WebSvgIcon({ name, size = 22, color = '#f5f6f8' }: IconProps) {
           strokeLinejoin: 'round',
         })
       );
+    case 'list':
+      return s('svg', { ...baseProps, strokeWidth: 2 },
+        s('path', { d: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01' })
+      );
+    case 'grid':
+      return s('svg', { ...baseProps, strokeWidth: 2 },
+        s('rect', { x: 3, y: 3, width: 7, height: 7, rx: 1.2 }),
+        s('rect', { x: 14, y: 3, width: 7, height: 7, rx: 1.2 }),
+        s('rect', { x: 3, y: 14, width: 7, height: 7, rx: 1.2 }),
+        s('rect', { x: 14, y: 14, width: 7, height: 7, rx: 1.2 })
+      );
+    case 'check':
+      return s('svg', { ...baseProps, strokeWidth: 2.4 },
+        s('path', { d: 'M5 12.5 9.8 17.3 19 7.5' })
+      );
   }
 }
 
@@ -371,6 +389,9 @@ const nativeMap: Record<IconName, keyof typeof Ionicons.glyphMap> = {
   shield: 'shield-checkmark-outline',
   'download-circle': 'arrow-down-circle-outline',
   'download-circle-filled': 'arrow-down-circle',
+  list: 'list-outline',
+  grid: 'grid-outline',
+  check: 'checkmark',
 };
 
 export function AppIcon({ name, size = 22, color = '#f5f6f8' }: IconProps) {

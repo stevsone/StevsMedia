@@ -233,7 +233,12 @@ export default function ArtistDetailScreen() {
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Дискография</Text>
-            <Text style={styles.sectionMeta}>{albumCountLabel(albums.length)}</Text>
+            <Pressable
+              onPress={() => router.push(`/discography/${encodeURIComponent(artistName)}` as never)}
+              hitSlop={8}
+            >
+              <Text style={styles.toggleMore}>Показать все ({albums.length})</Text>
+            </Pressable>
           </View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.releaseRail}>
             {albums.map((alb) => (

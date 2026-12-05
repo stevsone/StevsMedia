@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { BONES_AVATAR, WEEKLY_COVER } from '../src/data/tracks';
+import { BONES_AVATAR, getYearRecapTargetYear, WEEKLY_COVER } from '../src/data/tracks';
 import { useMusic } from '../src/providers/MusicProvider';
 import { accentTextColor, hexToRgba, theme, trackCountLabel } from '../src/theme';
 import { AppIcon } from './Icons';
@@ -149,7 +149,7 @@ export function ProfileDrawer() {
                     <View style={styles.menuIconWrap}>
                       <AppIcon name="sparkles" size={21} color={accentColor} />
                     </View>
-                    <Text style={styles.menuLabel}>Итоги для сторис</Text>
+                    <Text style={styles.menuLabel}>Итоги года {getYearRecapTargetYear()}</Text>
                   </Pressable>
                 )}
 

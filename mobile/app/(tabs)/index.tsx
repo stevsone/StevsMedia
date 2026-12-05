@@ -11,7 +11,11 @@ import {
   getArtistAvatar,
   getArtistProfile,
   getGroupedAlbums,
+  getYearRecapTargetYear,
+  isYearRecapSeasonActive,
   QMIIR_AVATAR,
+  RELEASE_RADAR_COVER,
+  RELEASE_RADAR_ID,
   WEEKLY_COVER,
   WEEKLY_DISCOVERIES_ID,
 } from '../../src/data/tracks';
@@ -19,7 +23,7 @@ import { useMusic } from '../../src/providers/MusicProvider';
 import { accentTextColor, hexToRgba, theme } from '../../src/theme';
 import { AppIcon, SmLogoMark } from '../../components/Icons';
 
-type HomeFilter = 'all' | 'music' | 'followed';
+type HomeFilter = 'all' | 'recap' | 'music' | 'followed';
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
@@ -44,9 +48,17 @@ export default function HomeScreen() {
     isAuthenticated,
     setAuthGateContext,
     weeklyTracks,
+    radarTracks,
+    recapStoriesEnabled,
+    setRecapModalPeriod,
   } = useMusic();
 
   const [filter, setFilter] = useState<HomeFilter>('all');
+  const showRecapPill = recapStoriesEnabled && isYearRecapSeasonActive();
+  const targetYear = getYearRecapTargetYear();
+  const filterOptions: HomeFilter[] = showRecapPill
+    ? ['all', 'recap', 'music', 'followed']
+    : ['all', 'music', 'followed'];
 
   const albums = useMemo(() => getGroupedAlbums(allTracks), [allTracks]);
 
@@ -69,11 +81,18 @@ export default function HomeScreen() {
       onPress: () => void;
     }[] = [
       {
-        id: 'quick-bones',
-        title: 'BONES',
-        cover: BONES_AVATAR,
-        color: '#1b1d24',
-        onPress: () => router.push('/artist/BONES' as never),
+        id: 'quick-radar',
+        title: 'Радар новинок',
+        cover: RELEASE_RADAR_COVER,
+        color: '#25172c',
+        onPress: () => router.push(`/playlist/${RELEASE_RADAR_ID}` as never),
+      },
+      {
+        id: 'quick-weekly',
+        title: 'Открытия недели',
+        cover: WEEKLY_COVER,
+        color: '#20222a',
+        onPress: () => router.push(`/playlist/${WEEKLY_DISCOVERIES_ID}` as never),
       },
       {
         id: 'quick-qmiir',
@@ -83,11 +102,11 @@ export default function HomeScreen() {
         onPress: () => router.push('/artist/QMIIR' as never),
       },
       {
-        id: 'quick-weekly',
-        title: 'Открытия недели',
-        cover: WEEKLY_COVER,
-        color: '#20222a',
-        onPress: () => router.push(`/playlist/${WEEKLY_DISCOVERIES_ID}` as never),
+        id: 'quick-bones',
+        title: 'BONES',
+        cover: BONES_AVATAR,
+        color: '#1b1d24',
+        onPress: () => router.push('/artist/BONES' as never),
       },
     ];
 
@@ -177,8 +196,35 @@ export default function HomeScreen() {
         </Pressable>
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pillRow}>
-          {(['all', 'music', 'followed'] as HomeFilter[]).map((item) => {
+          {filterOptions.map((item) => {
             const active = filter === item;
+            if (item === 'recap') {
+              return (
+                <Pressable
+                  key={item}
+                  onPress={() => setFilter('recap')}
+                  style={({ pressed }) => [styles.recapPillOuter, pressed && styles.pressed]}
+                >
+                  <LinearGradient
+                    colors={['#34d399', '#38bdf8', '#a855f7', '#fb7185']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={styles.recapPillGrad}
+                  >
+                    <View style={[styles.recapPillInner, active && { backgroundColor: 'transparent' }]}>
+                      <Text
+                        style={[
+                          styles.filterPillText,
+                          active ? { color: '#090b10', fontWeight: '800' } : { color: '#ffffff', fontWeight: '700' },
+                        ]}
+                      >
+                        Итоги года
+                      </Text>
+                    </View>
+                  </LinearGradient>
+                </Pressable>
+              );
+            }
             return (
               <Pressable
                 key={item}
@@ -219,6 +265,94 @@ export default function HomeScreen() {
           </Pressable>
         )}
       </View>
+
+      {/* Spotify-style Year Recap Hub (Dec 1 – Jan 1, Image 6) */}
+      {filter === 'recap' && (
+        <View style={styles.recapHubWrap}>
+          <View style={styles.quickGrid}>
+            <Pressable
+              onPress={() => setRecapModalPeriod('year')}
+              style={({ pressed }) => [styles.quickTile, pressed && styles.pressed]}
+            >
+              <LinearGradient
+                colors={['#06b6d4', '#6366f1', '#ec4899']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.quickThumb}
+              >
+                <Text style={styles.recapTileYear}>{targetYear}</Text>
+              </LinearGradient>
+              <Text numberOfLines={2} style={styles.quickTitle}>
+                Твои итоги года
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => router.push('/playlist/curated%3Atop-year' as never)}
+              style={({ pressed }) => [styles.quickTile, pressed && styles.pressed]}
+            >
+              <View style={[styles.quickThumb, { backgroundColor: '#1d1f2a' }]}>
+                <Image source={recentTracks[0]?.cover || QMIIR_AVATAR} style={styles.coverImg} />
+              </View>
+              <Text numberOfLines={2} style={styles.quickTitle}>
+                Твой топ треков — {targetYear}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => router.push(`/playlist/${RELEASE_RADAR_ID}` as never)}
+              style={({ pressed }) => [styles.quickTile, pressed && styles.pressed]}
+            >
+              <View style={[styles.quickThumb, { backgroundColor: '#25172c' }]}>
+                <Image source={RELEASE_RADAR_COVER} style={styles.coverImg} />
+              </View>
+              <Text numberOfLines={2} style={styles.quickTitle}>
+                Радар новинок
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => router.push(`/playlist/${WEEKLY_DISCOVERIES_ID}` as never)}
+              style={({ pressed }) => [styles.quickTile, pressed && styles.pressed]}
+            >
+              <View style={[styles.quickThumb, { backgroundColor: '#20222a' }]}>
+                <Image source={WEEKLY_COVER} style={styles.coverImg} />
+              </View>
+              <Text numberOfLines={2} style={styles.quickTitle}>
+                Открытия недели
+              </Text>
+            </Pressable>
+          </View>
+
+          <Pressable
+            onPress={() => setRecapModalPeriod('year')}
+            style={({ pressed }) => [styles.recapHeroCard, pressed && styles.pressed]}
+          >
+            <LinearGradient
+              colors={['#0ea5e9', '#6d28d9', '#e11d48']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
+            <LinearGradient
+              colors={['rgba(7,8,13,0.12)', 'rgba(7,8,13,0.45)', 'rgba(7,8,13,0.88)']}
+              style={StyleSheet.absoluteFill}
+            />
+            <View style={styles.recapHeroBadge}>
+              <Text style={styles.recapHeroBadgeText}>ИТОГИ ГОДА · 1 ДЕК — 1 ЯНВ</Text>
+            </View>
+            <View style={{ gap: 8 }}>
+              <Text style={styles.recapHeroTitle}>ЭТО ТВОЙ {targetYear}</Text>
+              <Text style={styles.recapHeroSub}>
+                Вспомни, как звучал твой год — топ треков, любимый артист и минуты музыки.
+              </Text>
+              <View style={styles.recapHeroCta}>
+                <Text style={styles.recapHeroCtaText}>Поехали!</Text>
+              </View>
+            </View>
+          </Pressable>
+        </View>
+      )}
 
       {/* Spotify-style 2-Column Compact Quick Access Grid */}
       {filter === 'all' && (
@@ -327,8 +461,8 @@ export default function HomeScreen() {
         </View>
       )}
 
-      {/* «Только для тебя» — Любимые треки (только если добавлены) + Открытия недели */}
-      {filter !== 'followed' && (
+      {/* «Только для тебя» — Любимые треки (только если добавлены) + Открытия недели + Радар новинок */}
+      {filter !== 'followed' && filter !== 'recap' && (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Только для тебя</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
@@ -362,7 +496,23 @@ export default function HomeScreen() {
                 Открытия недели
               </Text>
               <Text numberOfLines={1} style={styles.albumArtist}>
-                StevsMedia · 30 треков
+                StevsMedia · {weeklyTracks.length || 30} треков
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => router.push(`/playlist/${RELEASE_RADAR_ID}` as never)}
+              style={({ pressed }) => [styles.albumCard, { width: cardWidth }, pressed && styles.pressed]}
+            >
+              <View style={[styles.albumCover, { width: cardWidth, height: cardWidth, backgroundColor: '#22152a' }]}>
+                <Image source={RELEASE_RADAR_COVER} style={styles.coverImg} />
+              </View>
+              <Text style={styles.albumType}>Плейлист · каждую среду</Text>
+              <Text numberOfLines={1} style={styles.albumTitle}>
+                Радар новинок
+              </Text>
+              <Text numberOfLines={1} style={styles.albumArtist}>
+                StevsMedia · {radarTracks.length || 20} треков
               </Text>
             </Pressable>
           </ScrollView>
@@ -370,7 +520,7 @@ export default function HomeScreen() {
       )}
 
       {/* «Исполнители» — Circular Artist Cards (BONES + future artists) */}
-      {filter !== 'followed' && (
+      {filter !== 'followed' && filter !== 'recap' && (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Исполнители</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
@@ -409,7 +559,7 @@ export default function HomeScreen() {
       )}
 
       {/* «Новые релизы» */}
-      {filter !== 'followed' && (
+      {filter !== 'followed' && filter !== 'recap' && (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Новые релизы</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
@@ -419,7 +569,7 @@ export default function HomeScreen() {
       )}
 
       {/* «Популярные альбомы и синглы» */}
-      {filter !== 'followed' && (
+      {filter !== 'followed' && filter !== 'recap' && (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Популярные альбомы и синглы</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
@@ -429,7 +579,7 @@ export default function HomeScreen() {
       )}
 
       {/* Recent Tracks Rail */}
-      {filter !== 'followed' && recentTracks.length > 0 && (
+      {filter !== 'followed' && filter !== 'recap' && recentTracks.length > 0 && (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Недавно прослушано</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
@@ -805,6 +955,84 @@ const styles = StyleSheet.create({
   },
   emptyCtaText: {
     fontSize: 13.5,
+    fontWeight: '800',
+  },
+  recapPillOuter: {
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  recapPillGrad: {
+    padding: 1.5,
+    borderRadius: 999,
+  },
+  recapPillInner: {
+    height: 31,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    backgroundColor: '#12141c',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recapHubWrap: {
+    gap: 16,
+    marginTop: 4,
+    marginBottom: 24,
+  },
+  recapTileYear: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '900',
+    letterSpacing: -0.5,
+  },
+  recapHeroCard: {
+    minHeight: 280,
+    borderRadius: 22,
+    overflow: 'hidden',
+    padding: 22,
+    justifyContent: 'space-between',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+  },
+  recapHeroBadge: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(0,0,0,0.4)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
+  },
+  recapHeroBadgeText: {
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
+  recapHeroTitle: {
+    color: '#ffffff',
+    fontSize: 34,
+    fontWeight: '900',
+    letterSpacing: -1,
+    lineHeight: 36,
+  },
+  recapHeroSub: {
+    color: 'rgba(255,255,255,0.88)',
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  recapHeroCta: {
+    alignSelf: 'flex-start',
+    marginTop: 6,
+    paddingHorizontal: 22,
+    height: 42,
+    borderRadius: 999,
+    backgroundColor: '#ffffff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recapHeroCtaText: {
+    color: '#090b10',
+    fontSize: 14.5,
     fontWeight: '800',
   },
   pressed: {

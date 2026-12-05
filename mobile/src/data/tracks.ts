@@ -73,10 +73,25 @@ export const BREVIN_KIM_BANNER: ImageSourcePropType = require('../../assets/brev
 export const ELIOZIE_AVATAR: ImageSourcePropType = require('../../assets/eliozie-avatar.jpg');
 export const ELIOZIE_BANNER: ImageSourcePropType = require('../../assets/eliozie-banner.jpg');
 export const WEEKLY_COVER: ImageSourcePropType = require('../../assets/weekly-discoveries-cover.jpg');
+export const RELEASE_RADAR_COVER: ImageSourcePropType = require('../../assets/release-radar-cover.jpg');
+export const RELEASE_RADAR_BANNER: ImageSourcePropType = require('../../assets/release-radar-banner.jpg');
 export const FAVORITES_COVER: ImageSourcePropType = require('../../assets/favorites-cover.jpg');
 export const HERO_IMAGE: ImageSourcePropType = require('../../assets/stevsmedia-hero.png');
 
 export const WEEKLY_DISCOVERIES_ID = 'weekly-discoveries';
+export const RELEASE_RADAR_ID = 'release-radar';
+
+export function isYearRecapSeasonActive(now = new Date()): boolean {
+  const m = now.getMonth();
+  const d = now.getDate();
+  return m === 11 || (m === 0 && d === 1);
+}
+
+export function getYearRecapTargetYear(now = new Date()): number {
+  const m = now.getMonth();
+  const d = now.getDate();
+  return m === 0 && d === 1 ? now.getFullYear() - 1 : now.getFullYear();
+}
 
 export const ARTIST_PROFILES: Record<string, ArtistProfile> = {
   BONES: {

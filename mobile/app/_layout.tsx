@@ -76,6 +76,7 @@ export default function RootLayout() {
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="release/[key]" />
             <Stack.Screen name="artist/[name]" />
+            <Stack.Screen name="discography/[name]" />
             <Stack.Screen name="playlist/[id]" />
             <Stack.Screen name="settings" />
           </Stack>

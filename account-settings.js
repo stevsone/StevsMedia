@@ -1657,35 +1657,28 @@
     return 'Ночной слушатель';
   }
 
-  function computeRecapStats(period = 'year') {
-    const now = new Date();
-    const year = now.getFullYear();
-    const monthName = MONTHS_RU[now.getMonth()] || 'Месяц';
-    const msDay = 86400000;
-    let cutoff = 0;
-    let periodTitle = `Итоги ${year}`;
-    let periodShort = `Год ${year}`;
-    let periodBadge = `WRAPPED · ${year}`;
-    let dateRangeLabel = `Весь ${year} год`;
-    let themeClass = 'recap-theme-year';
+  function isYearRecapSeasonActive(now = new Date()) {
+    const m = now.getMonth();
+    const d = now.getDate();
+    return m === 11 || (m === 0 && d === 1);
+  }
 
-    if (period === 'month') {
-      cutoff = Date.now() - 30 * msDay;
-      periodTitle = `Итоги месяца`;
-      periodShort = `${monthName} ${year}`;
-      periodBadge = `ИТОГИ · ${monthName.toUpperCase()}`;
-      dateRangeLabel = 'Последние 30 дней';
-      themeClass = 'recap-theme-month';
-    } else if (period === 'quarter') {
-      cutoff = Date.now() - 90 * msDay;
-      periodTitle = 'Итоги за 3 месяца';
-      periodShort = getQuarterLabelRu(now);
-      periodBadge = 'КВАРТАЛ · 3 МЕСЯЦА';
-      dateRangeLabel = 'Последние 90 дней';
-      themeClass = 'recap-theme-quarter';
-    } else {
-      cutoff = new Date(year, 0, 1).getTime();
-    }
+  function getYearRecapTargetYear(now = new Date()) {
+    const m = now.getMonth();
+    const d = now.getDate();
+    return (m === 0 && d === 1) ? now.getFullYear() - 1 : now.getFullYear();
+  }
+
+  function computeRecapStats() {
+    const now = new Date();
+    const year = getYearRecapTargetYear(now);
+    const period = 'year';
+    const cutoff = new Date(year, 0, 1).getTime();
+    const periodTitle = `Итоги ${year}`;
+    const periodShort = `1 дек — 1 янв · ${year}`;
+    const periodBadge = `ИТОГИ ГОДА · ${year}`;
+    const dateRangeLabel = `Весь ${year} год (1 дек — 1 янв)`;
+    const themeClass = 'recap-theme-year';
 
     const rawLog = (window.stevsPlayLogApi?.getLog?.() || []).filter(ev => ev && ev.id && Number(ev.ts) >= cutoff);
     const trackCounts = new Map();
@@ -2076,9 +2069,8 @@
     const s = recapState.stats;
     frame.className = `recap-story-frame ${s.themeClass} slide-idx-${recapState.slide}`;
 
-    $$('#recapPeriodPills [data-recap-period]').forEach(btn => {
-      btn.classList.toggle('selected', btn.dataset.recapPeriod === recapState.period);
-    });
+    const yearBadgeEl = $('#recapYearBadge');
+    if (yearBadgeEl) yearBadgeEl.textContent = `Итоги ${s.year}`;
 
     const bgArt = s.topTrack?.track?.cover || s.topArtist?.avatar || '';
     if (bg) bg.style.backgroundImage = bgArt ? `url("${esc(bgArt)}")` : '';
@@ -2224,13 +2216,13 @@
     scheduleRecapAdvance();
   }
 
-  function openRecapStory(period = 'year') {
+  function openRecapStory() {
     const modal = $('#recapStoryModal');
     if (!modal) return;
-    recapState.period = period;
+    recapState.period = 'year';
     recapState.slide = 0;
     recapState.paused = false;
-    recapState.stats = computeRecapStats(period);
+    recapState.stats = computeRecapStats('year');
     recapState.open = true;
     modal.hidden = false;
     requestAnimationFrame(() => modal.classList.add('open'));
@@ -2269,16 +2261,6 @@
     if (recapState.paused) clearRecapTimer();
     else scheduleRecapAdvance();
   });
-  $('#recapPeriodPills')?.addEventListener('click', e => {
-    const btn = e.target.closest('[data-recap-period]');
-    if (!btn) return;
-    e.stopPropagation();
-    recapState.period = btn.dataset.recapPeriod;
-    recapState.slide = 0;
-    recapState.paused = false;
-    recapState.stats = computeRecapStats(recapState.period);
-    renderRecapStorySlide();
-  });
   document.addEventListener('keydown', e => {
     if (!recapState.open) return;
     if (e.key === 'Escape') { e.preventDefault(); closeRecapStory(); }
@@ -2293,53 +2275,55 @@
     }
   });
   window.openRecapStory = openRecapStory;
+  window.isYearRecapSeasonActive = isYearRecapSeasonActive;
+  window.getYearRecapTargetYear = getYearRecapTargetYear;
+  window.stevsGetYearRecapStats = () => computeRecapStats('year');
+  window.stevsIsRecapEnabled = () => appPrefs.profileShowRecapStories !== false;
+  setTimeout(() => window.syncHomeRecapPillVisibility?.(), 0);
 
   function buildProfileRecapSectionHtml() {
     const enabled = appPrefs.profileShowRecapStories !== false;
-    const monthStats = enabled ? computeRecapStats('month') : null;
-    const quarterStats = enabled ? computeRecapStats('quarter') : null;
+    const seasonActive = isYearRecapSeasonActive();
+    const targetYear = getYearRecapTargetYear();
     const yearStats = enabled ? computeRecapStats('year') : null;
-    const cardHtml = (st, accentBadge, tag) => {
-      const cov = st.topTrack?.track?.cover || st.topArtist?.avatar || '';
-      const metricLine = st.isEmpty
-        ? 'Послушай пару треков'
-        : `${st.totalMinutes} мин · ${st.topArtist?.name || st.topTrack?.track?.title || 'StevsMedia'}`;
-      return `
-        <button type="button" class="recap-preview-card ${st.themeClass}" data-open-recap="${esc(st.period)}">
-          <div class="recap-card-bg" style="${cov ? `background-image:url('${esc(cov)}')` : ''}" aria-hidden="true"></div>
-          <div class="recap-card-scrim" aria-hidden="true"></div>
-          <div class="recap-card-top">
-            <span class="recap-card-pill">${esc(accentBadge)}</span>
-            <span class="recap-story-ring" aria-hidden="true">▶</span>
-          </div>
-          <div class="recap-card-bottom">
-            <small>${esc(tag)}</small>
-            <b>${esc(st.periodTitle)}</b>
-            <span>${esc(metricLine)}</span>
-          </div>
-        </button>`;
-    };
+    const cov = yearStats?.topTrack?.track?.cover || yearStats?.topArtist?.avatar || '';
+    const metricLine = !yearStats || yearStats.isEmpty
+      ? 'Послушай треки — и здесь зафиксируются твои итоги года'
+      : `${yearStats.totalMinutes} мин · Топ артист: ${yearStats.topArtist?.name || 'StevsMedia'}`;
+    const seasonNote = seasonActive
+      ? `Сезон итогов открыт: 1 декабря — 1 января`
+      : `Доступны с 1 декабря по 1 января (сейчас доступен предпросмотр)`;
     return `
       <section class="profile-section profile-recap-section ${enabled ? '' : 'is-disabled'}">
         <div class="profile-section-head profile-recap-head">
           <div class="profile-recap-title-wrap">
-            <span class="profile-recap-kicker">STEVSMEDIA WRAPPED · ДЛЯ СТОРИС</span>
-            <h2>Итоги для сторис</h2>
-            <p class="profile-recap-sub">Месяц, 3 месяца и итоги года — формат 9:16 с сохранением в PNG</p>
+            <span class="profile-recap-kicker">ИТОГИ ГОДА · 1 ДЕК — 1 ЯНВ</span>
+            <h2>Итоги года ${targetYear}</h2>
+            <p class="profile-recap-sub">${esc(seasonNote)}</p>
           </div>
-          <label class="recap-toggle-pill" for="profileRecapToggle" title="${enabled ? 'Скрыть итоги для сторис' : 'Включить итоги для сторис'}">
+          <label class="recap-toggle-pill" for="profileRecapToggle" title="${enabled ? 'Скрыть итоги года' : 'Включить итоги года'}">
             <span>${enabled ? 'Вкл' : 'Выкл'}</span>
             <input type="checkbox" id="profileRecapToggle" ${enabled ? 'checked' : ''}>
             <span class="st-switch" aria-hidden="true"></span>
           </label>
         </div>
         ${enabled
-          ? `<div class="recap-cards-grid">
-              ${cardHtml(monthStats, 'МЕСЯЦ', monthStats.periodShort)}
-              ${cardHtml(quarterStats, '3 МЕСЯЦА', quarterStats.periodShort)}
-              ${cardHtml(yearStats, `ГОД ${yearStats.year}`, `Wrapped ${yearStats.year}`)}
+          ? `<div class="recap-cards-grid recap-cards-single">
+              <button type="button" class="recap-preview-card recap-theme-year recap-year-wide" data-open-recap="year">
+                <div class="recap-card-bg" style="${cov ? `background-image:url('${esc(cov)}')` : ''}" aria-hidden="true"></div>
+                <div class="recap-card-scrim" aria-hidden="true"></div>
+                <div class="recap-card-top">
+                  <span class="recap-card-pill">ИТОГИ ${targetYear} · 1 ДЕК — 1 ЯНВ</span>
+                  <span class="recap-story-ring" aria-hidden="true">▶</span>
+                </div>
+                <div class="recap-card-bottom">
+                  <small>ТВОЙ МУЗЫКАЛЬНЫЙ ГОД</small>
+                  <b>Это твой ${targetYear}</b>
+                  <span>${esc(metricLine)}</span>
+                </div>
+              </button>
             </div>`
-          : `<p class="empty-note recap-disabled-note">Блок итогов для сторис выключен. Включи тумблер справа, когда захочешь посмотреть итоги месяца, 3 месяцев или года.</p>`}
+          : `<p class="empty-note recap-disabled-note">Блок «Итоги года» выключен. Включи тумблер справа или в Настройках, чтобы открыть итоги с 1 декабря по 1 января.</p>`}
       </section>`;
   }
 
@@ -2656,7 +2640,8 @@
       appPrefs.profileShowRecapStories = e.currentTarget.checked;
       savePrefs();
       renderProfilePage();
-      toast(appPrefs.profileShowRecapStories ? 'Итоги для сторис включены' : 'Итоги для сторис скрыты');
+      window.syncHomeRecapPillVisibility?.();
+      toast(appPrefs.profileShowRecapStories ? 'Итоги года включены' : 'Итоги года скрыты');
     });
     root.querySelectorAll('[data-open-recap]').forEach(btn => {
       btn.onclick = () => openRecapStory(btn.dataset.openRecap || 'year');
@@ -2714,6 +2699,9 @@
     }
     if (typeof isWeeklySaved === 'function' && isWeeklySaved()) {
       pinItems.push({ key: `playlist:${weeklyDiscoveriesId}`, label: 'Открытия недели' });
+    }
+    if (typeof isRadarSaved === 'function' && isRadarSaved()) {
+      pinItems.push({ key: `playlist:${releaseRadarId}`, label: 'Радар новинок' });
     }
     state.playlists.forEach(p => {
       pinItems.push({ key: `playlist:${p.id}`, label: p.name });
@@ -3112,12 +3100,20 @@
 
           <label class="settings-toggle-row" for="stProfileRecap">
             <div>
-              <b>Итоги для сторис в профиле</b>
-              <small>Показывать карточки итогов месяца, 3 месяцев и года для сторис</small>
+              <b>Итоги года (${getYearRecapTargetYear()} · 1 дек — 1 янв)</b>
+              <small>Фиксировать музыкальные итоги года и показывать плашку «Итоги года» с 1 декабря по 1 января</small>
             </div>
             <input type="checkbox" id="stProfileRecap" ${appPrefs.profileShowRecapStories !== false ? 'checked' : ''}>
             <span class="st-switch" aria-hidden="true"></span>
           </label>
+
+          <div class="settings-row settings-recap-launch-row">
+            <div>
+              <b>Открыть «Итоги года ${getYearRecapTargetYear()}»</b>
+              <small>${isYearRecapSeasonActive() ? 'Сезон открыт (1 декабря — 1 января) · сторис 9:16 и сохранение в PNG' : 'Итоги фиксируются каждый год с 1 декабря по 1 января'}</small>
+            </div>
+            <button type="button" class="settings-pill-btn settings-recap-btn" id="stOpenYearRecapBtn">Итоги ${getYearRecapTargetYear()} ▶</button>
+          </div>
         </section>
 
         <!-- 8. STORAGE & GITHUB UPDATES -->
@@ -3389,7 +3385,11 @@
     root.querySelector('#stProfileRecap')?.addEventListener('change', e => {
       appPrefs.profileShowRecapStories = e.currentTarget.checked;
       savePrefs();
-      toast(appPrefs.profileShowRecapStories ? 'Итоги для сторис включены в профиле' : 'Итоги для сторис скрыты из профиля');
+      window.syncHomeRecapPillVisibility?.();
+      toast(appPrefs.profileShowRecapStories ? 'Итоги года включены (1 дек — 1 янв)' : 'Итоги года скрыты');
+    });
+    root.querySelector('#stOpenYearRecapBtn')?.addEventListener('click', () => {
+      openRecapStory('year');
     });
 
     // Storage & Updates

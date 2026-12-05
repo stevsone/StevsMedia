@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { WEEKLY_DISCOVERIES_ID } from '../src/data/tracks';
+import { RELEASE_RADAR_ID, WEEKLY_DISCOVERIES_ID } from '../src/data/tracks';
 import { useMusic } from '../src/providers/MusicProvider';
 import { accentTextColor, theme } from '../src/theme';
 import { AppIcon } from './Icons';
@@ -96,7 +96,23 @@ export function CreateSheet() {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.actionTitle}>Открытия недели</Text>
-                  <Text style={styles.actionSub}>30 отборных треков · Porsche GT3RS Edition</Text>
+                  <Text style={styles.actionSub}>30 отборных треков · без повторов · каждый понедельник</Text>
+                </View>
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  close();
+                  router.push(`/playlist/${RELEASE_RADAR_ID}` as never);
+                }}
+                style={({ pressed }) => [styles.actionRow, pressed && styles.pressed]}
+              >
+                <View style={[styles.iconCircle, { borderColor: '#38bdf8' }]}>
+                  <AppIcon name="sparkles" size={20} color="#38bdf8" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.actionTitle}>Радар новинок</Text>
+                  <Text style={styles.actionSub}>20 свежих треков · без повторов · каждую среду</Text>
                 </View>
               </Pressable>
             </View>

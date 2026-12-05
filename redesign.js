@@ -132,6 +132,13 @@
         artEl.classList.add('v2-rich-art');
         return;
       }
+      if (card.dataset.cardId === 'release-radar' || String(artEl.style.backgroundImage || '').includes('release-radar-cover')) {
+        artEl.style.backgroundImage = `linear-gradient(180deg, rgba(6,7,10,0.04) 0%, rgba(6,7,10,0.52) 100%), url("./assets/release-radar-cover.jpg")`;
+        artEl.style.backgroundSize = 'cover';
+        artEl.style.backgroundPosition = 'center';
+        artEl.classList.add('v2-rich-art');
+        return;
+      }
       if (card.classList.contains('quick-card-artist') || String(artEl.style.backgroundImage || '').includes('assets/artists/')) {
         artEl.style.backgroundSize = 'cover';
         artEl.style.backgroundPosition = 'center 22%';

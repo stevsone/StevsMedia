@@ -134,6 +134,7 @@ type PersistedState = {
   localProfile?: LocalUserProfile | null;
   offlineTrackMap?: Record<string, string>;
   weeklyByUser?: Record<string, WeeklyUserState>;
+  radarByUser?: Record<string, WeeklyUserState>;
   playLog?: PlayLogEntry[];
   recapStoriesEnabled?: boolean;
 };
@@ -247,6 +248,10 @@ type MusicContextValue = {
   weeklyNeedsInterests: boolean;
   weeklyExhausted: boolean;
   weeklySeenCount: number;
+  radarTracks: MusicTrack[];
+  radarResetLabel: string;
+  radarExhausted: boolean;
+  radarSeenCount: number;
   playLog: PlayLogEntry[];
   recapStoriesEnabled: boolean;
   setRecapStoriesEnabled: (enabled: boolean) => void;
@@ -337,6 +342,20 @@ function getUsWeeklyClockMobile(now = new Date()): { weekKey: string; label: str
   }
 }
 
+function getRadarWeeklyClockMobile(now = new Date()): { weekKey: string; label: string } {
+  const daysSinceWed = (now.getDay() + 4) % 7;
+  const wed = new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysSinceWed);
+  const weekKey = `${wed.getFullYear()}-${String(wed.getMonth() + 1).padStart(2, '0')}-${String(wed.getDate()).padStart(2, '0')}`;
+  const totalMins = 7 * 24 * 60;
+  const elapsed = daysSinceWed * 24 * 60 + now.getHours() * 60 + now.getMinutes();
+  const rem = Math.max(1, totalMins - elapsed);
+  const rd = Math.floor(rem / (24 * 60));
+  const rh = Math.floor((rem % (24 * 60)) / 60);
+  const rm = rem % 60;
+  const countdown = rd > 0 ? `${rd} дн. ${rh} ч.` : rh > 0 ? `${rh} ч. ${rm} мин.` : `${rm} мин.`;
+  return { weekKey, label: `Обновление: каждую среду в 00:00 · через ${countdown}` };
+}
+
 function weeklyHashMobile(str: string): number {
   let h = 2166136261 >>> 0;
   for (let i = 0; i < str.length; i++) {
@@ -373,6 +392,8 @@ export function MusicProvider({ children }: PropsWithChildren) {
   );
   const [weeklyByUser, setWeeklyByUser] = useState<Record<string, WeeklyUserState>>({});
   const [weeklyClockTick, setWeeklyClockTick] = useState<string>(() => getUsWeeklyClockMobile().weekKey);
+  const [radarByUser, setRadarByUser] = useState<Record<string, WeeklyUserState>>({});
+  const [radarClockTick, setRadarClockTick] = useState<string>(() => getRadarWeeklyClockMobile().weekKey);
   const [playLog, setPlayLog] = useState<PlayLogEntry[]>([]);
   const [recapStoriesEnabled, setRecapStoriesEnabledState] = useState<boolean>(true);
   const [recapModalPeriod, setRecapModalPeriod] = useState<RecapPeriod | null>(null);
@@ -637,6 +658,9 @@ export function MusicProvider({ children }: PropsWithChildren) {
           if (saved.weeklyByUser && typeof saved.weeklyByUser === 'object') {
             setWeeklyByUser(saved.weeklyByUser);
           }
+          if (saved.radarByUser && typeof saved.radarByUser === 'object') {
+            setRadarByUser(saved.radarByUser);
+          }
           if (Array.isArray(saved.playLog)) {
             setPlayLog(saved.playLog.slice(-1500));
           }
@@ -724,6 +748,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
       localProfile,
       offlineTrackMap,
       weeklyByUser,
+      radarByUser,
       playLog,
       recapStoriesEnabled,
     };
@@ -749,6 +774,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
     localProfile,
     offlineTrackMap,
     weeklyByUser,
+    radarByUser,
     playLog,
     recapStoriesEnabled,
     localLoaded,
@@ -1136,7 +1162,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
     [downloadSingleTrackOffline, removeSingleTrackOffline, showToast]
   );
 
-  // Personalized Zero-Repeat Weekly Discoveries (Resets Monday 00:00 US Eastern Time)
+  // Personalized Zero-Repeat Weekly Discoveries (Mon 00:00 ET) & Release Radar (Wed 00:00)
   useEffect(() => {
     const timer = setInterval(() => {
       const nextKey = getUsWeeklyClockMobile().weekKey;
@@ -1144,6 +1170,14 @@ export function MusicProvider({ children }: PropsWithChildren) {
         if (prev !== nextKey) {
           showToast('Открытия недели обновились! Новые треки без повторов уже ждут.');
           return nextKey;
+        }
+        return prev;
+      });
+      const nextRadarKey = getRadarWeeklyClockMobile().weekKey;
+      setRadarClockTick((prev) => {
+        if (prev !== nextRadarKey) {
+          showToast('Радар новинок обновился! 20 свежих треков без повторов.');
+          return nextRadarKey;
         }
         return prev;
       });
@@ -1302,6 +1336,112 @@ export function MusicProvider({ children }: PropsWithChildren) {
       weeklySeenCount: seenCount,
     };
   }, [weeklyByUser, weeklyUserKey, weeklyClockTick, trackMap, hasMusicalInterests]);
+
+  // Release Radar: 20 fresh tracks, updates every Wednesday at 00:00, STRICT zero-repeat per user
+  useEffect(() => {
+    if (!localLoaded) return;
+    const clock = getRadarWeeklyClockMobile();
+    const cur = radarByUser[weeklyUserKey];
+    const catalogIds = new Set(allTracks.map((t) => t.id));
+    const validSeen = (cur?.seenTrackIds || []).filter((id) => catalogIds.has(id));
+    const targetSize = 20;
+    const priorSeenSet = new Set(validSeen);
+
+    const existingValidIds =
+      cur && cur.weekKey === clock.weekKey
+        ? cur.trackIds.filter((id) => catalogIds.has(id))
+        : [];
+    const existingSet = new Set(existingValidIds);
+    const remainingUnseen = allTracks.filter((t) => !priorSeenSet.has(t.id) && !existingSet.has(t.id));
+
+    if (existingValidIds.length >= targetSize) return;
+    if (existingValidIds.length > 0 && remainingUnseen.length === 0) return;
+
+    const candidates = existingValidIds.length > 0 ? remainingUnseen : allTracks.filter((t) => !priorSeenSet.has(t.id));
+    if (!candidates.length) {
+      if (!cur || cur.weekKey !== clock.weekKey || cur.trackIds.length > 0) {
+        setRadarByUser((prev) => ({
+          ...prev,
+          [weeklyUserKey]: { weekKey: clock.weekKey, trackIds: [], seenTrackIds: validSeen, generatedAt: Date.now() },
+        }));
+      }
+      return;
+    }
+
+    const weeklyCurIds = new Set(weeklyByUser[weeklyUserKey]?.trackIds || []);
+    const followedSet = new Set(followedArtists.map((a) => a.toLowerCase()));
+    const favSet = new Set(favorites);
+    const artistWeights = new Map<string, number>();
+    followedArtists.forEach((a) => artistWeights.set(a.toLowerCase(), 7));
+    favorites.forEach((id) => {
+      const t = trackMap.get(id);
+      if (t) t.artist.split(/,\s*/).forEach((a) => artistWeights.set(a.toLowerCase(), (artistWeights.get(a.toLowerCase()) || 0) + 3));
+    });
+    recentIds.slice(0, 12).forEach((id) => {
+      const t = trackMap.get(id);
+      if (t) t.artist.split(/,\s*/).forEach((a) => artistWeights.set(a.toLowerCase(), (artistWeights.get(a.toLowerCase()) || 0) + 2));
+    });
+
+    const scored = candidates
+      .map((t) => {
+        let score = weeklyHashMobile(`radar::${weeklyUserKey}::${clock.weekKey}::${t.id}`) * 3.5;
+        const yr = Number(t.year) || 2020;
+        if (yr >= 2026) score += 9;
+        else if (yr >= 2025) score += 6.5;
+        else if (yr >= 2023) score += 3.5;
+        t.artist.split(/,\s*/).forEach((a) => {
+          const low = a.trim().toLowerCase();
+          if (followedSet.has(low)) score += 6;
+          score += artistWeights.get(low) || 0;
+        });
+        if (!favSet.has(t.id)) score += 2.2;
+        if (!weeklyCurIds.has(t.id)) score += 3.0;
+        return { track: t, score };
+      })
+      .sort((a, b) => b.score - a.score);
+
+    const needed = Math.max(0, targetSize - existingValidIds.length);
+    const extraIds = scored.slice(0, Math.min(needed, scored.length)).map((x) => x.track.id);
+    const pickedIds = [...existingValidIds, ...extraIds];
+    const updatedSeen = [...new Set([...validSeen, ...pickedIds])];
+
+    setRadarByUser((prev) => ({
+      ...prev,
+      [weeklyUserKey]: {
+        weekKey: clock.weekKey,
+        trackIds: pickedIds,
+        seenTrackIds: updatedSeen,
+        generatedAt: cur?.weekKey === clock.weekKey && cur.generatedAt ? cur.generatedAt : Date.now(),
+      },
+    }));
+  }, [
+    localLoaded,
+    radarClockTick,
+    weeklyUserKey,
+    radarByUser,
+    weeklyByUser,
+    allTracks,
+    trackMap,
+    favorites,
+    recentIds,
+    followedArtists,
+  ]);
+
+  const radarMeta = useMemo(() => {
+    const clock = getRadarWeeklyClockMobile();
+    const cur = radarByUser[weeklyUserKey];
+    const items = (cur?.weekKey === clock.weekKey ? cur.trackIds : [])
+      .map((id) => trackMap.get(id))
+      .filter((t): t is MusicTrack => Boolean(t));
+    const seenCount = cur?.seenTrackIds?.length || 0;
+    const exhausted = items.length === 0 && seenCount > 0;
+    return {
+      radarTracks: items,
+      radarResetLabel: clock.label,
+      radarExhausted: exhausted,
+      radarSeenCount: seenCount,
+    };
+  }, [radarByUser, weeklyUserKey, radarClockTick, trackMap]);
 
   const loadAndPlay = useCallback(
     (track: MusicTrack, startAt?: number, autoplay = true, skipPush = false) => {
@@ -2684,6 +2824,10 @@ export function MusicProvider({ children }: PropsWithChildren) {
       weeklyNeedsInterests: weeklyMeta.weeklyNeedsInterests,
       weeklyExhausted: weeklyMeta.weeklyExhausted,
       weeklySeenCount: weeklyMeta.weeklySeenCount,
+      radarTracks: radarMeta.radarTracks,
+      radarResetLabel: radarMeta.radarResetLabel,
+      radarExhausted: radarMeta.radarExhausted,
+      radarSeenCount: radarMeta.radarSeenCount,
       playLog,
       recapStoriesEnabled,
       setRecapStoriesEnabled,
@@ -2784,6 +2928,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
       toggleOfflineTrack,
       toggleOfflineCollection,
       weeklyMeta,
+      radarMeta,
       playLog,
       recapStoriesEnabled,
       setRecapStoriesEnabled,
