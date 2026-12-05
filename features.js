@@ -986,8 +986,13 @@
       let nextIndex = currentIndex + 1;
       if (repeatMode === 1) return;
       if (nextIndex >= queue.length) {
-        if (repeatMode === 2 && queue.length > 1) nextIndex = 0;
-        else return;
+        if (shuffleMode === 2 && window.extendSmartShuffleQueue?.(12)) {
+          // queue extended dynamically with taste-matched tracks
+        } else if (repeatMode === 2 && queue.length > 1) {
+          nextIndex = 0;
+        } else {
+          return;
+        }
       }
       const nextTrack = trackById(queue[nextIndex]);
       if (!nextTrack || (!nextTrack.src && !nextTrack.objectUrl)) return;
@@ -1433,8 +1438,8 @@
     }
 
     $('#fsPlay').innerHTML = audio.paused ? playIconSvg : pauseIconSvg;
-    $('#fsShuffle').classList.toggle('selected', shuffleMode > 0);
-    $('#fsRepeat').classList.toggle('selected', repeatMode > 0);
+    window.syncShuffleButton?.();
+    window.syncRepeatButton?.();
     $('#fsVolume').value = $('#volumeBar').value;
     syncFullscreenTimeUI();
     if (isPlaying && !fsVisualizerFrame) drawFsVisualizer();
@@ -1642,7 +1647,9 @@
       muted: Boolean(audio.muted),
       isFavorite: Boolean(track && state.favorites.includes(track.id)),
       shuffle: shuffleMode > 0,
+      shuffleMode,
       repeat: repeatMode > 0,
+      repeatMode,
       accent
     });
   }

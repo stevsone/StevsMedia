@@ -13,9 +13,9 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=162">
+  <link rel="stylesheet" href="./styles.css?v=163">
   <title>StevsMedia</title>
-  <link rel="stylesheet" href="./web-platform.css?v=162">
+  <link rel="stylesheet" href="./web-platform.css?v=163">
 </head>
 <body class="sm-v2">
   <header class="topbar">
@@ -153,6 +153,7 @@
         <section class="home-curated-strip" id="homeCuratedStrip" aria-label="Быстрые подборки">
           <div class="home-curated-pills">
             <button type="button" class="home-curated-pill is-accent" data-home-mix="weekly">▶ Открытия недели</button>
+            <button type="button" class="home-curated-pill" data-home-mix="qmiir">QMIIR · Funk &amp; Phonk</button>
             <button type="button" class="home-curated-pill" data-home-mix="night">Ночной драйв</button>
             <button type="button" class="home-curated-pill" data-home-mix="classic">Классика 2014–2018</button>
             <button type="button" class="home-curated-pill" data-home-mix="collabs">Коллаборации</button>
@@ -349,9 +350,8 @@
           <button class="control-button" id="nextBtn" aria-label="Следующий" title="Следующий">
             <svg class="transport-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.3 5h2.2v14h-2.2zM5 5v14l10.5-7z"></path></svg>
           </button>
-          <button class="control-button secondary" id="repeatBtn" aria-label="Повтор выключен" title="Повтор: выключен" aria-pressed="false">
-            <svg class="repeat-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2.8 21 6.5l-4 3.7M3 11V9a3 3 0 0 1 3-3h15M7 21.2 3 17.5l4-3.7M21 13v2a3 3 0 0 1-3 3H3"></path></svg>
-            <span class="repeat-one" aria-hidden="true" hidden>1</span>
+          <button class="control-button secondary" id="repeatBtn" aria-label="Повтор выключен" title="Повтор выключен" aria-pressed="false" data-mode="0">
+            <svg class="repeat-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.8 3.4 20 6.5l-3.2 3.1M4 10.6V9.2A2.7 2.7 0 0 1 6.7 6.5H20M7.2 20.6 4 17.5l3.2-3.1M20 13.4v1.4a2.7 2.7 0 0 1-2.7 2.7H4"></path></svg>
           </button>
         </div>
         <div class="progress-row">
@@ -391,7 +391,7 @@
     <div class="guest-preview-bar" id="guestPreviewBar" hidden>
       <div class="guest-preview-copy">
         <span class="guest-preview-kicker">ПРЕДПРОСМОТР STEVSMEDIA</span>
-        <p>Зарегистрируйся бесплатно через Google или Gmail, чтобы слушать все треки BONES и переключать музыку между iPhone, Android, сайтом и MacBook.</p>
+        <p>Зарегистрируйся бесплатно через Google или Gmail, чтобы слушать всю музыку без ограничений и переключать треки между iPhone, Android, сайтом и MacBook.</p>
       </div>
       <div class="guest-preview-actions">
         <button type="button" class="guest-preview-google" id="guestBarGoogleBtn">
@@ -485,7 +485,7 @@
           <button type="button" class="control-button" id="fsPrev" aria-label="Предыдущий"><svg class="transport-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5h2.2v14H5.5zM19 5v14L8.5 12z"></path></svg></button>
           <button type="button" class="main-play fs-main-play" id="fsPlay" aria-label="Воспроизвести">▶</button>
           <button type="button" class="control-button" id="fsNext" aria-label="Следующий"><svg class="transport-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.3 5h2.2v14h-2.2zM5 5v14l10.5-7z"></path></svg></button>
-          <button type="button" class="control-button secondary" id="fsRepeat" aria-label="Повтор"><svg class="repeat-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2.8 21 6.5l-4 3.7M3 11V9a3 3 0 0 1 3-3h15M7 21.2 3 17.5l4-3.7M21 13v2a3 3 0 0 1-3 3H3"></path></svg></button>
+          <button type="button" class="control-button secondary" id="fsRepeat" aria-label="Повтор выключен" title="Повтор выключен" aria-pressed="false" data-mode="0"><svg class="repeat-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.8 3.4 20 6.5l-3.2 3.1M4 10.6V9.2A2.7 2.7 0 0 1 6.7 6.5H20M7.2 20.6 4 17.5l3.2-3.1M20 13.4v1.4a2.7 2.7 0 0 1-2.7 2.7H4"></path></svg></button>
         </div>
         <div class="fs-right-tools">
           <button type="button" class="control-button secondary fs-tool-btn" id="fsQueueBtn" aria-label="Очередь" title="Очередь">
@@ -801,12 +801,12 @@
 
   <script src="./backend-config.js?v=150"></script>
   <script src="./security-shield.js?v=162"></script>
-  <script src="./bones-catalog.js?v=156"></script>
-  <script src="./app.js?v=162"></script>
+  <script src="./bones-catalog.js?v=163"></script>
+  <script src="./app.js?v=163"></script>
   <script src="./playback-sync.js?v=150"></script>
-  <script src="./features.js?v=152"></script>
+  <script src="./features.js?v=163"></script>
   <script src="./redesign.js?v=162"></script>
-  <script src="./account-settings.js?v=162"></script>
-  <script src="./web-platform.js?v=162"></script>
+  <script src="./account-settings.js?v=163"></script>
+  <script src="./web-platform.js?v=163"></script>
 </body>
 </html>

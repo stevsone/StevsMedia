@@ -760,20 +760,25 @@ body.sidebar-collapsed .main-area{margin-left:0!important}
   body.now-panel-collapsed .now-playing-panel { display: none !important; }
 }
 
-/* Clear, scalable player icons and a white enabled state. */
+/* Clear, scalable player icons — Spotify Smart Shuffle star & crisp 3-state Repeat with accent dot */
 .shuffle-icon,.repeat-icon,.download-icon,.search-icon,.browse-icon{display:block;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-.player-controls .control-row #shuffleBtn,.player-controls .control-row #repeatBtn{position:relative;width:40px!important;height:40px!important;display:grid;place-items:center;padding:0!important;font-size:0!important}
-#shuffleBtn .shuffle-icon,#repeatBtn .repeat-icon{width:22px;height:22px}
+.shuffle-icon .shuffle-sparkle{fill:currentColor;stroke:none}
+.repeat-icon .repeat-one-glyph{fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
+.player-controls .control-row #shuffleBtn,.player-controls .control-row #repeatBtn,#fsShuffle,#fsRepeat{position:relative;width:40px!important;height:40px!important;display:grid;place-items:center;padding:0!important;font-size:0!important}
+#shuffleBtn .shuffle-icon,#repeatBtn .repeat-icon,#fsShuffle .shuffle-icon,#fsRepeat .repeat-icon{width:22px;height:22px}
 .library-toolbar #shuffleFavorites,#detailShuffle,#albumShuffle,#artistShuffle{position:relative;width:42px;height:42px;display:grid;place-items:center;padding:0;font-size:0}
 #shuffleFavorites .shuffle-icon,#detailShuffle .shuffle-icon,#albumShuffle .shuffle-icon,#artistShuffle .shuffle-icon{width:23px;height:23px}
 #downloadFavorites,#detailDownload,#albumDownload{width:42px;height:42px;display:grid;place-items:center;padding:0;font-size:0}
 #downloadFavorites .download-icon,#detailDownload .download-icon,#albumDownload .download-icon{width:24px;height:24px;stroke-width:1.8}
 .player-controls{display:grid;grid-template-rows:41px auto;row-gap:9px;align-content:center}
-.player-controls .control-row #shuffleBtn.selected,.player-controls .control-row #repeatBtn.selected,#shuffleFavorites.selected,#detailShuffle.selected,#albumShuffle.selected,#artistShuffle.selected{color:var(--accent,#e4e6eb)!important;background:transparent!important;box-shadow:none!important}
-#shuffleBtn.selected .shuffle-icon,#repeatBtn.selected .repeat-icon,#shuffleFavorites.selected .shuffle-icon,#detailShuffle.selected .shuffle-icon,#albumShuffle.selected .shuffle-icon,#artistShuffle.selected .shuffle-icon{filter:drop-shadow(0 0 6px rgba(255,255,255,.45))}
-#shuffleBtn.selected::after,#repeatBtn.selected::after,#shuffleFavorites.selected::after,#detailShuffle.selected::after,#albumShuffle.selected::after,#artistShuffle.selected::after{content:"";position:absolute;left:50%;bottom:-2px;width:5px;height:5px;border-radius:50%;background:var(--accent,#e4e6eb);transform:translateX(-50%);box-shadow:0 0 9px rgba(255,255,255,.72)}
-#repeatBtn .repeat-one{position:absolute;right:5px;bottom:2px;color:var(--accent,#e4e6eb);font:800 8px/1 var(--sans);text-shadow:0 1px 4px #000}
-#repeatBtn .repeat-one[hidden]{display:none}
+.player-controls .control-row #shuffleBtn.selected,#fsShuffle.selected,#shuffleFavorites.selected,#detailShuffle.selected,#albumShuffle.selected,#artistShuffle.selected{color:var(--sm-accent,var(--accent,#e11d48))!important;background:transparent!important;box-shadow:none!important}
+.player-controls .control-row #repeatBtn.selected,#fsRepeat.selected{color:#ffffff!important;background:transparent!important;box-shadow:none!important}
+body.sm-v2[data-theme-mode="light"] .player-bar #repeatBtn.selected{color:#0f172a!important}
+#shuffleBtn.selected .shuffle-icon,#fsShuffle.selected .shuffle-icon,#shuffleFavorites.selected .shuffle-icon,#detailShuffle.selected .shuffle-icon,#albumShuffle.selected .shuffle-icon,#artistShuffle.selected .shuffle-icon{filter:drop-shadow(0 0 7px color-mix(in srgb,var(--sm-accent,var(--accent,#e11d48)) 55%,transparent))}
+#repeatBtn.selected .repeat-icon,#fsRepeat.selected .repeat-icon{filter:drop-shadow(0 0 8px rgba(255,255,255,.45))}
+body.sm-v2[data-theme-mode="light"] .player-bar #repeatBtn.selected .repeat-icon{filter:none}
+#shuffleBtn.selected::after,#repeatBtn.selected::after,#fsShuffle.selected::after,#fsRepeat.selected::after,#shuffleFavorites.selected::after,#detailShuffle.selected::after,#albumShuffle.selected::after,#artistShuffle.selected::after{content:"";position:absolute;left:50%;bottom:-1px;width:5px;height:5px;border-radius:50%;background:var(--sm-accent,var(--accent,#e11d48));transform:translateX(-50%);box-shadow:0 0 10px color-mix(in srgb,var(--sm-accent,var(--accent,#e11d48)) 82%,transparent)}
+#repeatBtn .repeat-one{display:none!important}
 .global-search>span,.library-search-side>span,.search-box>span{display:grid;place-items:center;flex:none}
 .global-search .search-icon,.library-search-side .search-icon,.search-box .search-icon,.mobile-nav .search-icon{width:20px;height:20px}
 .global-search button{display:grid;place-items:center;width:38px;height:30px;padding:0 0 0 12px}
@@ -7430,7 +7435,7 @@ input[type="checkbox"]:checked + .st-switch::after {
   background-image: var(--artist-hero-image, none);
   background-size: cover;
   background-position: center 42%;
-  filter: grayscale(100%) contrast(1.14) brightness(0.68);
+  filter: saturate(1.12) contrast(1.06) brightness(0.76);
   animation: artistBannerFloat 22s ease-in-out infinite alternate;
   will-change: transform;
 }
@@ -14595,6 +14600,13 @@ body.sm-v2[data-theme-mode="light"] .recap-toggle-pill > span:first-child {
   contain: layout style;
 }
 
+body.sm-v2[data-theme-mode="light"] .player-bar #shuffleBtn.selected {
+  color: var(--sm-accent, #e11d48) !important;
+}
+body.sm-v2[data-theme-mode="light"] .player-bar #repeatBtn.selected {
+  color: #0f172a !important;
+}
+
 @media (max-width: 900px), (hover: none) and (pointer: coarse) {
   #ambientBackdrop,
   .artist-hero-fog,
@@ -15043,6 +15055,13 @@ body.sm-v2[data-theme-mode="light"] .profile-stat-card b {
 body.sm-v2[data-theme-mode="light"] .profile-stat-label,
 body.sm-v2[data-theme-mode="light"] .profile-stat-card small {
   color: #475569 !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .player-bar #shuffleBtn.selected {
+  color: var(--sm-accent, #e11d48) !important;
+}
+body.sm-v2[data-theme-mode="light"] .player-bar #repeatBtn.selected {
+  color: #0f172a !important;
 }
 
 @media (max-width: 900px), (hover: none) and (pointer: coarse) {
