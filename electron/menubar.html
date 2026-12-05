@@ -277,9 +277,9 @@
     .icon-btn:hover { background: rgba(255, 255, 255, 0.11); color: #ffffff; transform: scale(1.06); }
     .icon-btn:active { transform: scale(0.94); }
     .icon-btn.active { color: var(--accent); }
-    #mbRepeat.active { color: #ffffff; }
-    #mbRepeat.active svg { filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.42)); }
-    #mbShuffle.active svg { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 55%, transparent)); }
+    #mbRepeat.active { color: var(--accent); }
+    #mbShuffle.active svg,
+    #mbRepeat.active svg { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 55%, transparent)); }
     #mbShuffle.active::after,
     #mbRepeat.active::after {
       content: "";

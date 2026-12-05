@@ -208,7 +208,7 @@ function NowPlayingModalBody() {
               <AppIcon
                 name={repeatMode === 1 ? 'repeat-one' : 'repeat'}
                 size={22}
-                color={repeatMode > 0 ? '#ffffff' : theme.silver}
+                color={repeatMode > 0 ? accentColor : theme.silver}
               />
               {repeatMode > 0 && <View style={[styles.activeDot, { backgroundColor: accentColor }]} />}
             </Pressable>
