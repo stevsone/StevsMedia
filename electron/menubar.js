@@ -5,9 +5,15 @@
   const $ = id => document.getElementById(id);
   const playSvg = '<svg viewBox="0 0 24 24" style="transform:translateX(1px)"><path d="M7.5 5.2v13.6L19 12 7.5 5.2Z"></path></svg>';
   const pauseSvg = '<svg viewBox="0 0 24 24"><rect x="6.5" y="5" width="3.8" height="14" rx="1"></rect><rect x="13.7" y="5" width="3.8" height="14" rx="1"></rect></svg>';
+  const shuffleSvg = smart => smart
+    ? '<svg viewBox="0 0 24 24"><path class="shuffle-sparkle" d="M6.2 1.6C6.5 4.4 7.8 5.7 10.6 6C7.8 6.3 6.5 7.6 6.2 10.4C5.9 7.6 4.6 6.3 1.8 6C4.6 5.7 5.9 4.4 6.2 1.6Z"></path><path d="M5.5 18.2c2.2 0 3.7-1.2 5.3-3.6l2.4-3.6c1.5-2.3 3-3.5 5.1-3.5H20.5M17.5 4.5 20.8 7.5 17.5 10.5M12.8 14.1c1.4 2.1 2.9 3.4 5.3 3.4H20.5M17.5 14.5 20.8 17.5 17.5 20.5"></path></svg>'
+    : '<svg viewBox="0 0 24 24"><path d="M3 7h2.4c2.1 0 3.7 1.1 5 3.1l.4.6M13.2 13.3l.4.6c1.3 2 2.9 3.1 5 3.1H21M18 14l3 3-3 3M3 17h2.4c2.1 0 3.7-1.1 5-3.1l3.2-4.8C14.9 7.1 16.5 6 18.6 6H21M18 3l3 3-3 3"></path></svg>';
+  const repeatSvg = mode => `<svg viewBox="0 0 24 24"><path d="M16.8 3.4 20 6.5l-3.2 3.1M4 10.6V9.2A2.7 2.7 0 0 1 6.7 6.5H20M7.2 20.6 4 17.5l3.2-3.1M20 13.4v1.4a2.7 2.7 0 0 1-2.7 2.7H4"></path>${mode === 1 ? '<path class="repeat-one-glyph" d="M10.8 10.7 12.3 9.4v5.3"></path>' : ''}</svg>`;
   let draggingSeek = false;
   let isPlayingNow = false;
   let currentProgress = 0;
+  let lastShuffleMode = -1;
+  let lastRepeatMode = -1;
 
   function safeCoverUrl(raw) {
     const str = String(raw || '').trim();
@@ -34,8 +40,35 @@
     $('mbEq').classList.toggle('paused', !st.isPlaying);
     $('mbPlay').innerHTML = st.isPlaying ? pauseSvg : playSvg;
     $('mbFavorite').classList.toggle('liked', Boolean(st.isFavorite));
-    $('mbShuffle').classList.toggle('active', Boolean(st.shuffle));
-    $('mbRepeat').classList.toggle('active', Boolean(st.repeat));
+
+    const sMode = Number.isFinite(Number(st.shuffleMode)) ? Math.max(0, Math.min(2, Number(st.shuffleMode))) : (st.shuffle ? 1 : 0);
+    const rMode = Number.isFinite(Number(st.repeatMode)) ? Math.max(0, Math.min(2, Number(st.repeatMode))) : (st.repeat ? 2 : 0);
+    const shuffleBtn = $('mbShuffle');
+    const repeatBtn = $('mbRepeat');
+    if (shuffleBtn) {
+      shuffleBtn.classList.toggle('active', sMode > 0);
+      shuffleBtn.classList.toggle('smart', sMode === 2);
+      shuffleBtn.dataset.mode = String(sMode);
+      const sLabel = ['Перемешивание выключено', 'Обычное перемешивание', 'Умное перемешивание (по твоему вкусу)'][sMode];
+      shuffleBtn.title = sLabel;
+      shuffleBtn.setAttribute('aria-label', sLabel);
+      if (lastShuffleMode !== sMode) {
+        shuffleBtn.innerHTML = shuffleSvg(sMode === 2);
+        lastShuffleMode = sMode;
+      }
+    }
+    if (repeatBtn) {
+      repeatBtn.classList.toggle('active', rMode > 0);
+      repeatBtn.classList.toggle('repeat-one', rMode === 1);
+      repeatBtn.dataset.mode = String(rMode);
+      const rLabel = ['Повтор выключен', 'Повтор трека', sMode === 2 ? 'Повтор по твоему вкусу (Умное перемешивание)' : 'Повтор плейлиста'][rMode];
+      repeatBtn.title = rLabel;
+      repeatBtn.setAttribute('aria-label', rLabel);
+      if (lastRepeatMode !== rMode) {
+        repeatBtn.innerHTML = repeatSvg(rMode);
+        lastRepeatMode = rMode;
+      }
+    }
 
     const coverEl = $('mbCover');
     const glowEl = $('mbGlow');

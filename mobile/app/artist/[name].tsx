@@ -182,7 +182,11 @@ export default function ArtistDetailScreen() {
             onPress={cycleShuffle}
             style={[styles.iconCircle, shuffleMode > 0 && { borderColor: accentColor }]}
           >
-            <AppIcon name="shuffle" size={20} color={shuffleMode > 0 ? accentColor : theme.white} />
+            <AppIcon
+              name={shuffleMode === 2 ? 'shuffle-smart' : 'shuffle'}
+              size={20}
+              color={shuffleMode > 0 ? accentColor : theme.white}
+            />
           </Pressable>
 
           <Pressable

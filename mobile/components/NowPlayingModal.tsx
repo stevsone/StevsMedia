@@ -188,7 +188,11 @@ function NowPlayingModalBody() {
           {/* Transport Controls */}
           <View style={styles.transport}>
             <Pressable onPress={cycleShuffle} style={styles.subCtrl} hitSlop={10}>
-              <AppIcon name="shuffle" size={22} color={shuffleMode > 0 ? accentColor : theme.silver} />
+              <AppIcon
+                name={shuffleMode === 2 ? 'shuffle-smart' : 'shuffle'}
+                size={22}
+                color={shuffleMode > 0 ? accentColor : theme.silver}
+              />
               {shuffleMode > 0 && <View style={[styles.activeDot, { backgroundColor: accentColor }]} />}
             </Pressable>
             <Pressable onPress={() => next(-1)} style={styles.skipBtn} hitSlop={10}>
@@ -201,7 +205,11 @@ function NowPlayingModalBody() {
               <AppIcon name="skip-next" size={30} color="#ffffff" />
             </Pressable>
             <Pressable onPress={cycleRepeat} style={styles.subCtrl} hitSlop={10}>
-              <AppIcon name="repeat" size={22} color={repeatMode > 0 ? accentColor : theme.silver} />
+              <AppIcon
+                name={repeatMode === 1 ? 'repeat-one' : 'repeat'}
+                size={22}
+                color={repeatMode > 0 ? '#ffffff' : theme.silver}
+              />
               {repeatMode > 0 && <View style={[styles.activeDot, { backgroundColor: accentColor }]} />}
             </Pressable>
           </View>

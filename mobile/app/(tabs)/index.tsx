@@ -11,6 +11,7 @@ import {
   getArtistAvatar,
   getArtistProfile,
   getGroupedAlbums,
+  QMIIR_AVATAR,
   WEEKLY_COVER,
   WEEKLY_DISCOVERIES_ID,
 } from '../../src/data/tracks';
@@ -73,6 +74,13 @@ export default function HomeScreen() {
         cover: BONES_AVATAR,
         color: '#1b1d24',
         onPress: () => router.push('/artist/BONES' as never),
+      },
+      {
+        id: 'quick-qmiir',
+        title: 'QMIIR',
+        cover: QMIIR_AVATAR,
+        color: '#25172c',
+        onPress: () => router.push('/artist/QMIIR' as never),
       },
       {
         id: 'quick-weekly',

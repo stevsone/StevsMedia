@@ -16,7 +16,9 @@ export type IconName =
   | 'skip-prev'
   | 'skip-next'
   | 'shuffle'
+  | 'shuffle-smart'
   | 'repeat'
+  | 'repeat-one'
   | 'heart'
   | 'heart-outline'
   | 'devices'
@@ -137,14 +139,27 @@ function WebSvgIcon({ name, size = 22, color = '#f5f6f8' }: IconProps) {
       );
     case 'shuffle':
       return s('svg', baseProps,
-        s('path', { d: 'M16 4h4v4M4 18l5.5-5.5M20 4l-6.5 6.5M16 20h4v-4M4 6l16 14' })
+        s('path', { d: 'M3 7h2.4c2.1 0 3.7 1.1 5 3.1l.4.6M13.2 13.3l.4.6c1.3 2 2.9 3.1 5 3.1H21M18 14l3 3-3 3M3 17h2.4c2.1 0 3.7-1.1 5-3.1l3.2-4.8C14.9 7.1 16.5 6 18.6 6H21M18 3l3 3-3 3' })
+      );
+    case 'shuffle-smart':
+      return s('svg', baseProps,
+        s('path', {
+          d: 'M6.2 1.6C6.5 4.4 7.8 5.7 10.6 6C7.8 6.3 6.5 7.6 6.2 10.4C5.9 7.6 4.6 6.3 1.8 6C4.6 5.7 5.9 4.4 6.2 1.6Z',
+          fill: color,
+          stroke: 'none',
+        }),
+        s('path', {
+          d: 'M5.5 18.2c2.2 0 3.7-1.2 5.3-3.6l2.4-3.6c1.5-2.3 3-3.5 5.1-3.5H20.5M17.5 4.5 20.8 7.5 17.5 10.5M12.8 14.1c1.4 2.1 2.9 3.4 5.3 3.4H20.5M17.5 14.5 20.8 17.5 17.5 20.5',
+        })
       );
     case 'repeat':
       return s('svg', baseProps,
-        s('path', { d: 'M17 2.5 20.5 6 17 9.5' }),
-        s('path', { d: 'M3.5 11.5V9.5A3.5 3.5 0 0 1 7 6h13.5' }),
-        s('path', { d: 'M7 21.5 3.5 18 7 14.5' }),
-        s('path', { d: 'M20.5 12.5v2A3.5 3.5 0 0 1 17 18H3.5' })
+        s('path', { d: 'M16.8 3.4 20 6.5l-3.2 3.1M4 10.6V9.2A2.7 2.7 0 0 1 6.7 6.5H20M7.2 20.6 4 17.5l3.2-3.1M20 13.4v1.4a2.7 2.7 0 0 1-2.7 2.7H4' })
+      );
+    case 'repeat-one':
+      return s('svg', baseProps,
+        s('path', { d: 'M16.8 3.4 20 6.5l-3.2 3.1M4 10.6V9.2A2.7 2.7 0 0 1 6.7 6.5H20M7.2 20.6 4 17.5l3.2-3.1M20 13.4v1.4a2.7 2.7 0 0 1-2.7 2.7H4' }),
+        s('path', { d: 'M10.8 10.7 12.3 9.4v5.3', strokeWidth: 2.15 })
       );
     case 'heart':
       return s('svg', { ...baseProps, fill: color, stroke: 'none' },
@@ -323,7 +338,9 @@ const nativeMap: Record<IconName, keyof typeof Ionicons.glyphMap> = {
   'skip-prev': 'play-skip-back',
   'skip-next': 'play-skip-forward',
   shuffle: 'shuffle',
+  'shuffle-smart': 'shuffle',
   repeat: 'repeat',
+  'repeat-one': 'repeat',
   heart: 'heart',
   'heart-outline': 'heart-outline',
   devices: 'desktop-outline',
@@ -359,6 +376,46 @@ const nativeMap: Record<IconName, keyof typeof Ionicons.glyphMap> = {
 export function AppIcon({ name, size = 22, color = '#f5f6f8' }: IconProps) {
   if (Platform.OS === 'web') {
     return <WebSvgIcon name={name} size={size} color={color} />;
+  }
+  if (name === 'shuffle-smart') {
+    const starSize = Math.max(9, Math.round(size * 0.44));
+    return (
+      <View style={{ width: size + 4, height: size + 4, alignItems: 'center', justifyContent: 'center' }}>
+        <Ionicons name="shuffle" size={size} color={color} style={{ transform: [{ translateX: 2 }, { translateY: 2 }] }} />
+        <Text
+          style={{
+            position: 'absolute',
+            top: -2,
+            left: -1,
+            fontSize: starSize,
+            lineHeight: starSize + 2,
+            color,
+            fontWeight: '900',
+          }}
+        >
+          ✦
+        </Text>
+      </View>
+    );
+  }
+  if (name === 'repeat-one') {
+    const digitSize = Math.max(8, Math.round(size * 0.36));
+    return (
+      <View style={{ width: size + 2, height: size + 2, alignItems: 'center', justifyContent: 'center' }}>
+        <Ionicons name="repeat" size={size + 2} color={color} />
+        <Text
+          style={{
+            position: 'absolute',
+            fontSize: digitSize,
+            lineHeight: digitSize + 2,
+            fontWeight: '900',
+            color,
+          }}
+        >
+          1
+        </Text>
+      </View>
+    );
   }
   return <Ionicons name={nativeMap[name]} size={size} color={color} />;
 }

@@ -62,6 +62,8 @@ export type ArtistProfile = {
 
 export const BONES_AVATAR: ImageSourcePropType = require('../../assets/bones-avatar.jpg');
 export const BONES_BANNER: ImageSourcePropType = require('../../assets/bones-banner.jpg');
+export const QMIIR_AVATAR: ImageSourcePropType = require('../../assets/qmiir-avatar.jpg');
+export const QMIIR_BANNER: ImageSourcePropType = require('../../assets/qmiir-banner.jpg');
 export const XAVIER_WULF_AVATAR: ImageSourcePropType = require('../../assets/xavier-wulf-avatar.jpg');
 export const XAVIER_WULF_BANNER: ImageSourcePropType = require('../../assets/xavier-wulf-banner.jpg');
 export const CHRIS_TRAVIS_AVATAR: ImageSourcePropType = require('../../assets/chris-travis-avatar.jpg');
@@ -94,6 +96,24 @@ export const ARTIST_PROFILES: Record<string, ArtistProfile> = {
       { id: 'instagram', label: 'Instagram', url: 'https://www.instagram.com/teamseshbones/' },
       { id: 'soundcloud', label: 'SoundCloud', url: 'https://soundcloud.com/teamsesh' },
       { id: 'x', label: 'X (Twitter)', url: 'https://x.com/TeamSESH' },
+    ],
+  },
+  QMIIR: {
+    name: 'QMIIR',
+    verified: true,
+    monthlyListeners: 2418950,
+    avatar: QMIIR_AVATAR,
+    banner: QMIIR_BANNER,
+    since: 2023,
+    albumsCount: 37,
+    bio: 'QMIIR — исполнитель и продюсер в жанре Brazilian Funk / Phonk и Montagem. Автор вирусных хитов TIKI TIKI, YALA, MONTAGEM AHORA, BOKA BOA и 37 релизов с полными подборками Slowed, Super Slowed, Ultra Slowed и Sped Up версий.',
+    playlistsNote: 'Редакторы StevsMedia добавили треки в подборки: Открытия недели, Ночной драйв и Phonk / Montagem.',
+    concertsNote: 'Независимые студийные релизы и мировые фонк-плейлисты.',
+    socials: [
+      { id: 'spotify', label: 'Spotify', url: 'https://open.spotify.com/artist/20grbXINI9PPalsRLgh9oP' },
+      { id: 'youtube', label: 'YouTube', url: 'https://www.youtube.com/@qmiir' },
+      { id: 'instagram', label: 'Instagram', url: 'https://www.instagram.com/qmiirmusic/' },
+      { id: 'soundcloud', label: 'SoundCloud', url: 'https://soundcloud.com/qmiir' },
     ],
   },
   'Xavier Wulf': {
@@ -219,6 +239,12 @@ export const tracks: MusicTrack[] = (bonesCatalog as BonesJsonItem[]).map((item)
   const cleanRelease = String(item.album || item.title)
     .replace(/\s*\((?:Versions|Speed Up|Sped Up|Super Slowed|Ultra Slowed|Slowed)\)\s*/gi, '')
     .trim();
+  const primaryArtistSlug = String(item.artist || 'bones')
+    .split(/,\s*/)[0]
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-') || 'artist';
+  const relPrefix = String(item.id || '').startsWith('bones-') ? 'bones-album' : `${primaryArtistSlug}-album`;
   const native = detectNativeVersion(item.title);
   const coverRel = item.cover ? item.cover.replace(/^\.\/assets\/covers\//, '') : '';
   return {
@@ -227,7 +253,7 @@ export const tracks: MusicTrack[] = (bonesCatalog as BonesJsonItem[]).map((item)
     artist: item.artist,
     album: cleanRelease,
     releaseTitle: cleanRelease,
-    releaseKey: `bones-album:${cleanRelease.toLowerCase()}`,
+    releaseKey: `${relPrefix}:${cleanRelease.toLowerCase()}`,
     versionLabel: native.label,
     playbackRate: 1.0,
     source: `${assetBase}/audio/${encodeAssetPath(item.file)}`,

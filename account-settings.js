@@ -305,7 +305,8 @@
       return;
     }
     const track = context.track || null;
-    const rawCover = track?.cover || (context.artist === 'BONES' ? './assets/artists/bones-avatar.jpg' : './assets/weekly-discoveries-cover.jpg');
+    const artistProfCover = context.artist ? window.STEVSMEDIA_ARTIST_PROFILES?.[context.artist]?.avatar : '';
+    const rawCover = track?.cover || artistProfCover || './assets/weekly-discoveries-cover.jpg';
     const coverUrl = safeImageUrl(rawCover) || './assets/weekly-discoveries-cover.jpg';
     const bgEl = $('#authGateBg');
     const covEl = $('#authGateCover');

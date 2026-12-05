@@ -261,13 +261,14 @@
       gap: 6px;
     }
     .icon-btn {
+      position: relative;
       width: 28px;
       height: 28px;
       padding: 0;
       border: 0;
       border-radius: 50%;
       background: transparent;
-      color: rgba(226, 229, 238, 0.76);
+      color: rgba(226, 229, 238, 0.72);
       display: grid;
       place-items: center;
       cursor: pointer;
@@ -276,12 +277,39 @@
     .icon-btn:hover { background: rgba(255, 255, 255, 0.11); color: #ffffff; transform: scale(1.06); }
     .icon-btn:active { transform: scale(0.94); }
     .icon-btn.active { color: var(--accent); }
+    #mbRepeat.active { color: #ffffff; }
+    #mbRepeat.active svg { filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.42)); }
+    #mbShuffle.active svg { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 55%, transparent)); }
+    #mbShuffle.active::after,
+    #mbRepeat.active::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      bottom: 0;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--accent);
+      transform: translateX(-50%);
+      box-shadow: 0 0 8px var(--accent);
+    }
     .icon-btn svg {
-      width: 15.5px;
-      height: 15.5px;
+      width: 16px;
+      height: 16px;
       fill: none;
       stroke: currentColor;
       stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .icon-btn svg .shuffle-sparkle {
+      fill: currentColor;
+      stroke: none;
+    }
+    .icon-btn svg .repeat-one-glyph {
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2.15;
       stroke-linecap: round;
       stroke-linejoin: round;
     }
@@ -369,8 +397,8 @@
         <button type="button" class="icon-btn" id="mbNext" title="Следующий" aria-label="Следующий">
           <svg class="fill-svg" viewBox="0 0 24 24"><path d="M16.3 5h2.2v14h-2.2zM5 5v14l10.5-7z"></path></svg>
         </button>
-        <button type="button" class="icon-btn" id="mbRepeat" title="Повтор" aria-label="Повтор">
-          <svg viewBox="0 0 24 24"><path d="M17 2.8 21 6.5l-4 3.7M3 11V9a3 3 0 0 1 3-3h15M7 21.2 3 17.5l4-3.7M21 13v2a3 3 0 0 1-3 3H3"></path></svg>
+        <button type="button" class="icon-btn" id="mbRepeat" title="Повтор выключен" aria-label="Повтор выключен">
+          <svg viewBox="0 0 24 24"><path d="M16.8 3.4 20 6.5l-3.2 3.1M4 10.6V9.2A2.7 2.7 0 0 1 6.7 6.5H20M7.2 20.6 4 17.5l3.2-3.1M20 13.4v1.4a2.7 2.7 0 0 1-2.7 2.7H4"></path></svg>
         </button>
       </div>
       <div class="ctrl-divider" aria-hidden="true"></div>

@@ -145,7 +145,11 @@ export default function ReleaseDetailScreen() {
               onPress={cycleShuffle}
               style={[styles.iconCircle, shuffleMode > 0 && { borderColor: accentColor }]}
             >
-              <AppIcon name="shuffle" size={20} color={shuffleMode > 0 ? accentColor : '#ffffff'} />
+              <AppIcon
+                name={shuffleMode === 2 ? 'shuffle-smart' : 'shuffle'}
+                size={20}
+                color={shuffleMode > 0 ? accentColor : '#ffffff'}
+              />
             </Pressable>
 
             <Pressable onPress={onMainPlay} style={[styles.playCircle, { backgroundColor: accentColor }]}>

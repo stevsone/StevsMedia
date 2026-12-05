@@ -490,6 +490,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
   currentRef.current = current;
   const queueRef = useRef(queue);
   queueRef.current = queue;
+  const queueBaseRef = useRef<MusicTrack[]>([]);
   const queueIndexRef = useRef(queueIndex);
   queueIndexRef.current = queueIndex;
   const volumeRef = useRef(volume);
@@ -1362,6 +1363,60 @@ export function MusicProvider({ children }: PropsWithChildren) {
     [player, recordTrackStart, claimLocalPlayback, pushLocalPlayback, isTrackOffline, resolvePlayableSource, showToast]
   );
 
+  const pickSmartTasteTracks = useCallback(
+    (excludeIds: Set<string>, anchorTrack: MusicTrack | null, limit = 16): MusicTrack[] => {
+      const poolAll = allTracks.filter((t) => isOnlineRef.current || isTrackOffline(t.id));
+      if (!poolAll.length) return [];
+      const favSet = new Set(favorites);
+      const favArtists = new Set<string>();
+      const favStyles = new Set<string>();
+      for (const fid of favorites) {
+        const ft = trackMap.get(fid);
+        if (!ft) continue;
+        if (ft.style) favStyles.add(ft.style);
+        ft.artist.split(/,\s*/).forEach((n) => {
+          const c = n.trim().toLowerCase();
+          if (c) favArtists.add(c);
+        });
+      }
+      for (const fn of followedArtists) {
+        const c = fn.trim().toLowerCase();
+        if (c) favArtists.add(c);
+      }
+      const anchorArtists = new Set(
+        (anchorTrack?.artist || '')
+          .split(/,\s*/)
+          .map((s) => s.trim().toLowerCase())
+          .filter(Boolean)
+      );
+      const anchorStyle = anchorTrack?.style || '';
+      let pool = poolAll.filter((t) => !excludeIds.has(t.id) && t.id !== currentRef.current?.id);
+      if (!pool.length) pool = poolAll.filter((t) => t.id !== currentRef.current?.id);
+      if (!pool.length) return [];
+      const scored = pool.map((t) => {
+        let score = Math.random() * 2.6;
+        const creators = t.artist
+          .split(/,\s*/)
+          .map((s) => s.trim().toLowerCase())
+          .filter(Boolean);
+        if (favSet.has(t.id)) score += 2.4;
+        if (creators.some((c) => favArtists.has(c))) score += 2.0;
+        if (anchorStyle && t.style === anchorStyle) score += 1.5;
+        if (creators.some((c) => anchorArtists.has(c))) score += 1.1;
+        if (t.style && favStyles.has(t.style)) score += 1.2;
+        return { t, score };
+      });
+      scored.sort((a, b) => b.score - a.score);
+      const topSlice = scored.slice(0, Math.max(limit * 2, 24));
+      for (let i = topSlice.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [topSlice[i], topSlice[j]] = [topSlice[j], topSlice[i]];
+      }
+      return topSlice.slice(0, limit).map((x) => x.t);
+    },
+    [allTracks, favorites, followedArtists, trackMap, isTrackOffline]
+  );
+
   const play = useCallback(
     (
       track: MusicTrack,
@@ -1375,10 +1430,10 @@ export function MusicProvider({ children }: PropsWithChildren) {
       }
       let list = sourceQueue.length ? [...sourceQueue] : [track];
       if (!list.some((item) => item.id === track.id)) list = [track, ...list];
+      queueBaseRef.current = [...list];
       if (shuffleMode === 2 && !options?._fromConnect) {
-        const similar = allTracks
-          .filter((x) => !list.some((y) => y.id === x.id) && (x.style === track.style || x.artist === track.artist))
-          .slice(0, 2);
+        const recCount = Math.max(8, Math.min(18, Math.ceil(list.length * 0.6)));
+        const similar = pickSmartTasteTracks(new Set(list.map((y) => y.id)), track, recCount);
         list = [...list, ...similar];
       }
       if (shuffleMode > 0 && !options?._fromConnect) {
@@ -1393,7 +1448,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
       }
       loadAndPlay(track, options?.startAt, options?.autoplay ?? true, Boolean(options?._fromConnect));
     },
-    [allTracks, shuffleMode, loadAndPlay, requireAuth, isTrackOffline, showToast]
+    [allTracks, shuffleMode, pickSmartTasteTracks, loadAndPlay, requireAuth, isTrackOffline, showToast]
   );
 
   const next = useCallback(
@@ -1403,7 +1458,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
         void sendRemoteCommand(direction < 0 ? 'prev' : 'next');
         return;
       }
-      const q = queueRef.current;
+      let q = queueRef.current;
       if (!q.length) return;
       if (direction < 0 && (statusRef.current.currentTime ?? 0) > 3) {
         try {
@@ -1414,7 +1469,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
       }
       const step = direction < 0 ? -1 : 1;
       let cand = queueIndexRef.current;
-      for (let tries = 0; tries < q.length; tries++) {
+      for (let tries = 0; tries < q.length + 12; tries++) {
         cand += step;
         if (cand < 0) {
           if (repeatModeRef.current === 2) cand = q.length - 1;
@@ -1426,14 +1481,29 @@ export function MusicProvider({ children }: PropsWithChildren) {
           }
         }
         if (cand >= q.length) {
-          if (repeatModeRef.current === 2) cand = 0;
-          else {
+          if (shuffleModeRef.current === 2) {
+            const recentExclude = new Set(q.slice(-Math.min(q.length, 45)).map((x) => x.id));
+            const fresh = pickSmartTasteTracks(recentExclude, currentRef.current, 12);
+            if (fresh.length) {
+              q = [...q, ...fresh];
+              queueRef.current = q;
+              setQueue(q);
+            } else if (repeatModeRef.current === 2) {
+              cand = 0;
+            } else {
+              player.pause();
+              void pushLocalPlayback(true, { isPlaying: false });
+              return;
+            }
+          } else if (repeatModeRef.current === 2) {
+            cand = 0;
+          } else {
             player.pause();
             void pushLocalPlayback(true, { isPlaying: false });
             return;
           }
         }
-        if (isOnlineRef.current || isTrackOffline(q[cand].id)) {
+        if (q[cand] && (isOnlineRef.current || isTrackOffline(q[cand].id))) {
           setQueueIndex(cand);
           loadAndPlay(q[cand]);
           return;
@@ -1442,7 +1512,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
       player.pause();
       showToast('Нет интернета — в очереди нет скачанных треков.');
     },
-    [player, loadAndPlay, requireAuth, sendRemoteCommand, pushLocalPlayback, isTrackOffline, showToast]
+    [player, loadAndPlay, pickSmartTasteTracks, requireAuth, sendRemoteCommand, pushLocalPlayback, isTrackOffline, showToast]
   );
 
   const handleRemotePlaybackRow = useCallback(
@@ -1840,19 +1910,56 @@ export function MusicProvider({ children }: PropsWithChildren) {
 
   const cycleShuffle = useCallback(() => {
     const nextMode = ((shuffleMode + 1) % 3) as 0 | 1 | 2;
+    shuffleModeRef.current = nextMode;
     setShuffleMode(nextMode);
-    const label = ['Перемешивание выключено', 'Обычное перемешивание включено', 'Умное перемешивание (Smart Shuffle)'][nextMode];
+    const cur = currentRef.current;
+    const base = queueBaseRef.current.length ? queueBaseRef.current : queueRef.current;
+    if (base.length) {
+      if (nextMode === 0) {
+        setQueue(base);
+        queueRef.current = base;
+        const idx = cur ? base.findIndex((x) => x.id === cur.id) : 0;
+        setQueueIndex(idx >= 0 ? idx : 0);
+      } else {
+        const anchor = cur && base.some((x) => x.id === cur.id) ? cur : base[0];
+        let rest = base.filter((x) => x.id !== anchor.id);
+        if (nextMode === 2) {
+          const recCount = Math.max(8, Math.min(18, Math.ceil(base.length * 0.6)));
+          const fresh = pickSmartTasteTracks(new Set([anchor.id, ...rest.map((x) => x.id)]), anchor, recCount);
+          rest = [...rest, ...fresh];
+        }
+        rest.sort(() => Math.random() - 0.5);
+        const rebuilt = [anchor, ...rest];
+        setQueue(rebuilt);
+        queueRef.current = rebuilt;
+        setQueueIndex(0);
+      }
+    }
+    void pushLocalPlayback(true);
+    const label = [
+      'Перемешивание выключено',
+      'Обычное перемешивание включено',
+      'Умное перемешивание: играет по твоему вкусу из всего каталога',
+    ][nextMode];
     showToast(label);
     return label;
-  }, [shuffleMode, showToast]);
+  }, [shuffleMode, pickSmartTasteTracks, pushLocalPlayback, showToast]);
 
   const cycleRepeat = useCallback(() => {
     const nextMode = ((repeatMode + 1) % 3) as 0 | 1 | 2;
+    repeatModeRef.current = nextMode;
     setRepeatMode(nextMode);
-    const label = ['Повтор выключен', 'Повтор трека', 'Повтор очереди'][nextMode];
+    void pushLocalPlayback(true);
+    const label = [
+      'Повтор выключен',
+      'Повтор трека — композиция играет бесконечно',
+      shuffleModeRef.current === 2
+        ? 'Повтор включён — при умном перемешивании играет по твоему вкусу'
+        : 'Повтор плейлиста включён',
+    ][nextMode];
     showToast(label);
     return label;
-  }, [repeatMode, showToast]);
+  }, [repeatMode, pushLocalPlayback, showToast]);
 
   const setCrossfade = useCallback((enabled: boolean, seconds?: number) => {
     setCrossfadeEnabled(enabled);

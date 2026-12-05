@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import { BONES_AVATAR, WEEKLY_COVER } from '../src/data/tracks';
+import { BONES_AVATAR, WEEKLY_COVER, getArtistProfile } from '../src/data/tracks';
 import { useMusic } from '../src/providers/MusicProvider';
 import { hexToRgba, theme } from '../src/theme';
 import { AppIcon, SmLogoMark } from './Icons';
@@ -17,7 +17,9 @@ export function AuthGateModal() {
   const action = authGateContext?.action ?? 'play';
 
   const coverSource =
-    track?.cover ?? (authGateContext?.artistName === 'BONES' ? BONES_AVATAR : WEEKLY_COVER);
+    track?.cover ??
+    (authGateContext?.artistName ? getArtistProfile(authGateContext.artistName)?.avatar : undefined) ??
+    (authGateContext?.artistName === 'BONES' ? BONES_AVATAR : WEEKLY_COVER);
 
   const title = track?.title
     ? `Начни слушать «${track.title}» бесплатно`
