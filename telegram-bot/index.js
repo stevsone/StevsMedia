@@ -1459,6 +1459,17 @@ async function handleCallback(cb) {
 // ---------------------------------------------------------------------------
 // Live HTTP API for the Telegram Mini App (verified by Telegram initData HMAC)
 // ---------------------------------------------------------------------------
+function stripProtoPollution(val) {
+  if (!val || typeof val !== 'object') return val;
+  if (Array.isArray(val)) return val.map(stripProtoPollution);
+  const out = {};
+  for (const [k, v] of Object.entries(val)) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+    out[k] = stripProtoPollution(v);
+  }
+  return out;
+}
+
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
     let raw = '';
@@ -1471,7 +1482,7 @@ function readJsonBody(req) {
     });
     req.on('end', () => {
       try {
-        resolve(raw ? JSON.parse(raw) : {});
+        resolve(raw ? stripProtoPollution(JSON.parse(raw)) : {});
       } catch {
         reject(new Error('Invalid JSON'));
       }
@@ -1480,8 +1491,35 @@ function readJsonBody(req) {
   });
 }
 
+const rateBuckets = new Map();
+function checkRateLimit(ip, bucket, maxReq, windowMs) {
+  const now = Date.now();
+  const key = `${bucket}:${ip}`;
+  const list = (rateBuckets.get(key) || []).filter((ts) => now - ts < windowMs);
+  if (list.length >= maxReq) {
+    rateBuckets.set(key, list);
+    return false;
+  }
+  list.push(now);
+  rateBuckets.set(key, list);
+  if (rateBuckets.size > 1500) {
+    for (const [k, arr] of rateBuckets.entries()) {
+      if (!arr.length || now - arr[arr.length - 1] > 300000) rateBuckets.delete(k);
+    }
+  }
+  return true;
+}
+
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+};
+
 function sendJson(res, status, obj) {
   res.writeHead(status, {
+    ...SECURITY_HEADERS,
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'Content-Type, X-Telegram-Init-Data',
@@ -1542,6 +1580,10 @@ function startApiServer() {
     }
 
     const u = new URL(req.url || '/', `http://127.0.0.1:${config.port}`);
+    const clientIp = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'local').split(',')[0].trim();
+    if (!checkRateLimit(clientIp, 'global', 120, 60000)) {
+      return sendJson(res, 429, { ok: false, error: 'Слишком много запросов. Подожди минуту.' });
+    }
     const reqOrigin = req.headers.host ? `${req.headers['x-forwarded-proto'] || 'http'}://${req.headers.host}` : `http://127.0.0.1:${config.port}`;
     const publicBase = liveApiUrl || reqOrigin;
 
@@ -1612,6 +1654,9 @@ function startApiServer() {
 
     // Confirm 6-digit /code from Desktop or Web StevsMedia to link Telegram <-> PC account!
     if (u.pathname === '/api/link-confirm' && req.method === 'POST') {
+      if (!checkRateLimit(clientIp, 'link_code', 8, 300000)) {
+        return sendJson(res, 429, { ok: false, error: 'Слишком много попыток ввода кода. Попробуй через 5 минут.' });
+      }
       try {
         const body = await readJsonBody(req);
         const rec = consumeLinkCode(body.code);
@@ -1787,6 +1832,9 @@ function startApiServer() {
       }
 
       if (u.pathname === '/api/auth/verify-otp' && req.method === 'POST') {
+        if (!checkRateLimit(clientIp, 'otp_verify', 8, 300000)) {
+          return sendJson(res, 429, { ok: false, error: 'Слишком много попыток ввода кода. Подожди 5 минут.' });
+        }
         const body = await readJsonBody(req);
         const resVer = await verifyEmailOtp(body.email, body.code);
         if (!resVer.ok) return sendJson(res, 400, resVer);

@@ -58,7 +58,7 @@ jobs:
 
       - name: Verify Desktop, Web & Telegram Bot JS syntax
         run: |
-          node --check backend-config.js security-shield.js bones-catalog.js app.js playback-sync.js features.js redesign.js account-settings.js service-worker.js electron/main.js electron/preload.js electron/menubar.js electron/menubar-preload.js web/web-platform.js web/sync-web.mjs telegram-webapp/tg-app.js telegram-bot/index.js telegram-bot/lib/env.js telegram-bot/lib/catalog.js telegram-bot/lib/store.js telegram-bot/lib/supabase.js telegram-bot/lib/downloader.js telegram-bot/lib/tg.js
+          node --check backend-config.js security-shield.js i18n.js bones-catalog.js app.js playback-sync.js features.js redesign.js account-settings.js service-worker.js electron/main.js electron/preload.js electron/menubar.js electron/menubar-preload.js web/web-platform.js web/sync-web.mjs telegram-webapp/tg-app.js telegram-bot/index.js telegram-bot/lib/env.js telegram-bot/lib/catalog.js telegram-bot/lib/store.js telegram-bot/lib/supabase.js telegram-bot/lib/downloader.js telegram-bot/lib/tg.js
           echo "✓ All Desktop/Web/Telegram JS syntax checks passed."
 
       - name: Audit root dependencies (fail on high/critical)

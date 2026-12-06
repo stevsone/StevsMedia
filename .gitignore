@@ -12,6 +12,7 @@ web/assets/
 web/index.html
 web/styles.css
 web/security-shield.js
+web/i18n.js
 web/app.js
 web/bones-catalog.js
 web/playback-sync.js

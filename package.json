@@ -44,6 +44,7 @@
       "index.html",
       "styles.css",
       "security-shield.js",
+      "i18n.js",
       "bones-catalog.js",
       "app.js",
       "playback-sync.js",

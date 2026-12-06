@@ -1,9 +1,10 @@
-const CACHE = 'stevsmedia-shell-v167';
+const CACHE = 'stevsmedia-shell-v168';
 const FILES = [
   './',
   './index.html',
   './styles.css',
   './security-shield.js',
+  './i18n.js',
   './backend-config.js',
   './bones-catalog.js',
   './app.js',
