@@ -12,6 +12,7 @@ import {
 } from './lib/catalog.js';
 import {
   addTrackToUserPlaylist,
+  computeListeningChart30d,
   computeYearWrapped,
   consumeLinkCode,
   createLinkCode,
@@ -26,11 +27,15 @@ import {
   isNewYearRecapSeason,
   putCallbackPayload,
   recordDownload,
+  recordUserPlay,
+  recordUserSearch,
   scheduleSave,
   setCachedFileId,
   setPending,
   setUserAccentColor,
   storePlayableAudioCopy,
+  toggleUserMiniFavorite,
+  updateUserProfile,
 } from './lib/store.js';
 import {
   detectPlatform,
@@ -40,19 +45,24 @@ import {
   normalizeSourceKey,
   searchExternal,
 } from './lib/downloader.js';
+import { recognizeAudioBuffer, recognizeAudioFile } from './lib/shazam.js';
 import { fetchCloudLibrary, pushCloudLibrary, sendEmailOtp, verifyEmailOtp } from './lib/supabase.js';
 import {
   answerCallbackQuery,
   callApi,
   deleteMessage,
+  downloadTelegramFile,
   editMessageText,
   escHtml,
   sendAudioFile,
   sendChatAction,
   sendMessage,
+  sendPhotoFile,
   setupBotProfile,
   verifyTelegramInitData,
 } from './lib/tg.js';
+
+const START_BANNER_PATH = path.resolve(path.dirname(new URL(import.meta.url).pathname), 'assets', 'start-banner.png');
 
 if (!config.botToken) {
   console.error('❌ TELEGRAM_BOT_TOKEN не задан. Скопируй telegram-bot/.env.example -> telegram-bot/.env и добавь токен.');
@@ -266,30 +276,18 @@ async function syncTelegramDownloadsToCloud(tgId) {
     delete existingMeta.name;
     delete existingMeta.trackIds;
 
-    const compactDownloads = (user.telegramDownloads || []).slice(0, 150).map((d) => ({
-      id: d.id,
-      title: d.title,
-      artist: d.artist,
-      album: d.album || '',
-      source: d.source || 'web',
-      duration: d.duration || 0,
-      url: d.url || '',
-      catalogId: d.catalogId || '',
-      thumbUrl: d.thumbUrl || '',
-      audioId: d.audioId || '',
-      ts: d.ts || Date.now(),
-    }));
-
     const mergedMeta = {
       ...existingMeta,
       telegramUser: {
         id: user.id,
         username: user.username || '',
         firstName: user.firstName || '',
+        displayName: user.displayName || user.firstName || '',
       },
-      telegramDownloads: compactDownloads,
-      telegramBotPlaylists: (user.playlists || []).slice(0, 30),
-      accentColor: user.accentColor || existingMeta.accentColor || '#e4e4e7',
+      // Keep Mini App downloads local to Mini App (sync profile avatar + accent with ecosystem!)
+      profileAvatar: user.avatarDataUrl || existingMeta.profileAvatar || '',
+      profileDisplayName: user.displayName || existingMeta.profileDisplayName || '',
+      accentColor: user.accentColor || existingMeta.accentColor || '#e11d48',
     };
 
     const pushed = await pushCloudLibrary(user.cloud, remote.favorites, remote.playlists, mergedMeta);
@@ -298,7 +296,7 @@ async function syncTelegramDownloadsToCloud(tgId) {
 
     for (const k of getAccountKeysForUser(user)) {
       broadcastEvent(k, 'library_updated', {
-        telegramDownloadsCount: compactDownloads.length,
+        avatarUpdated: Boolean(user.avatarDataUrl),
         ts: Date.now(),
       });
     }
@@ -749,30 +747,104 @@ async function handleIncomingUrl(chatId, tgId, rawUrl, addToPlaylistId = null) {
 async function sendStartMenu(chatId, tgId, tgUser, editMsgId = null) {
   getUser(tgId, tgUser);
 
-  const text = [
-    `🎧 <b>StevsMedia · Музыкальная экосистема</b>`,
+  const caption = [
+    `<b>SM · STEVSMEDIA</b>`,
+    `<i>Твоя музыка, Shazam и загрузчик — прямо в Telegram.</i>`,
     '',
-    `• <b>Скачать по ссылке</b> — скинь ссылку с <b>YouTube</b>, <b>YouTube Music</b>, <b>SoundCloud</b>, <b>Spotify</b>, <b>Apple Music</b>, <b>TikTok</b>, <b>Instagram Reels</b>, Bandcamp и др. → MP3 с обложкой и ID3-тегами прилетит в чат и автоматически попадёт в «Скачанное в Telegram».`,
-    `• <b>Поиск по названию</b> — напиши трек или артиста (<code>Kordhell</code>, <code>Gta QMIIR</code>, <code>BONES HDMI</code>) → выбери из списка и получи MP3.`,
-    `• <b>Единый аккаунт с ПК</b> — команда /code выдаст одноразовый 6-значный код для мгновенной привязки десктопного и веб-плеера StevsMedia.`,
+    `⚡ <b>Любой трек по ссылке</b> — YouTube, YT Music, SoundCloud, Spotify, Apple Music, TikTok, Reels → чистый MP3 с обложкой и тегами за секунды.`,
+    `🎙 <b>Поиск по звуку (Shazam)</b> — скинь голосовое, кружок или отрывок видео, и я сразу узнаю трек.`,
+    `🔎 <b>Мгновенный поиск</b> — просто напиши название трека или артиста в чат.`,
+    `🔗 <b>Коннект с экосистемой</b> — подключи Mac / ПК / Web в 1 клик, слушай свои плейлисты и синхронизируй профиль везде.`,
   ].join('\n');
 
   const markup = {
     inline_keyboard: [
-      [webAppButton('🎧 Открыть StevsMedia Mini App', { tab: 'download' })],
+      [webAppButton('🎧 Открыть StevsMedia Mini App', { tab: 'search' })],
       [
-        { text: '📂 Медиатека и плейлисты', callback_data: 'menu:playlists' },
-        { text: '🔗 Код для ПК (/code)', callback_data: 'menu:code' },
+        webAppButton('📂 Моя медиатека', { tab: 'library' }),
+        { text: '🎙 Поиск Shazam', callback_data: 'menu:shazam' },
       ],
       [
-        { text: '➕ Создать плейлист', callback_data: 'menu:newpl' },
-        { text: '🌐 Веб-версия StevsMedia', url: config.platformWebUrl },
+        { text: '🔗 Коннект с ПК (/code)', callback_data: 'menu:code' },
+        { text: '🌐 Сайт StevsMedia', url: config.platformWebUrl },
       ],
     ],
   };
 
-  if (editMsgId) await editMessageText(chatId, editMsgId, text, { reply_markup: markup });
-  else await sendMessage(chatId, text, { reply_markup: markup });
+  if (editMsgId) {
+    await editMessageText(chatId, editMsgId, caption, { reply_markup: markup });
+    return;
+  }
+  if (fs.existsSync(START_BANNER_PATH)) {
+    await sendPhotoFile(chatId, { filePath: START_BANNER_PATH, caption, reply_markup: markup });
+  } else {
+    await sendMessage(chatId, caption, { reply_markup: markup });
+  }
+}
+
+async function handleMinimalChatSearch(chatId, tgId, query) {
+  const cleanQ = String(query || '').trim();
+  if (!cleanQ) return;
+  recordUserSearch(tgId, cleanQ);
+  await sendMessage(chatId, `Результаты для <b>${escHtml(cleanQ)}</b>`, {
+    reply_markup: {
+      inline_keyboard: [[webAppButton('🎵 Открыть StevsMedia', { tab: 'search', q: cleanQ })]],
+    },
+  });
+}
+
+async function handleIncomingShazamMedia(chatId, tgId, mediaObj, ext = 'ogg') {
+  if (!mediaObj?.file_id) return;
+  if (Number(mediaObj.file_size || 0) > 18 * 1024 * 1024) {
+    await sendMessage(chatId, '⚠️ Файл слишком большой для распознавания. Отправь отрывок до 15 МБ (5–15 секунд достаточно).');
+    return;
+  }
+  const statusMsg = await sendMessage(chatId, '🎙 <b>Слушаю отрывок через Shazam…</b>');
+  const msgId = statusMsg?.message_id || null;
+  const tmpFile = path.join(config.tmpDir, `tg-shz-${Date.now().toString(36)}.${ext}`);
+  try {
+    await sendChatAction(chatId, 'typing');
+    await downloadTelegramFile(mediaObj.file_id, tmpFile);
+    const res = await recognizeAudioFile(tmpFile, 'ru');
+    if (!res.ok || !res.track) {
+      await editMessageText(chatId, msgId, `❌ ${escHtml(res.error || 'Не удалось распознать трек.')}`);
+      return;
+    }
+    const tr = res.track;
+    const dlTok = putCallbackPayload({
+      type: 'dl_item',
+      item: {
+        kind: 'url',
+        url: `ytsearch1:${tr.searchQuery}`,
+        title: tr.title,
+        artist: tr.artist,
+        album: tr.album || '',
+        thumb: tr.cover || '',
+        preferOriginalThumb: true,
+        overrideTitle: tr.title,
+        overrideArtist: tr.artist,
+        source: 'shazam',
+        platformLabel: 'Shazam',
+      },
+    });
+    await editMessageText(
+      chatId,
+      msgId,
+      `🎙 <b>Shazam распознал трек!</b>\n\n🎵 <b>${escHtml(tr.title)}</b> — ${escHtml(tr.artist)}${tr.album ? `\n💿 <i>${escHtml(tr.album)}</i>` : ''}`,
+      {
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: '⬇️ Скачать MP3 в чат', callback_data: `tr:${dlTok}` }],
+            [webAppButton('🎵 Открыть в Mini App', { tab: 'search', q: `${tr.artist} ${tr.title}` })],
+          ],
+        },
+      }
+    );
+  } catch (err) {
+    await editMessageText(chatId, msgId, `❌ Ошибка Shazam: <code>${escHtml(String(err.message || err).slice(0, 180))}</code>`);
+  } finally {
+    try { fs.rmSync(tmpFile, { force: true }); } catch {}
+  }
 }
 
 async function sendLinkCodeMessage(chatId, tgId, tgUser) {
@@ -1009,6 +1081,23 @@ async function handleMessage(msg) {
       } catch {}
     }
 
+    if (msg.voice) {
+      await handleIncomingShazamMedia(chatId, tgId, msg.voice, 'ogg');
+      return;
+    }
+    if (msg.video_note) {
+      await handleIncomingShazamMedia(chatId, tgId, msg.video_note, 'mp4');
+      return;
+    }
+    if (msg.video && !text) {
+      await handleIncomingShazamMedia(chatId, tgId, msg.video, 'mp4');
+      return;
+    }
+    if (msg.audio && !text) {
+      await handleIncomingShazamMedia(chatId, tgId, msg.audio, 'mp3');
+      return;
+    }
+
     if (!text) return;
 
     // Prevent identical message double-trigger within 1.8s
@@ -1202,7 +1291,8 @@ async function handleMessage(msg) {
       return;
     }
 
-    await renderSearchResults(chatId, text, 'auto');
+    // Minimalist Photo 7 search card -> opens StevsMedia Mini App with results!
+    await handleMinimalChatSearch(chatId, tgId, text);
   } finally {
     setTimeout(() => inFlightMessages.delete(msgLock), 2000);
   }
@@ -1244,6 +1334,15 @@ async function handleCallback(cb) {
     if (data === 'menu:code') {
       await answerCallbackQuery(cb.id, 'Код создан!');
       await sendLinkCodeMessage(chatId, tgId, cb.from);
+      return;
+    }
+    if (data === 'menu:shazam') {
+      await answerCallbackQuery(cb.id);
+      await sendMessage(
+        chatId,
+        '🎙 <b>Поиск музыки (Shazam)</b>\n\nПросто отправь в этот чат <b>голосовое сообщение</b>, <b>кружок</b>, <b>короткое видео</b> или открой Shazam прямо в Mini App — я мгновенно узнаю трек и пришлю MP3!',
+        { reply_markup: { inline_keyboard: [[webAppButton('🎙 Открыть Shazam в Mini App', { tab: 'search', shazam: '1' })]] } }
+      );
       return;
     }
     if (data === 'auth:start_email') {
@@ -1470,12 +1569,12 @@ function stripProtoPollution(val) {
   return out;
 }
 
-function readJsonBody(req) {
+function readJsonBody(req, maxBytes = 512 * 1024) {
   return new Promise((resolve, reject) => {
     let raw = '';
     req.on('data', (c) => {
       raw += c;
-      if (raw.length > 512 * 1024) {
+      if (raw.length > maxBytes) {
         req.destroy();
         reject(new Error('Body too large'));
       }
@@ -1594,8 +1693,47 @@ function startApiServer() {
         apiUrl: liveApiUrl,
         catalogCount: getCatalogTracks().length,
         recapSeasonActive: isNewYearRecapSeason(),
-        features: ['spotify', 'apple_music', 'sse', 'code_link', 'audio_stream'],
+        features: ['spotify', 'apple_music', 'shazam', 'sse', 'code_link', 'audio_stream'],
       });
+    }
+
+    // Real Shazam Audio Recognition endpoint for Mini App (mic recording or file upload)
+    if (u.pathname === '/api/shazam' && req.method === 'POST') {
+      if (!checkRateLimit(clientIp, 'shazam', 15, 300000)) {
+        return sendJson(res, 429, { ok: false, error: 'Слишком много запросов Shazam. Подожди пару минут.' });
+      }
+      try {
+        const body = await readJsonBody(req, 16 * 1024 * 1024);
+        const b64 = String(body.audioBase64 || '').replace(/^data:[^;]+;base64,/i, '').trim();
+        if (!b64) return sendJson(res, 400, { ok: false, error: 'Не передано аудио для распознавания.' });
+        const buf = Buffer.from(b64, 'base64');
+        const mime = String(body.mimeType || 'audio/webm').toLowerCase();
+        const ext = mime.includes('mp4') || mime.includes('m4a')
+          ? 'm4a'
+          : mime.includes('ogg')
+            ? 'ogg'
+            : mime.includes('mpeg') || mime.includes('mp3')
+              ? 'mp3'
+              : mime.includes('wav')
+                ? 'wav'
+                : 'webm';
+        const recognized = await recognizeAudioBuffer(buf, ext, 'ru');
+        if (!recognized.ok) return sendJson(res, 200, recognized);
+        const tr = recognized.track;
+        // Also check if track exists in StevsMedia catalog for instant lossless preview
+        const catHits = searchCatalog(`${tr.artist} ${tr.title}`, 3);
+        const bestCat = catHits[0] || null;
+        return sendJson(res, 200, {
+          ok: true,
+          track: {
+            ...tr,
+            catalogId: bestCat?.id || '',
+            url: bestCat ? '' : `ytsearch1:${tr.searchQuery}`,
+          },
+        });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
     }
 
     // Playable MP3 streaming for Mini App & Desktop («Скачанное в Telegram»)
@@ -1778,18 +1916,58 @@ function startApiServer() {
             id: user.id,
             firstName: user.firstName || tgUser.first_name || '',
             username: user.username || tgUser.username || '',
-            accentColor: user.accentColor || '#e4e4e7',
+            displayName: user.displayName || user.firstName || tgUser.first_name || 'StevsMedia User',
+            avatarDataUrl: user.avatarDataUrl || '',
+            themePreset: user.themePreset || 'crimson',
+            accentColor: user.accentColor || '#e11d48',
+            interests: user.interests || ['Phonk', 'Slowed', 'Remix', 'Drift'],
           },
           accountKeys: getAccountKeysForUser(user),
           linkedEmail: user.cloud?.email || null,
           linkedUserId: user.cloud?.userId || null,
+          searchHistory: user.searchHistory || [],
+          miniFavorites: (user.miniFavorites || []).map((d) => decorateDownloadItem(d, publicBase)),
+          recentPlayed: (user.recentPlayed || []).map((d) => decorateDownloadItem(d, publicBase)),
           telegramDownloads: (user.telegramDownloads || []).map((d) => decorateDownloadItem(d, publicBase)),
           playlists: user.playlists || [],
           cloudFavorites: user.cloudFavorites || [],
           cloudPlaylists: user.cloudPlaylists || [],
+          stats30d: computeListeningChart30d(tgId),
           wrapped: computeYearWrapped(tgId),
           recapSeasonActive: isNewYearRecapSeason(),
         });
+      }
+
+      if (u.pathname === '/api/profile' && req.method === 'POST') {
+        const body = await readJsonBody(req, 400 * 1024);
+        const updated = updateUserProfile(tgId, body);
+        void syncTelegramDownloadsToCloud(tgId);
+        return sendJson(res, 200, {
+          ok: true,
+          user: {
+            id: updated.id,
+            firstName: updated.firstName,
+            username: updated.username,
+            displayName: updated.displayName,
+            avatarDataUrl: updated.avatarDataUrl,
+            themePreset: updated.themePreset,
+            accentColor: updated.accentColor,
+            interests: updated.interests,
+          },
+        });
+      }
+
+      if (u.pathname === '/api/activity' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        if (body.type === 'search' && body.query) {
+          recordUserSearch(tgId, body.query);
+        } else if (body.type === 'play' && body.track) {
+          recordUserPlay(tgId, body.track);
+        } else if (body.type === 'fav' && body.track) {
+          const favRes = toggleUserMiniFavorite(tgId, body.track);
+          return sendJson(res, 200, { ok: true, saved: favRes.saved, miniFavorites: favRes.list });
+        }
+        return sendJson(res, 200, { ok: true, stats30d: computeListeningChart30d(tgId) });
       }
 
       if (u.pathname === '/api/wrapped' && req.method === 'GET') {
@@ -2009,8 +2187,8 @@ async function main() {
 
   // Start automatic Cloudflare HTTPS tunnel so Telegram Mini App gets LIVE YouTube/SoundCloud search & direct chat delivery!
   const tunnelUrl = await startQuickTunnel();
-  await setupBotProfile(buildWebAppUrl({ tab: 'download' }));
-  console.log(`✨ Menu button configured -> ${buildWebAppUrl({ tab: 'download' })}`);
+  await setupBotProfile(buildWebAppUrl({ tab: 'search' }));
+  console.log(`✨ Menu button configured -> ${buildWebAppUrl({ tab: 'search' })}`);
   if (!tunnelUrl) {
     console.log('ℹ️ Running without live HTTPS tunnel (Mini App uses instant Telegram deep-link fallback).');
   }

@@ -70,6 +70,52 @@ export async function sendChatAction(chatId, action = 'upload_voice') {
   return callApi('sendChatAction', { chat_id: chatId, action }).catch(() => null);
 }
 
+export async function sendPhotoFile(chatId, { filePath, caption = '', reply_markup } = {}) {
+  if (!filePath || !fs.existsSync(filePath)) {
+    return sendMessage(chatId, caption, { reply_markup });
+  }
+  const form = new FormData();
+  form.append('chat_id', String(chatId));
+  if (caption) {
+    form.append('caption', caption);
+    form.append('parse_mode', 'HTML');
+  }
+  if (reply_markup) {
+    form.append('reply_markup', JSON.stringify(reply_markup));
+  }
+  const buf = fs.readFileSync(filePath);
+  const ext = path.extname(filePath).toLowerCase() === '.jpg' ? 'image/jpeg' : 'image/png';
+  form.append('photo', new Blob([buf], { type: ext }), path.basename(filePath));
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 45000);
+  try {
+    const res = await fetch(`${API_BASE()}/sendPhoto`, {
+      method: 'POST',
+      body: form,
+      signal: controller.signal,
+    });
+    const data = await res.json().catch(() => ({ ok: false, description: `HTTP ${res.status}` }));
+    if (!data.ok) {
+      throw new Error(`Telegram sendPhoto: ${data.description || res.status}`);
+    }
+    return data.result;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function downloadTelegramFile(fileId, destPath) {
+  const info = await callApi('getFile', { file_id: fileId });
+  if (!info?.file_path) throw new Error('Не удалось получить путь к файлу Telegram.');
+  const url = `https://api.telegram.org/file/bot${config.botToken}/${info.file_path}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Ошибка загрузки файла Telegram (HTTP ${res.status})`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  fs.writeFileSync(destPath, buf);
+  return { destPath, filePath: info.file_path };
+}
+
 function safeAudioFilename(artist, title) {
   const clean = `${artist || 'StevsMedia'} - ${title || 'Track'}`
     .replace(/[\\/:*?"<>|\r\n]+/g, ' ')

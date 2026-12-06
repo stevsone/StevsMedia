@@ -77,8 +77,16 @@ export function getUser(tgId, tgUser = null) {
       id: key,
       firstName: tgUser?.first_name || '',
       username: tgUser?.username || '',
+      displayName: tgUser?.first_name || tgUser?.username || 'StevsMedia User',
+      avatarDataUrl: '',
+      themePreset: 'crimson',
       createdAt: Date.now(),
-      accentColor: '#e4e4e7',
+      accentColor: '#e11d48',
+      interests: ['Phonk', 'Slowed', 'Remix', 'Drift'],
+      searchHistory: [],
+      miniFavorites: [],
+      recentPlayed: [],
+      playHistory: [],
       cloud: null, // { email, userId, accessToken, refreshToken, expiresAt }
       cloudFavorites: [],
       cloudPlaylists: [],
@@ -93,7 +101,15 @@ export function getUser(tgId, tgUser = null) {
     const u = db.users[key];
     if (!Array.isArray(u.telegramDownloads)) u.telegramDownloads = [];
     if (!Array.isArray(u.followedArtists)) u.followedArtists = [];
-    if (!u.accentColor) u.accentColor = '#e4e4e7';
+    if (!Array.isArray(u.interests)) u.interests = ['Phonk', 'Slowed', 'Remix', 'Drift'];
+    if (!Array.isArray(u.searchHistory)) u.searchHistory = [];
+    if (!Array.isArray(u.miniFavorites)) u.miniFavorites = [];
+    if (!Array.isArray(u.recentPlayed)) u.recentPlayed = [];
+    if (!Array.isArray(u.playHistory)) u.playHistory = [];
+    if (!u.themePreset) u.themePreset = 'crimson';
+    if (!u.accentColor) u.accentColor = '#e11d48';
+    if (typeof u.avatarDataUrl !== 'string') u.avatarDataUrl = '';
+    if (!u.displayName) u.displayName = u.firstName || u.username || 'StevsMedia User';
     if (tgUser) {
       if (tgUser.first_name) u.firstName = tgUser.first_name;
       if (tgUser.username) u.username = tgUser.username;
@@ -113,6 +129,114 @@ export function setUserAccentColor(tgId, hex) {
   const user = getUser(tgId);
   user.accentColor = String(hex).toLowerCase();
   scheduleSave();
+}
+
+export function updateUserProfile(tgId, patch = {}) {
+  const user = getUser(tgId);
+  if (typeof patch.displayName === 'string' && patch.displayName.trim()) {
+    user.displayName = patch.displayName.trim().slice(0, 48);
+  }
+  if (typeof patch.avatarDataUrl === 'string') {
+    const raw = patch.avatarDataUrl.trim();
+    if (!raw || (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(raw) && raw.length <= 260 * 1024)) {
+      user.avatarDataUrl = raw;
+    }
+  }
+  if (Array.isArray(patch.interests)) {
+    user.interests = [...new Set(patch.interests.map((x) => String(x || '').trim().slice(0, 24)).filter(Boolean))].slice(0, 10);
+  }
+  if (typeof patch.themePreset === 'string' && ['crimson', 'silver', 'violet', 'cobalt', 'emerald'].includes(patch.themePreset)) {
+    user.themePreset = patch.themePreset;
+  }
+  if (typeof patch.accentColor === 'string' && /^#[0-9a-f]{6}$/i.test(patch.accentColor)) {
+    user.accentColor = patch.accentColor.toLowerCase();
+  }
+  scheduleSave();
+  return user;
+}
+
+export function recordUserSearch(tgId, query) {
+  const clean = String(query || '').trim().slice(0, 80);
+  if (!clean || /^https?:\/\//i.test(clean)) return;
+  const user = getUser(tgId);
+  user.searchHistory = [clean, ...(user.searchHistory || []).filter((x) => x.toLowerCase() !== clean.toLowerCase())].slice(0, 20);
+  scheduleSave();
+}
+
+export function recordUserPlay(tgId, track) {
+  if (!track || !track.title) return;
+  const user = getUser(tgId);
+  const item = {
+    id: String(track.catalogId || track.id || `tr-${Date.now().toString(36)}`),
+    catalogId: track.catalogId || '',
+    title: String(track.title || 'Трек').slice(0, 120),
+    artist: String(track.artist || 'StevsMedia').slice(0, 120),
+    duration: Math.round(Number(track.duration) || 160),
+    cover: track.cover || track.thumbUrl || '',
+    thumbUrl: track.thumbUrl || track.cover || '',
+    url: track.url || '',
+    source: track.source || 'stevsmedia',
+    audioId: track.audioId || '',
+    ts: Date.now(),
+  };
+  user.recentPlayed = [item, ...(user.recentPlayed || []).filter((x) => x.id !== item.id)].slice(0, 60);
+  user.playHistory.unshift({ id: item.id, artist: item.artist, dur: item.duration, ts: item.ts });
+  if (user.playHistory.length > 1500) user.playHistory = user.playHistory.slice(0, 1500);
+  scheduleSave();
+}
+
+export function toggleUserMiniFavorite(tgId, track) {
+  const user = getUser(tgId);
+  const tid = String(track.catalogId || track.id || '');
+  if (!tid) return { saved: false, list: user.miniFavorites };
+  const exists = user.miniFavorites.some((x) => (x.catalogId || x.id) === tid);
+  if (exists) {
+    user.miniFavorites = user.miniFavorites.filter((x) => (x.catalogId || x.id) !== tid);
+    scheduleSave();
+    return { saved: false, list: user.miniFavorites };
+  }
+  const item = {
+    id: tid,
+    catalogId: track.catalogId || '',
+    title: String(track.title || 'Трек').slice(0, 120),
+    artist: String(track.artist || 'StevsMedia').slice(0, 120),
+    duration: Math.round(Number(track.duration) || 0),
+    cover: track.cover || track.thumbUrl || '',
+    thumbUrl: track.thumbUrl || track.cover || '',
+    url: track.url || '',
+    source: track.source || 'stevsmedia',
+    audioId: track.audioId || '',
+    ts: Date.now(),
+  };
+  user.miniFavorites = [item, ...user.miniFavorites].slice(0, 300);
+  scheduleSave();
+  return { saved: true, list: user.miniFavorites };
+}
+
+export function computeListeningChart30d(tgId) {
+  const user = getUser(tgId);
+  const now = Date.now();
+  const cutoff = now - 30 * 86400000;
+  const recentPlays = (user.playHistory || []).filter((p) => Number(p.ts) >= cutoff);
+  const recentDls = (user.downloads || []).filter((d) => Number(d.ts) >= cutoff);
+  const buckets = new Array(24).fill(0);
+  const bucketSpan = (30 * 86400000) / 24;
+  let totalSec = 0;
+
+  const events = recentPlays.length ? recentPlays : recentDls.map((d) => ({ ts: d.ts, dur: d.duration || 160 }));
+  for (const ev of events) {
+    totalSec += Number(ev.dur) || 150;
+    const idx = Math.max(0, Math.min(23, Math.floor((Number(ev.ts) - cutoff) / bucketSpan)));
+    buckets[idx] += 1;
+  }
+  const totalMinutes = Math.round(totalSec / 60);
+  return {
+    totalPlays: recentPlays.length + recentDls.length,
+    totalMinutes,
+    hours: Math.floor(totalMinutes / 60),
+    remMinutes: totalMinutes % 60,
+    bars: buckets,
+  };
 }
 
 export function findUserByCloudUserId(cloudUserId) {

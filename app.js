@@ -2744,7 +2744,8 @@ function buildCloudSyncMeta(){
     hiddenTracks:getHiddenTracks(),
     weeklySaved:isWeeklySaved(),
     radarSaved:isRadarSaved(),
-    telegramDownloads:getTelegramDownloads().slice(0,150),
+    profileAvatar:(()=>{try{const p=JSON.parse(localStorage.getItem('stevsmedia-user-profile-v1')||'{}');return typeof p.avatar==='string'?p.avatar:'';}catch{return '';}})(),
+    profileDisplayName:(()=>{try{const p=JSON.parse(localStorage.getItem('stevsmedia-user-profile-v1')||'{}');return typeof p.username==='string'?p.username:'';}catch{return '';}})(),
     tombstones:getSyncTombstones(),
     updatedAt:Date.now()
   };
@@ -2850,11 +2851,19 @@ async function loadCloudLibrary(opts={}){
         if(remoteMeta.hiddenTracks&&typeof remoteMeta.hiddenTracks==='object')localStorage.setItem(hiddenTracksKey,JSON.stringify(remoteMeta.hiddenTracks));
         if(typeof remoteMeta.weeklySaved==='boolean')localStorage.setItem(weeklySavedKey,String(remoteMeta.weeklySaved));
         if(typeof remoteMeta.radarSaved==='boolean')localStorage.setItem(radarSavedKey,String(remoteMeta.radarSaved));
-        if(Array.isArray(remoteMeta.telegramDownloads)&&remoteMeta.telegramDownloads.length){
-          localStorage.setItem(telegramDownloadsKey,JSON.stringify(remoteMeta.telegramDownloads.slice(0,200)));
-        }
         if(remoteMeta.telegramUser?.id){
           localStorage.setItem('stevsmedia-linked-tg-v1',JSON.stringify(remoteMeta.telegramUser));
+        }
+        if(remoteMeta.profileAvatar&&/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(remoteMeta.profileAvatar)){
+          try{
+            const p=JSON.parse(localStorage.getItem('stevsmedia-user-profile-v1')||'{}');
+            if(p.avatar!==remoteMeta.profileAvatar){
+              p.avatar=remoteMeta.profileAvatar;
+              if(remoteMeta.profileDisplayName)p.username=remoteMeta.profileDisplayName;
+              localStorage.setItem('stevsmedia-user-profile-v1',JSON.stringify(p));
+              window.dispatchEvent(new CustomEvent('stevsmedia:profile-synced'));
+            }
+          }catch{}
         }
       }
       saveLocalStateOnly();
@@ -2909,16 +2918,19 @@ async function loadCloudLibrary(opts={}){
       if(typeof remoteMeta?.radarSaved==='boolean'&&localStorage.getItem(radarSavedKey)===null){
         localStorage.setItem(radarSavedKey,String(remoteMeta.radarSaved));
       }
-      if(Array.isArray(remoteMeta?.telegramDownloads)&&remoteMeta.telegramDownloads.length){
-        const tgMap=new Map();
-        [...remoteMeta.telegramDownloads,...getTelegramDownloads()].forEach(d=>{
-          const k=d?.catalogId||d?.id;
-          if(k&&!tgMap.has(k))tgMap.set(k,d);
-        });
-        localStorage.setItem(telegramDownloadsKey,JSON.stringify([...tgMap.values()].sort((a,b)=>(Number(b.ts)||0)-(Number(a.ts)||0)).slice(0,200)));
-      }
       if(remoteMeta?.telegramUser?.id){
         localStorage.setItem('stevsmedia-linked-tg-v1',JSON.stringify(remoteMeta.telegramUser));
+      }
+      if(remoteMeta?.profileAvatar&&/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(remoteMeta.profileAvatar)){
+        try{
+          const p=JSON.parse(localStorage.getItem('stevsmedia-user-profile-v1')||'{}');
+          if(p.avatar!==remoteMeta.profileAvatar){
+            p.avatar=remoteMeta.profileAvatar;
+            if(remoteMeta.profileDisplayName)p.username=remoteMeta.profileDisplayName;
+            localStorage.setItem('stevsmedia-user-profile-v1',JSON.stringify(p));
+            window.dispatchEvent(new CustomEvent('stevsmedia:profile-synced'));
+          }
+        }catch{}
       }
 
       const sig=(arr)=>[...arr].sort().join('|');
