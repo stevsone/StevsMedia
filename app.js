@@ -1244,13 +1244,49 @@ function renderHomeRails(){
  }
 
  const name=window.stevsAccountApi?.getProfile?.()?.displayName||cloudUser?.user_metadata?.username||cloudUser?.user_metadata?.display_name||cloudUser?.user_metadata?.name||cloudUser?.email?.split('@')[0];
- $('#personalizedTitle').textContent=name&&name!=='StevsOnE'?`Только для тебя, ${name}`:'Только для тебя';
+ if(!isUserAuthedForViews()){$('#personalizedTitle').textContent='Популярные треки';}else{$('#personalizedTitle').textContent=name&&name!=='StevsOnE'?`Только для тебя, ${name}`:'Только для тебя';}
  $('#personalizedSubtitle').textContent='Любимые треки и персональные подборки';
  renderQuick();
  renderHomeArtists();
 }
+function isUserAuthedForViews(){
+  if(typeof window.isStevsAuthenticated==='function')return window.isStevsAuthenticated();
+  if(cloudUser?.id)return true;
+  try{
+    const raw=JSON.parse(localStorage.getItem('stevsmedia-auth-session')||'null');
+    if(raw?.access_token&&raw?.user?.id)return true;
+  }catch{}
+  return false;
+}
 function renderQuick(){
  const grid=$('#quickGrid');if(!grid)return;
+ const authed=isUserAuthedForViews();
+ const titleEl=$('#personalizedTitle');
+ if(!authed){
+  if(titleEl)titleEl.textContent='Популярные треки';
+  const topTracks=[...importedTracks]
+    .sort((a,b)=>(Number(b.plays)||0)-(Number(a.plays)||0))
+    .slice(0,12);
+  grid.innerHTML=topTracks.map((t,i)=>{
+   const bgStyle=t.cover?`background-image:url('${esc(t.cover)}');background-size:cover;background-position:center`:`background:radial-gradient(circle at 68% 25%,${art[i%art.length][1]}99,transparent 42%),linear-gradient(145deg,${art[i%art.length][0]},#101114)`;
+   return `<article class="quick-card guest-trending-card" data-card-id="${esc(t.id)}">
+    <button class="quick-card-open" data-open-guest-track="${esc(t.id)}" aria-label="Открыть ${esc(t.title)}">
+     <span class="quick-art" style="${bgStyle}">${t.cover?'':`<span class="cover-glyph">${art[i%art.length][2]}</span>`}</span>
+     <b>${esc(t.title)}</b>
+     <small>${esc(t.artist||'StevsMedia')}</small>
+    </button>
+    <button class="quick-play" data-play-guest-track="${esc(t.id)}" aria-label="Воспроизвести ${esc(t.title)}">${playIconSvg}</button>
+   </article>`;
+  }).join('');
+  $$('[data-open-guest-track]',grid).forEach(b=>b.onclick=()=>{openAlbumTrackId=b.dataset.openGuestTrack;setPage('album');});
+  $$('[data-play-guest-track]',grid).forEach(b=>b.onclick=ev=>{ev.stopPropagation();const tr=trackById(b.dataset.playGuestTrack);if(tr)playTrack(tr.id,topTracks);});
+  syncAllContextPlayButtons();
+  return;
+ }
+ if(titleEl){
+  const nm=cloudUser?.user_metadata?.username||cloudUser?.user_metadata?.display_name||cloudUser?.user_metadata?.name||'';
+  titleEl.textContent=nm?`Только для тебя, ${nm}`:'Только для тебя';
+ }
  const favTracks=state.favorites.map(trackById).filter(Boolean);
  const weekly=buildWeeklyDiscoveriesPlaylist();
  const radar=buildReleaseRadarPlaylist();
@@ -2098,6 +2134,18 @@ function rightsClass(track){return track.rightsType==='protected'?'protected':tr
 function rightsBadge(track){return `<button class="rights-badge ${rightsClass(track)}" data-rights-track="${track.id}">${rightsLabel(track)}</button>`;}
 function renderPlaylistNav(){
  const nav=$('#playlistNav');if(!nav)return;
+ const controlsBar=$('.library-controls-bar');
+ const welcomeEl=$('#libraryWelcome');
+ const guestFooterEl=$('#sidebarGuestFooter');
+ const authed=isUserAuthedForViews();
+ if(!authed){
+  if(controlsBar)controlsBar.hidden=true;
+  nav.innerHTML='';
+  if(welcomeEl)welcomeEl.hidden=false;
+  if(guestFooterEl)guestFooterEl.hidden=false;
+  return;
+ }
+ if(guestFooterEl)guestFooterEl.hidden=true;
  const savedRelIds=getSavedReleases();
  const isExpandedGrid=document.body.classList.contains('sidebar-expanded');
  const artistItems=[...followedArtists()].map(name=>{const prof=findArtistProfile(name);const track=allTracks().find(t=>String(t.artist||'').split(/,\s*/).includes(name));return {type:'artist',pinKey:`artist:${name}`,name,subtitle:'Исполнитель',track:prof?.avatar?{...(track||{}),cover:prof.avatar}:track};});
@@ -2112,7 +2160,6 @@ function renderPlaylistNav(){
  const tgPl=getTelegramDownloads().length?buildTelegramDownloadsPlaylist():null;
  const tgItem=tgPl?[{type:'playlist',pinKey:`playlist:${telegramDownloadsId}`,name:'Скачанное в Telegram',subtitle:`Telegram · ${trackCountLabel(tgPl.trackIds.length)}`,playlist:tgPl,track:{cover:tgPl.cover||''}}]:[];
  const totalLibraryCount=favItems.length+tgItem.length+weeklyItem.length+radarItem.length+plItems.length+relItems.length+artistItems.length;
- const controlsBar=$('.library-controls-bar');
  if(controlsBar)controlsBar.hidden=totalLibraryCount===0;
  let items;
  if(libraryTab==='artists'){
@@ -2130,7 +2177,6 @@ function renderPlaylistNav(){
  items=[...items.filter(x=>pinnedSet.has(x.pinKey)),...items.filter(x=>!pinnedSet.has(x.pinKey))];
  nav.dataset.view=isExpandedGrid?'grid':libraryView;nav.dataset.tab=libraryTab;
  const showWelcome=!items.length&&!query&&libraryTab!=='artists';
- const welcomeEl=$('#libraryWelcome');
  if(welcomeEl)welcomeEl.hidden=!showWelcome;
  const pinSvg='<svg class="library-pin-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3l5 5-2 2-2.2-.8-3.8 3.8.7 4.3-1.4 1.4-4-4-4.8 4.8-1-1 4.8-4.8-4-4 1.4-1.4 4.3.7L14.8 7 14 4.8z"></path></svg>';
  const emptyText=query?'Ничего не найдено':libraryTab==='artists'?'Подпишись на исполнителей, чтобы они появились здесь':'';
@@ -2940,6 +2986,7 @@ $$('[data-playlist]').forEach(b=>b.onclick=()=>playTrack(allTracks()[0].id));
 let homeActiveTab='all';
 
 function isYearRecapPillAllowed(){
+  if(!isUserAuthedForViews())return false;
   const now=new Date();
   const inSeason=typeof window.isYearRecapSeasonActive==='function'
     ? window.isYearRecapSeasonActive(now)
@@ -2947,6 +2994,15 @@ function isYearRecapPillAllowed(){
   const enabled=typeof window.stevsIsRecapEnabled==='function'?window.stevsIsRecapEnabled():true;
   return inSeason&&enabled;
 }
+window.stevsRefreshGuestViews=()=>{
+  renderPlaylistNav();
+  renderQuick();
+  renderQuickAccess();
+  syncHomeRecapPillVisibility();
+};
+$('#welcomeExploreArtists')?.addEventListener('click',()=>{
+  setPage('browse');
+});
 
 function renderHomeNewYearBanner(){
   const banner=$('#homeNewYearBanner');

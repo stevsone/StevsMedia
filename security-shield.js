@@ -36,6 +36,9 @@
     'stevsmedia-recently-played-v1',
     'stevsmedia-recent-v1',
     'stevsmedia-auth-code-verifier',
+    'stevsmedia-linked-tg-v1',
+    'stevsmedia-telegram-downloads-v1',
+    'stevsmedia-friends-v1',
     'supabase.auth.token'
   ];
 
@@ -100,6 +103,19 @@
           delete cfg.clientSecret;
           delete cfg.client_secret;
           localStorage.setItem('stevsmedia-google-oauth-v1', JSON.stringify(cfg));
+        }
+      }
+      // Guard Telegram Bot API URL against rogue plaintext HTTP exfiltration endpoints
+      const botApi = localStorage.getItem('stevsmedia-tg-api-url-v1');
+      if (botApi) {
+        try {
+          const parsed = new URL(botApi);
+          const isLocal = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
+          if (!(parsed.protocol === 'https:' || (parsed.protocol === 'http:' && isLocal))) {
+            localStorage.removeItem('stevsmedia-tg-api-url-v1');
+          }
+        } catch {
+          localStorage.removeItem('stevsmedia-tg-api-url-v1');
         }
       }
     } catch {}

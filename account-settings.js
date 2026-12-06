@@ -295,6 +295,7 @@
       const strip = $('#connectActiveStrip');
       if (strip) strip.hidden = true;
     }
+    window.stevsRefreshGuestViews?.();
   }
   window.syncGuestAuthUI = syncGuestAuthUI;
 
@@ -516,8 +517,12 @@
     }
     const title = $('#personalizedTitle');
     if (title) {
-      const name = userProfile.signedIn ? getDisplayName() : '';
-      title.textContent = name ? `Только для тебя, ${name}` : 'Только для тебя';
+      if (!isStevsAuthenticated()) {
+        title.textContent = 'Популярные треки';
+      } else {
+        const name = userProfile.signedIn ? getDisplayName() : '';
+        title.textContent = name ? `Только для тебя, ${name}` : 'Только для тебя';
+      }
     }
   }
 
@@ -1418,34 +1423,66 @@
   }
 
   /* -------------------------------------------------------------------------
-   * 3B. RICH DARK GLASS FRIENDS & COMMUNITY INVITE MODAL (Photo 1)
+   * 3B. SPOTIFY-STYLE FRIENDS LISTENING ACTIVITY & ID/EMAIL MODAL
    * ------------------------------------------------------------------------- */
-  let friendsShowQr = false;
-
-  function getPersonalInviteLink() {
-    const handle = String(getDisplayName() || 'stevsone')
-      .toLowerCase()
-      .replace(/[^a-z0-9_-]/g, '') || 'stevsone';
-    let code = localStorage.getItem('stevsmedia-invite-code-v1');
-    if (!code) {
-      code = Math.random().toString(36).slice(2, 6).toUpperCase();
-      try { localStorage.setItem('stevsmedia-invite-code-v1', code); } catch {}
-    }
-    return `https://stevsmedia.app/invite/@${handle}-${code}`;
+  function getMyStevsMediaId() {
+    const key = 'stevsmedia-friend-id-v1';
+    try {
+      const existing = localStorage.getItem(key);
+      if (existing && /^SM-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(existing)) return existing;
+    } catch {}
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const rand = (len) => {
+      const bytes = new Uint8Array(len);
+      if (typeof crypto !== 'undefined' && crypto.getRandomValues) crypto.getRandomValues(bytes);
+      else for (let i = 0; i < len; i++) bytes[i] = Math.floor(Math.random() * 256);
+      let out = '';
+      for (let i = 0; i < len; i++) out += chars[bytes[i] % chars.length];
+      return out;
+    };
+    const fresh = `SM-${rand(4)}-${rand(4)}`;
+    try { localStorage.setItem(key, fresh); } catch {}
+    return fresh;
   }
 
   function renderFriendsModal() {
     const body = $('#friendsDialogBody');
     if (!body) return;
-    const inviteUrl = getPersonalInviteLink();
-    const qrSvg = friendsShowQr && typeof window.stevsGenerateQrSvg === 'function'
-      ? window.stevsGenerateQrSvg(inviteUrl, 168)
-      : '';
+    const myId = getMyStevsMediaId();
+    const sharingOn = Boolean(appPrefs.shareListeningActivity) && !appPrefs.privateSession;
+
+    const skeletonHtml = `
+      <div class="friends-activity-hero">
+        <p class="friends-activity-lead">Хочешь, чтобы друзья и подписчики видели, что ты сейчас слушаешь?</p>
+        <div class="friends-activity-skeleton" aria-hidden="true">
+          <div class="fa-skel-row">
+            <span class="fa-skel-avatar"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8.5" r="3.5"></circle><path d="M5.5 19.5a6.5 6.5 0 0 1 13 0"></path></svg><i class="fa-skel-dot online"></i></span>
+            <span class="fa-skel-lines"><b style="width:74%"></b><em style="width:52%"></em><em style="width:40%"></em></span>
+          </div>
+          <div class="fa-skel-row">
+            <span class="fa-skel-avatar"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8.5" r="3.5"></circle><path d="M5.5 19.5a6.5 6.5 0 0 1 13 0"></path></svg><i class="fa-skel-dot online"></i></span>
+            <span class="fa-skel-lines"><b style="width:66%"></b><em style="width:48%"></em><em style="width:36%"></em></span>
+          </div>
+          <div class="fa-skel-row">
+            <span class="fa-skel-avatar"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8.5" r="3.5"></circle><path d="M5.5 19.5a6.5 6.5 0 0 1 13 0"></path></svg></span>
+            <span class="fa-skel-lines"><b style="width:58%"></b><em style="width:44%"></em><em style="width:32%"></em></span>
+          </div>
+        </div>
+        <p class="friends-activity-note">В настройках включи параметр «История прослушивания». Отключить этот параметр можно в любое время в Настройках.</p>
+        <div class="friends-activity-cta-row">
+          <button type="button" class="friends-settings-cta" id="friendsOpenSettingsBtn">Настройки</button>
+          <label class="friends-inline-toggle" for="friendsQuickShareToggle">
+            <span>${sharingOn ? 'Вкл' : 'Выкл'}</span>
+            <input type="checkbox" id="friendsQuickShareToggle" ${sharingOn ? 'checked' : ''}>
+            <span class="st-switch" aria-hidden="true"></span>
+          </label>
+        </div>
+      </div>`;
 
     const friendsHtml = friendsList.length
       ? `<div class="friends-list-section">
           <div class="friends-list-head">
-            <span>Приглашённые друзья</span>
+            <span>Друзья</span>
             <b>${friendsList.length}</b>
           </div>
           <div class="friends-list-rows">
@@ -1454,9 +1491,9 @@
                 <span class="friend-row-avatar">${esc((f.name || '?').slice(0, 1).toUpperCase())}</span>
                 <div class="friend-row-meta">
                   <b>${esc(f.name)}</b>
-                  <small>${esc(f.contact || 'Приглашение отправлено')} · ${esc(f.status || 'Ожидает входа')}</small>
+                  <small>${esc(f.contact || '')} · ${esc(sharingOn ? 'Активность видна' : 'Офлайн')}</small>
                 </div>
-                <span class="friend-status-dot" title="Приглашён"></span>
+                <button type="button" class="friend-share-track-btn" data-share-track-friend="${esc(f.id)}" title="Поделиться текущим треком" aria-label="Поделиться текущим треком">♫</button>
                 <button type="button" class="friend-remove-btn" data-remove-friend="${esc(f.id)}" title="Удалить" aria-label="Удалить">×</button>
               </div>`).join('')}
           </div>
@@ -1464,95 +1501,102 @@
       : '';
 
     body.innerHTML = `
-      <div class="friends-hero-card">
-        <div class="friends-hero-badge" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
-            <circle cx="9" cy="7" r="4"></circle>
-            <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
-            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
-          </svg>
-        </div>
-        <div class="friends-hero-copy">
-          <h3>Твоя музыкальная компания начинается здесь</h3>
-          <p>Отправь личную ссылку другу — вы сможете делиться плейлистами и видеть, какие треки сейчас играют.</p>
-        </div>
+      <div class="friends-id-bar">
+        <span class="friends-id-label">Твой ID: <code data-no-i18n="true">${esc(myId)}</code></span>
+        <button type="button" class="settings-pill-btn" id="friendsCopyMyIdBtn">Копировать</button>
       </div>
 
-      <div class="friends-link-card">
-        <span class="friends-label">Личная ссылка-приглашение</span>
-        <div class="friends-link-row">
-          <code class="friends-url-code" id="friendsInviteUrlCode">${esc(inviteUrl)}</code>
-          <button type="button" class="auth-primary-btn small" id="friendsCopyBtn">Копировать</button>
-        </div>
-        <div class="friends-share-actions">
-          <button type="button" class="friends-chip-btn" id="friendsToggleQrBtn">
-            <span>${friendsShowQr ? 'Скрыть QR-код' : 'Показать QR-код'}</span>
-          </button>
-          <button type="button" class="friends-chip-btn" id="friendsShareTgBtn">
-            <span>Отправить в Telegram ↗</span>
-          </button>
-        </div>
-        ${friendsShowQr ? `
-          <div class="friends-qr-drawer">
-            <div class="auth-qr-frame friends-qr-box">
-              ${qrSvg}
-              <span class="auth-qr-center-badge" aria-hidden="true"><img src="./assets/sm-logo.svg" alt=""></span>
-            </div>
-            <small>Друг может просто навести камеру телефона, чтобы присоединиться к тебе в StevsMedia.</small>
-          </div>` : ''}
-      </div>
+      ${!friendsList.length || !sharingOn ? skeletonHtml : ''}
 
       <form class="friends-invite-form" id="friendsDirectForm">
-        <span class="friends-label">Пригласить по нику или e-mail</span>
+        <span class="friends-label">Добавить друга по ID или e-mail</span>
         <div class="friends-invite-input-row">
-          <input id="friendInviteInput" type="text" maxlength="64" required placeholder="@username или friend@gmail.com">
-          <button type="submit" class="settings-pill-btn friends-send-btn">Пригласить</button>
+          <input id="friendInviteInput" type="text" maxlength="64" required placeholder="SM-XXXX-XXXX или friend@gmail.com" autocomplete="off">
+          <button type="submit" class="settings-pill-btn friends-send-btn">Добавить</button>
         </div>
       </form>
 
       ${friendsHtml}`;
 
-    body.querySelector('#friendsCopyBtn')?.addEventListener('click', async e => {
+    body.querySelector('#friendsCopyMyIdBtn')?.addEventListener('click', async e => {
       const btn = e.currentTarget;
       try {
-        await navigator.clipboard.writeText(inviteUrl);
-        btn.textContent = 'Скопировано ✓';
-        toast('Ссылка-приглашение скопирована!');
-        setTimeout(() => { if (btn.isConnected) btn.textContent = 'Копировать'; }, 1800);
+        await navigator.clipboard.writeText(myId);
+        btn.textContent = '✓';
+        toast(`ID скопирован: ${myId}`);
+        setTimeout(() => { if (btn.isConnected) btn.textContent = 'Копировать'; }, 1600);
       } catch {
-        toast(inviteUrl);
+        toast(myId);
       }
     });
 
-    body.querySelector('#friendsToggleQrBtn')?.addEventListener('click', () => {
-      friendsShowQr = !friendsShowQr;
+    body.querySelector('#friendsOpenSettingsBtn')?.addEventListener('click', () => {
+      $('#friendsDialog')?.close();
+      if (typeof setPage === 'function') setPage('settings');
+      setTimeout(() => {
+        document.getElementById('st-sec-privacy')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 120);
+    });
+
+    body.querySelector('#friendsQuickShareToggle')?.addEventListener('change', e => {
+      appPrefs.shareListeningActivity = Boolean(e.currentTarget.checked);
+      if (appPrefs.shareListeningActivity && appPrefs.privateSession) {
+        appPrefs.privateSession = false;
+      }
+      savePrefs();
       renderFriendsModal();
+      toast(appPrefs.shareListeningActivity ? 'История прослушивания включена' : 'История прослушивания скрыта');
     });
 
-    body.querySelector('#friendsShareTgBtn')?.addEventListener('click', () => {
-      const text = encodeURIComponent(`Залетай ко мне в StevsMedia — слушаем музыку вместе!`);
-      const url = `https://t.me/share/url?url=${encodeURIComponent(inviteUrl)}&text=${text}`;
-      if (window.stevsmediaDesktop?.openExternal) window.stevsmediaDesktop.openExternal(url);
-      else window.open(url, '_blank', 'noopener');
-    });
-
-    body.querySelector('#friendsDirectForm')?.addEventListener('submit', async e => {
+    body.querySelector('#friendsDirectForm')?.addEventListener('submit', e => {
       e.preventDefault();
       const raw = ($('#friendInviteInput')?.value || '').trim();
       if (!raw) return;
-      const cleanName = raw.replace(/^@/, '').split('@')[0] || raw;
+      const isSmId = /^SM-[A-Z0-9]{4}-[A-Z0-9]{4}$/i.test(raw);
+      const isEmail = /^[^\s@]{1,64}@[^\s@]{1,120}\.[^\s@]{2,}$/.test(raw);
+      const isHandle = /^@?[a-zA-Z0-9._-]{3,32}$/.test(raw);
+      if (!isSmId && !isEmail && !isHandle) {
+        toast('Введи корректный StevsMedia ID (SM-XXXX-XXXX) или e-mail.');
+        return;
+      }
+      const normContact = isSmId ? raw.toUpperCase() : raw.toLowerCase();
+      if (normContact === myId) {
+        toast('Это твой собственный ID.');
+        return;
+      }
+      if (friendsList.some(f => String(f.contact || '').toLowerCase() === normContact.toLowerCase())) {
+        toast('Этот друг уже добавлен.');
+        return;
+      }
+      const cleanName = isSmId
+        ? normContact
+        : isEmail
+          ? normContact.split('@')[0]
+          : raw.replace(/^@/, '');
       friendsList.unshift({
         id: `fr_${Date.now().toString(36)}`,
-        name: cleanName,
-        contact: raw,
-        status: 'Приглашение отправлено',
+        name: cleanName.slice(0, 40),
+        contact: normContact,
+        status: 'Добавлен',
         invitedAt: new Date().toISOString()
       });
       saveFriendsList();
-      try { await navigator.clipboard.writeText(inviteUrl); } catch {}
-      toast(`Приглашение для ${cleanName} создано (ссылка скопирована)`);
+      toast(`Друг ${cleanName} добавлен!`);
       renderFriendsModal();
+    });
+
+    body.querySelectorAll('[data-share-track-friend]').forEach(btn => {
+      btn.onclick = async () => {
+        const snap = window.stevsPlayerApi?.getSnapshot?.();
+        const tr = snap?.track;
+        const msg = tr ? `Слушаю сейчас в StevsMedia: ${tr.artist} — ${tr.title}` : `Мой StevsMedia ID: ${myId}`;
+        try {
+          await navigator.clipboard.writeText(msg);
+          toast('Трек скопирован для отправки другу!');
+        } catch {
+          toast(msg);
+        }
+      };
     });
 
     body.querySelectorAll('[data-remove-friend]').forEach(btn => {
@@ -1565,7 +1609,6 @@
   }
 
   window.openFriendsModal = () => {
-    friendsShowQr = false;
     renderFriendsModal();
     const dlg = $('#friendsDialog');
     if (dlg && !dlg.open) dlg.showModal();
@@ -2728,10 +2771,13 @@
         </span>
       </span>`;
 
+    const langs = window.StevsI18n?.LANGUAGES || [{ code: 'ru', native: 'Русский', name: 'Русский' }];
+    const activeLang = window.StevsI18n?.getLang?.() || 'ru';
+
     root.innerHTML = `
       <div class="settings-page-wrap settings-studio-v2">
         <header class="settings-top-header">
-          <div>
+          <div class="settings-top-titles">
             <p class="eyebrow">STEVSMEDIA · СТУДИЯ НАСТРОЕК</p>
             <h1>Настройки</h1>
           </div>
@@ -2741,22 +2787,8 @@
           </label>
         </header>
 
-        <nav class="settings-nav-bar" aria-label="Разделы настроек">
-          <div class="settings-nav-track" id="settingsNavTrack">
-            <button type="button" class="settings-nav-pill active" data-st-jump="st-sec-account">Аккаунт</button>
-            <button type="button" class="settings-nav-pill" data-st-jump="st-sec-appearance">Оформление</button>
-            <button type="button" class="settings-nav-pill" data-st-jump="st-sec-scale">Масштаб</button>
-            <button type="button" class="settings-nav-pill" data-st-jump="st-sec-audio">Звук</button>
-            <button type="button" class="settings-nav-pill" data-st-jump="st-sec-eq">Эквалайзер</button>
-            <button type="button" class="settings-nav-pill" data-st-jump="st-sec-library">Медиатека</button>
-            <button type="button" class="settings-nav-pill" data-st-jump="st-sec-privacy">Приватность</button>
-            <button type="button" class="settings-nav-pill" data-st-jump="st-sec-storage">Хранилище</button>
-          </div>
-          <button type="button" class="settings-nav-arrow" id="settingsNavNext" aria-label="Прокрутить разделы вправо" title="Дальше">→</button>
-        </nav>
-
         <!-- 1. ACCOUNT & CONNECT -->
-        <section class="settings-card settings-card-hero" id="st-sec-account" data-st-group="account" data-settings-section="аккаунт вход профиль google connect устройства регистрация">
+        <section class="settings-card settings-card-hero" id="st-sec-account" data-st-group="account" data-settings-section="аккаунт вход профиль google connect устройства регистрация telegram код">
           <div class="settings-card-head">
             <div class="st-card-title-group">
               <span class="st-card-icon">${stIcons.account}</span>
@@ -2805,6 +2837,31 @@
             <div class="settings-row-actions">
               <button type="button" class="settings-pill-btn st-shield-panic-btn" id="stShieldPanicBtn" ${userProfile.signedIn ? '' : 'disabled'}>Экстренный выход со всех устройств</button>
             </div>
+          </div>
+        </section>
+
+        <!-- 1B. LANGUAGE (12 LANGUAGES) -->
+        <section class="settings-card" id="st-sec-language" data-st-group="language" data-settings-section="язык language перевод русский english deutsch français español polski türkçe 日本語 한국어 українська italiano português">
+          <div class="st-card-title-group">
+            <span class="st-card-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"></circle><path d="M3.5 12h17M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18"></path></svg></span>
+            <div>
+              <h2>Язык интерфейса</h2>
+              <p class="st-card-sub">Выбери язык приложения — переводится весь интерфейс</p>
+            </div>
+          </div>
+
+          <div class="settings-row">
+            <div>
+              <b>Язык интерфейса</b>
+              <small>Доступно 12 языков · сохраняется автоматически</small>
+            </div>
+            <select class="settings-select" id="stLanguageSelect" data-no-i18n="true" aria-label="Язык интерфейса">
+              ${langs.map(l => `<option value="${esc(l.code)}" ${l.code === activeLang ? 'selected' : ''}>${esc(l.native)} (${esc(l.code.toUpperCase())})</option>`).join('')}
+            </select>
+          </div>
+
+          <div class="st-lang-pills" id="stLangPills" data-no-i18n="true">
+            ${langs.map(l => `<button type="button" class="st-lang-chip ${l.code === activeLang ? 'selected' : ''}" data-st-lang="${esc(l.code)}">${esc(l.native)}</button>`).join('')}
           </div>
         </section>
 
@@ -3091,6 +3148,15 @@
             <span class="st-switch" aria-hidden="true"></span>
           </label>
 
+          <label class="settings-toggle-row" for="stShareListeningActivity">
+            <div>
+              <b>Показывать историю прослушивания друзьям</b>
+              <small>Отключить этот параметр можно в любое время в Настройках.</small>
+            </div>
+            <input type="checkbox" id="stShareListeningActivity" ${appPrefs.shareListeningActivity && !appPrefs.privateSession ? 'checked' : ''}>
+            <span class="st-switch" aria-hidden="true"></span>
+          </label>
+
           <label class="settings-toggle-row" for="stProfilePlaylists">
             <div>
               <b>Показывать плейлисты в профиле</b>
@@ -3178,59 +3244,6 @@
   window.renderSettingsPage = renderSettingsPage;
 
   function wireSettingsEvents(root) {
-    const navTrack = root.querySelector('#settingsNavTrack');
-    const navPills = [...root.querySelectorAll('[data-st-jump]')];
-    const setActivePill = targetId => {
-      navPills.forEach(p => {
-        const active = p.dataset.stJump === targetId;
-        p.classList.toggle('active', active);
-        if (active && navTrack) {
-          const left = p.offsetLeft - Math.max(0, (navTrack.clientWidth - p.offsetWidth) / 2);
-          navTrack.scrollTo({ left, behavior: 'smooth' });
-        }
-      });
-    };
-    navPills.forEach(pill => {
-      pill.onclick = () => {
-        const searchEl = root.querySelector('#settingsSearchInput');
-        if (searchEl && searchEl.value) {
-          searchEl.value = '';
-          root.querySelectorAll('.settings-card').forEach(c => { c.hidden = false; });
-        }
-        const sec = root.querySelector(`#${CSS.escape(pill.dataset.stJump)}`);
-        setActivePill(pill.dataset.stJump);
-        if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      };
-    });
-    root.querySelector('#settingsNavNext')?.addEventListener('click', () => {
-      if (!navTrack) return;
-      const atEnd = navTrack.scrollLeft + navTrack.clientWidth >= navTrack.scrollWidth - 8;
-      navTrack.scrollTo({ left: atEnd ? 0 : navTrack.scrollLeft + 210, behavior: 'smooth' });
-    });
-    const scrollHost = document.querySelector('.main-area');
-    if (scrollHost && navPills.length) {
-      if (window._stSettingsScrollHandler) {
-        scrollHost.removeEventListener('scroll', window._stSettingsScrollHandler);
-      }
-      let rafTick = 0;
-      window._stSettingsScrollHandler = () => {
-        if (!document.querySelector('#page-settings')?.classList.contains('active') || rafTick) return;
-        rafTick = requestAnimationFrame(() => {
-          rafTick = 0;
-          const hostTop = scrollHost.getBoundingClientRect().top + 96;
-          let currentId = navPills[0].dataset.stJump;
-          for (const p of navPills) {
-            const sec = root.querySelector(`#${CSS.escape(p.dataset.stJump)}`);
-            if (sec && !sec.hidden && sec.getBoundingClientRect().top <= hostTop) {
-              currentId = p.dataset.stJump;
-            }
-          }
-          navPills.forEach(p => p.classList.toggle('active', p.dataset.stJump === currentId));
-        });
-      };
-      scrollHost.addEventListener('scroll', window._stSettingsScrollHandler, { passive: true });
-    }
-
     root.querySelector('#settingsSearchInput')?.addEventListener('input', e => {
       const q = e.currentTarget.value.trim().toLocaleLowerCase('ru');
       root.querySelectorAll('.settings-card').forEach(card => {
@@ -3241,6 +3254,24 @@
         const hay = `${card.dataset.settingsSection || ''} ${card.textContent || ''}`.toLocaleLowerCase('ru');
         card.hidden = !hay.includes(q);
       });
+    });
+
+    // Language selector (12 languages)
+    const applyLangPick = (code) => {
+      if (!code || !window.StevsI18n?.setLang(code)) return;
+      root.querySelectorAll('[data-st-lang]').forEach(b => b.classList.toggle('selected', b.dataset.stLang === code));
+      const sel = root.querySelector('#stLanguageSelect');
+      if (sel && sel.value !== code) sel.value = code;
+      const meta = window.StevsI18n.getLanguageMeta(code);
+      toast(`${meta.native} (${meta.code.toUpperCase()})`);
+    };
+    root.querySelector('#stLanguageSelect')?.addEventListener('change', e => applyLangPick(e.currentTarget.value));
+    root.querySelector('#stLangPills')?.addEventListener('click', e => {
+      const btn = e.target?.closest?.('[data-st-lang]');
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      applyLangPick(btn.dataset.stLang);
     });
 
     root.querySelector('#stOpenProfileBtn')?.addEventListener('click', () => setPage('profile'));
@@ -3384,6 +3415,16 @@
       appPrefs.privateSession = e.currentTarget.checked;
       savePrefs();
       toast(appPrefs.privateSession ? 'Приватный режим включён' : 'Приватный режим выключен');
+    });
+    root.querySelector('#stShareListeningActivity')?.addEventListener('change', e => {
+      appPrefs.shareListeningActivity = e.currentTarget.checked;
+      if (appPrefs.shareListeningActivity && appPrefs.privateSession) {
+        appPrefs.privateSession = false;
+        const priv = root.querySelector('#stPrivateSession');
+        if (priv) priv.checked = false;
+      }
+      savePrefs();
+      toast(appPrefs.shareListeningActivity ? 'История прослушивания для друзей включена' : 'История прослушивания скрыта');
     });
     root.querySelector('#stProfilePlaylists')?.addEventListener('change', e => {
       appPrefs.profileShowPlaylists = e.currentTarget.checked;
