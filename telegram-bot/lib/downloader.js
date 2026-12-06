@@ -143,7 +143,13 @@ export async function searchExternal(query, source = 'yt', limit = 8) {
   const parsed = JSON.parse(stdout);
   const entries = Array.isArray(parsed.entries) ? parsed.entries : [];
   return entries
-    .filter((e) => e && (e.url || e.webpage_url || e.id))
+    .filter((e) => {
+      if (!e || !(e.url || e.webpage_url || e.id)) return false;
+      const u = String(e.webpage_url || e.url || '');
+      if (/youtube\.com\/(@|channel\/|c\/|user\/)/i.test(u)) return false;
+      if (source !== 'sc' && !e.duration) return false;
+      return true;
+    })
     .map((e) => {
       const url =
         e.webpage_url ||

@@ -155,27 +155,26 @@ export async function sendAudioFile(chatId, opts) {
   }
 }
 
-export async function setupBotProfile() {
+export async function setupBotProfile(menuWebAppUrl = config.webappUrl) {
   await callApi('setMyCommands', {
     commands: [
-      { command: 'start', description: 'Главное меню и StevsMedia Mini App' },
-      { command: 'search', description: 'Поиск музыки (StevsMedia / YouTube / SoundCloud)' },
-      { command: 'playlists', description: 'Мои плейлисты и синхронизация' },
+      { command: 'start', description: 'Главное меню и загрузчик музыки' },
+      { command: 'search', description: 'Поиск музыки (YouTube / SoundCloud / StevsMedia)' },
+      { command: 'playlists', description: 'Мои плейлисты' },
       { command: 'newplaylist', description: 'Создать новый плейлист' },
-      { command: 'wrapped', description: 'Итоги года 2026 🔥' },
-      { command: 'login', description: 'Войти в StevsMedia через Gmail' },
-      { command: 'sync', description: 'Синхронизировать с StevsMedia (ПК/телефон)' },
-      { command: 'help', description: 'Как скачивать по ссылкам и поиску' },
+      { command: 'login', description: 'Связать аккаунт StevsMedia (Gmail)' },
+      { command: 'sync', description: 'Синхронизировать с StevsMedia' },
+      { command: 'help', description: 'Инструкция по скачиванию' },
     ],
   });
 
-  // Sets the bottom-left blue Menu Button inside Telegram chat (like TgSound in Photo 1!)
-  if (/^https:\/\//i.test(config.webappUrl)) {
+  // Sets the bottom-left blue Menu Button inside Telegram chat
+  if (/^https:\/\//i.test(menuWebAppUrl)) {
     await callApi('setChatMenuButton', {
       menu_button: {
         type: 'web_app',
         text: 'StevsMedia',
-        web_app: { url: config.webappUrl },
+        web_app: { url: menuWebAppUrl },
       },
     });
   }

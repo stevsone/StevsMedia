@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { config } from './lib/env.js';
 import {
   formatDuration,
@@ -11,7 +12,6 @@ import {
 } from './lib/catalog.js';
 import {
   addTrackToUserPlaylist,
-  computeYearWrapped,
   createUserPlaylist,
   deleteUserPlaylist,
   flushDbNow,
@@ -50,11 +50,73 @@ if (!config.botToken) {
   process.exit(1);
 }
 
-const activeDownloadsByChat = new Set();
+// ---------------------------------------------------------------------------
+// Single-Instance Lock + Strict Deduplication (prevents any duplicate posts!)
+// ---------------------------------------------------------------------------
+const PID_FILE = path.join(config.dataDir, 'bot.pid');
+
+function acquireSingleInstanceLock() {
+  try {
+    if (fs.existsSync(PID_FILE)) {
+      const oldPid = Number(fs.readFileSync(PID_FILE, 'utf8').trim());
+      if (oldPid && oldPid !== process.pid) {
+        try {
+          process.kill(oldPid, 'SIGTERM');
+        } catch {}
+      }
+    }
+    fs.writeFileSync(PID_FILE, String(process.pid), 'utf8');
+  } catch {}
+}
+
+function releaseSingleInstanceLock() {
+  try {
+    if (fs.existsSync(PID_FILE) && Number(fs.readFileSync(PID_FILE, 'utf8').trim()) === process.pid) {
+      fs.unlinkSync(PID_FILE);
+    }
+  } catch {}
+}
+
+const processedUpdates = new Set();
+const inFlightCallbacks = new Set();
+const recentCallbacks = new Map(); // key -> timestamp
+const inFlightMessages = new Set();
+const recentChatCommands = new Map(); // chatId:text -> timestamp
+const activeBatchByChat = new Set();
+const activeTrackDelivery = new Set(); // chatId:sig
+
+function markUpdateProcessed(updateId) {
+  if (processedUpdates.has(updateId)) return false;
+  processedUpdates.add(updateId);
+  if (processedUpdates.size > 1000) {
+    const first = processedUpdates.values().next().value;
+    if (first !== undefined) processedUpdates.delete(first);
+  }
+  return true;
+}
+
+function checkCooldown(map, key, ms = 2400) {
+  const now = Date.now();
+  const prev = map.get(key) || 0;
+  if (now - prev < ms) return false;
+  map.set(key, now);
+  if (map.size > 600) {
+    for (const [k, ts] of map.entries()) {
+      if (now - ts > 15000) map.delete(k);
+    }
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Live WebApp URL & Optional Cloudflare Quick Tunnel for instant Mini App API
+// ---------------------------------------------------------------------------
+let liveApiUrl = config.apiPublicUrl || '';
+let tunnelChild = null;
 
 function buildWebAppUrl(params = {}) {
   const u = new URL(config.webappUrl);
-  if (config.apiPublicUrl) u.searchParams.set('api', config.apiPublicUrl);
+  if (liveApiUrl) u.searchParams.set('api', liveApiUrl);
   u.searchParams.set('bot', config.botUsername);
   for (const [k, v] of Object.entries(params)) {
     if (v !== undefined && v !== null && String(v) !== '') {
@@ -68,6 +130,61 @@ function webAppButton(text, params = {}) {
   return { text, web_app: { url: buildWebAppUrl(params) } };
 }
 
+function startQuickTunnel() {
+  return new Promise((resolve) => {
+    if (liveApiUrl || !config.autoTunnel) {
+      resolve(liveApiUrl);
+      return;
+    }
+    if (!config.cloudflaredPath || !fs.existsSync(config.cloudflaredPath)) {
+      resolve('');
+      return;
+    }
+
+    let settled = false;
+    const finish = (url) => {
+      if (settled) return;
+      settled = true;
+      resolve(url || '');
+    };
+
+    try {
+      const child = spawn(
+        config.cloudflaredPath,
+        ['tunnel', '--url', `http://127.0.0.1:${config.port}`, '--no-autoupdate', '--protocol', 'http2'],
+        { stdio: ['ignore', 'pipe', 'pipe'] }
+      );
+      tunnelChild = child;
+
+      const onData = (chunk) => {
+        const line = chunk.toString('utf8');
+        const m = line.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
+        if (m) {
+          liveApiUrl = m[0];
+          console.log(`🚀 Live Mini App HTTPS tunnel ready -> ${liveApiUrl}`);
+          void setupBotProfile(buildWebAppUrl({ tab: 'download' })).catch(() => {});
+          finish(liveApiUrl);
+        }
+      };
+
+      child.stdout.on('data', onData);
+      child.stderr.on('data', onData);
+      child.on('error', () => finish(''));
+      child.on('exit', () => {
+        if (tunnelChild === child) tunnelChild = null;
+        finish('');
+      });
+
+      setTimeout(() => finish(liveApiUrl), 12000);
+    } catch {
+      finish('');
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Audio Delivery Helpers
+// ---------------------------------------------------------------------------
 function trackCaption(title, artist, sourceLabel) {
   return `🎵 <b>${escHtml(title)}</b> — ${escHtml(artist)}\n<i>${escHtml(sourceLabel)} · @${escHtml(config.botUsername)}</i>`;
 }
@@ -78,7 +195,7 @@ function buildTrackAudioMarkup(trackPayload) {
     inline_keyboard: [
       [
         { text: '➕ В плейлист', callback_data: `ap:${tok}` },
-        webAppButton('🎧 StevsMedia', { q: trackPayload.title }),
+        webAppButton('⬇️ Загрузчик', { q: trackPayload.title }),
       ],
     ],
   };
@@ -86,22 +203,26 @@ function buildTrackAudioMarkup(trackPayload) {
 
 async function deliverCatalogTrack(chatId, tgId, track) {
   if (!track) {
-    await sendMessage(chatId, '❌ Трек не найден в каталоге StevsMedia.');
+    await sendMessage(chatId, '❌ Трек не найден в каталоге.');
     return false;
   }
-  const cacheKey = `cat:${track.id}`;
-  const cachedId = getCachedFileId(cacheKey);
-  const trackPayload = {
-    title: track.title,
-    artist: track.artist,
-    duration: track.duration,
-    source: 'stevsmedia',
-    catalogId: track.id,
-    url: '',
-  };
+  const deliveryKey = `${chatId}:cat:${track.id}`;
+  if (activeTrackDelivery.has(deliveryKey)) return false;
+  activeTrackDelivery.add(deliveryKey);
 
-  await sendChatAction(chatId, 'upload_voice');
   try {
+    const cacheKey = `cat:${track.id}`;
+    const cachedId = getCachedFileId(cacheKey);
+    const trackPayload = {
+      title: track.title,
+      artist: track.artist,
+      duration: track.duration,
+      source: 'stevsmedia',
+      catalogId: track.id,
+      url: '',
+    };
+
+    await sendChatAction(chatId, 'upload_voice');
     const sent = await sendAudioFile(chatId, {
       fileId: cachedId || undefined,
       filePath: cachedId ? undefined : track.audioPath,
@@ -109,73 +230,71 @@ async function deliverCatalogTrack(chatId, tgId, track) {
       title: track.title,
       performer: track.artist,
       duration: track.duration,
-      caption: trackCaption(track.title, track.artist, 'StevsMedia Catalog'),
+      caption: trackCaption(track.title, track.artist, 'StevsMedia'),
       reply_markup: buildTrackAudioMarkup({ ...trackPayload, fileId: cachedId || '' }),
     });
     const newFileId = sent?.audio?.file_id;
-    if (newFileId) {
-      setCachedFileId(cacheKey, newFileId);
-    }
+    if (newFileId) setCachedFileId(cacheKey, newFileId);
     recordDownload(tgId, trackPayload);
     return true;
   } catch (err) {
     await sendMessage(chatId, `⚠️ Не удалось отправить «${escHtml(track.title)}»: ${escHtml(err.message)}`);
     return false;
+  } finally {
+    setTimeout(() => activeTrackDelivery.delete(deliveryKey), 1500);
   }
 }
 
 async function deliverExternalUrl(chatId, tgId, url, fallbackMeta = {}, statusMsgId = null) {
   const normKey = `url:${crypto.createHash('sha1').update(String(url).trim()).digest('hex')}`;
-  const cachedId = getCachedFileId(normKey);
-  const platform = detectPlatform(url);
+  const deliveryKey = `${chatId}:${normKey}`;
+  if (activeTrackDelivery.has(deliveryKey)) return false;
+  activeTrackDelivery.add(deliveryKey);
 
-  if (cachedId) {
-    const trackPayload = {
-      title: fallbackMeta.title || 'Трек',
-      artist: fallbackMeta.artist || platform.label,
-      duration: fallbackMeta.duration || 0,
-      source: platform.id,
-      url,
-      fileId: cachedId,
-    };
-    await sendChatAction(chatId, 'upload_voice');
-    await sendAudioFile(chatId, {
-      fileId: cachedId,
-      title: trackPayload.title,
-      performer: trackPayload.artist,
-      duration: trackPayload.duration,
-      caption: trackCaption(trackPayload.title, trackPayload.artist, `${platform.label} · ⚡ кэш`),
-      reply_markup: buildTrackAudioMarkup(trackPayload),
-    });
-    recordDownload(tgId, trackPayload);
-    if (statusMsgId) await deleteMessage(chatId, statusMsgId);
-    return true;
-  }
-
-  let msgId = statusMsgId;
-  if (!msgId) {
-    const m = await sendMessage(
-      chatId,
-      `⏳ Скачиваю аудио с <b>${escHtml(platform.label)}</b>…\n<i>Конвертирую в MP3 + обложка</i>`
-    );
-    msgId = m?.message_id || null;
-  } else {
-    await editMessageText(
-      chatId,
-      msgId,
-      `⏳ Скачиваю аудио с <b>${escHtml(platform.label)}</b>…\n<i>Конвертирую в MP3 + обложка</i>`
-    );
-  }
-
-  await sendChatAction(chatId, 'upload_voice');
   let dl = null;
   try {
+    const cachedId = getCachedFileId(normKey);
+    const platform = detectPlatform(url);
+
+    if (cachedId) {
+      const trackPayload = {
+        title: fallbackMeta.title || 'Трек',
+        artist: fallbackMeta.artist || platform.label,
+        duration: fallbackMeta.duration || 0,
+        source: platform.id,
+        url,
+        fileId: cachedId,
+      };
+      await sendChatAction(chatId, 'upload_voice');
+      await sendAudioFile(chatId, {
+        fileId: cachedId,
+        title: trackPayload.title,
+        performer: trackPayload.artist,
+        duration: trackPayload.duration,
+        caption: trackCaption(trackPayload.title, trackPayload.artist, `${platform.label} · ⚡ кэш`),
+        reply_markup: buildTrackAudioMarkup(trackPayload),
+      });
+      recordDownload(tgId, trackPayload);
+      if (statusMsgId) await deleteMessage(chatId, statusMsgId);
+      return true;
+    }
+
+    let msgId = statusMsgId;
+    const dlNotice = `⏳ Скачиваю аудио с <b>${escHtml(platform.label)}</b>…\n<i>Конвертирую в MP3 + обложка</i>`;
+    if (!msgId) {
+      const m = await sendMessage(chatId, dlNotice);
+      msgId = m?.message_id || null;
+    } else {
+      await editMessageText(chatId, msgId, dlNotice);
+    }
+
+    await sendChatAction(chatId, 'upload_voice');
     dl = await downloadAudioMp3(url, fallbackMeta);
     if (msgId) {
       await editMessageText(
         chatId,
         msgId,
-        `📤 Отправляю в Telegram: <b>${escHtml(dl.title)}</b> — ${escHtml(dl.artist)}…`
+        `📤 Отправляю MP3: <b>${escHtml(dl.title)}</b> — ${escHtml(dl.artist)}…`
       );
     }
     const trackPayload = {
@@ -201,27 +320,35 @@ async function deliverExternalUrl(chatId, tgId, url, fallbackMeta = {}, statusMs
     return true;
   } catch (err) {
     const errText = `❌ Не удалось скачать аудио:\n<code>${escHtml(String(err.message || err).slice(0, 320))}</code>`;
-    if (msgId) await editMessageText(chatId, msgId, errText);
+    if (statusMsgId) await editMessageText(chatId, statusMsgId, errText);
     else await sendMessage(chatId, errText);
     return false;
   } finally {
     dl?.cleanup?.();
+    setTimeout(() => activeTrackDelivery.delete(deliveryKey), 1500);
   }
 }
 
-async function renderSearchResults(chatId, query, source = 'auto', editMsgId = null) {
+// ---------------------------------------------------------------------------
+// Search, URL Handling & Clean Downloader-First Menus
+// ---------------------------------------------------------------------------
+async function renderSearchResults(chatId, query, source = 'yt', editMsgId = null) {
   const cleanQ = String(query || '').trim();
   if (!cleanQ) {
-    await sendMessage(chatId, '🔎 Напиши название трека или артиста (например, <code>Gta QMIIR</code> или <code>BONES HDMI</code>) либо просто пришли ссылку с YouTube / YouTube Music / SoundCloud.');
+    await sendMessage(
+      chatId,
+      '🔎 Напиши название трека или артиста (например: <code>Kordhell Murder</code>, <code>Gta QMIIR</code>, <code>BONES HDMI</code>) — или скинь ссылку с YouTube / YouTube Music / SoundCloud.'
+    );
     return;
   }
 
   let activeSource = source;
   let items = [];
 
-  if (activeSource === 'auto' || activeSource === 'sm') {
+  if (activeSource === 'auto') {
+    // Check StevsMedia catalog first for exact hits (e.g. Gta QMIIR / BONES), otherwise default straight to YouTube!
     const smHits = searchCatalog(cleanQ, 8);
-    if (smHits.length > 0 || activeSource === 'sm') {
+    if (smHits.length > 0) {
       activeSource = 'sm';
       items = smHits.map((t) => ({
         kind: 'catalog',
@@ -234,6 +361,15 @@ async function renderSearchResults(chatId, query, source = 'auto', editMsgId = n
     } else {
       activeSource = 'yt';
     }
+  } else if (activeSource === 'sm') {
+    items = searchCatalog(cleanQ, 8).map((t) => ({
+      kind: 'catalog',
+      id: t.id,
+      title: t.title,
+      artist: t.artist,
+      duration: t.duration,
+      source: 'stevsmedia',
+    }));
   }
 
   let statusId = editMsgId;
@@ -265,17 +401,14 @@ async function renderSearchResults(chatId, query, source = 'auto', editMsgId = n
 
   const srcBadge =
     activeSource === 'sm'
-      ? '💎 StevsMedia'
+      ? '💎 Каталог StevsMedia'
       : activeSource === 'sc'
         ? '🟠 SoundCloud'
         : '🔴 YouTube / YT Music';
 
   const keyboard = [];
+  keyboard.push([webAppButton('⬇️ Открыть поиск в Mini App', { tab: 'download', q: cleanQ, src: activeSource })]);
 
-  // Open StevsMedia Mini App with search query pre-filled (just like TgSoundBot Photo 1 & 2!)
-  keyboard.push([webAppButton('🎵 Открыть StevsMedia', { q: cleanQ })]);
-
-  // Clickable track buttons to immediately download & send MP3 into chat
   for (const item of items) {
     const tok = putCallbackPayload({ type: 'dl_item', item });
     const dur = item.duration ? ` (${formatDuration(item.duration)})` : '';
@@ -283,17 +416,16 @@ async function renderSearchResults(chatId, query, source = 'auto', editMsgId = n
     keyboard.push([{ text: `⬇️ ${label}`, callback_data: `tr:${tok}` }]);
   }
 
-  // Source switch bar
   const qTok = putCallbackPayload({ type: 'search_q', query: cleanQ });
   keyboard.push([
-    { text: activeSource === 'sm' ? '• 💎 StevsMedia' : '💎 StevsMedia', callback_data: `ss:sm:${qTok}` },
     { text: activeSource === 'yt' ? '• 🔴 YouTube' : '🔴 YouTube', callback_data: `ss:yt:${qTok}` },
     { text: activeSource === 'sc' ? '• 🟠 SoundCloud' : '🟠 SoundCloud', callback_data: `ss:sc:${qTok}` },
+    { text: activeSource === 'sm' ? '• 💎 StevsMedia' : '💎 StevsMedia', callback_data: `ss:sm:${qTok}` },
   ]);
 
   const text = items.length
-    ? `<b>Результаты для «${escHtml(cleanQ)}»</b>\nИсточник: ${srcBadge} · нажми на трек, чтобы скачать MP3 в чат:`
-    : `<b>Результаты для «${escHtml(cleanQ)}»</b>\nВ разделе ${srcBadge} ничего не найдено. Переключи источник ниже:`;
+    ? `<b>Результаты для «${escHtml(cleanQ)}»</b>\nИсточник: ${srcBadge} · нажми на трек, чтобы скачать MP3:`
+    : `<b>Результаты для «${escHtml(cleanQ)}»</b>\nВ ${srcBadge} ничего не нашлось. Попробуй другой источник ниже:`;
 
   if (statusId) {
     await editMessageText(chatId, statusId, text, { reply_markup: { inline_keyboard: keyboard } });
@@ -325,7 +457,7 @@ async function handleIncomingUrl(chatId, tgId, rawUrl, addToPlaylistId = null) {
             reply_markup: {
               inline_keyboard: [
                 [
-                  { text: '🔴 Найти и скачать с YouTube', callback_data: `ss:yt:${qTok}` },
+                  { text: '🔴 Скачать с YouTube', callback_data: `ss:yt:${qTok}` },
                   { text: '🟠 SoundCloud', callback_data: `ss:sc:${qTok}` },
                 ],
                 [{ text: '💎 Искать в StevsMedia', callback_data: `ss:sm:${qTok}` }],
@@ -337,7 +469,7 @@ async function handleIncomingUrl(chatId, tgId, rawUrl, addToPlaylistId = null) {
         await editMessageText(
           chatId,
           msgId,
-          '🎧 Spotify не отдаёт аудио напрямую по ссылке. Просто напиши название трека в чат — я найду и скачаю его с YouTube, SoundCloud или StevsMedia!'
+          '🎧 Spotify не отдаёт аудио напрямую по ссылке. Просто напиши название трека в чат — я сразу найду и скачаю его с YouTube или SoundCloud!'
         );
       }
       return;
@@ -401,7 +533,7 @@ async function handleIncomingUrl(chatId, tgId, rawUrl, addToPlaylistId = null) {
       await editMessageText(
         chatId,
         msgId,
-        `📂 <b>${escHtml(info.title)}</b>\nИсточник: <b>${escHtml(info.platform.label)}</b> · треков найдено: <b>${info.tracks.length}</b>\n\nВыбери, скачать весь плейлист в чат, сохранить в свои плейлисты или выбрать отдельный трек:`,
+        `📂 <b>${escHtml(info.title)}</b>\nИсточник: <b>${escHtml(info.platform.label)}</b> · треков: <b>${info.tracks.length}</b>\n\nСкачай весь плейлист, сохрани его в боте или выбери трек:`,
         { reply_markup: { inline_keyboard: keyboard } }
       );
     }
@@ -414,53 +546,43 @@ async function handleIncomingUrl(chatId, tgId, rawUrl, addToPlaylistId = null) {
   }
 }
 
-async function sendStartMenu(chatId, tgId, tgUser) {
-  const user = getUser(tgId, tgUser);
-  const catalogCount = getCatalogTracks().length;
-  const linkedLine = user.cloud?.email
-    ? `✅ Аккаунт StevsMedia: <b>${escHtml(user.cloud.email)}</b> (${user.cloudFavorites.length} любимых · ${user.cloudPlaylists.length} плейлистов)`
-    : '🔐 Войди через <b>Gmail / Google</b> — синхронизируй плейлисты с ПК, сайтом, iPhone и Android!';
+async function sendStartMenu(chatId, tgId, tgUser, editMsgId = null) {
+  getUser(tgId, tgUser);
 
   const text = [
-    `🎧 <b>StevsMedia Bot</b> — твой музыкальный комбайн в Telegram`,
+    `🎧 <b>StevsMedia Music Downloader</b>`,
     '',
-    `• <b>Скачивание по ссылке</b>: просто скинь ссылку с <b>YouTube</b>, <b>YouTube Music</b>, <b>SoundCloud</b> (трек или целый плейлист), TikTok, Bandcamp и др. — MP3 сразу придёт в чат.`,
-    `• <b>Поиск музыки</b>: просто напиши название трека или артиста (например, <code>Gta QMIIR</code> или <code>BONES HDMI</code>) — ищу в каталоге StevsMedia (${catalogCount} треков), YouTube и SoundCloud.`,
-    `• <b>Плейлисты + Облако</b>: создавай плейлисты прямо в боте и синхронизируй с платформой StevsMedia.`,
-    '',
-    linkedLine,
+    `• <b>Скачать по ссылке</b> — просто скинь ссылку с <b>YouTube</b>, <b>YouTube Music</b>, <b>SoundCloud</b> (трек или целый плейлист), TikTok, Bandcamp и др. → MP3 с обложкой сразу прилетит в чат.`,
+    `• <b>Поиск музыки</b> — напиши название трека или артиста (например, <code>Phonk 2026</code>, <code>Gta QMIIR</code>, <code>BONES HDMI</code>) → найду на YouTube, SoundCloud и в каталоге.`,
+    `• <b>Плейлисты</b> — собирай свои подборки прямо в боте и скачивай их целиком в Telegram.`,
   ].join('\n');
 
-  await sendMessage(chatId, text, {
-    reply_markup: {
-      inline_keyboard: [
-        [webAppButton('🎵 Открыть StevsMedia Mini App', { tab: 'search' })],
-        [
-          { text: '📂 Мои плейлисты', callback_data: 'menu:playlists' },
-          { text: '➕ Создать плейлист', callback_data: 'menu:newpl' },
-        ],
-        [
-          { text: '🔥 Итоги года 2026', callback_data: 'menu:wrapped' },
-          { text: user.cloud?.email ? '🔄 Синхронизировать' : '🔐 Войти через Gmail', callback_data: 'menu:login' },
-        ],
-        [
-          { text: '🌐 Открыть сайт StevsMedia', url: config.platformWebUrl },
-          { text: '📱 Mobile PWA', url: config.platformMobileUrl },
-        ],
+  const markup = {
+    inline_keyboard: [
+      [webAppButton('⬇️ Открыть Загрузчик & Поиск', { tab: 'download' })],
+      [
+        { text: '📂 Мои плейлисты', callback_data: 'menu:playlists' },
+        { text: '➕ Создать плейлист', callback_data: 'menu:newpl' },
       ],
-    },
-  });
+      [
+        { text: '🌐 Сайт StevsMedia', url: config.platformWebUrl },
+        { text: '📱 Mobile PWA', url: config.platformMobileUrl },
+      ],
+    ],
+  };
+
+  if (editMsgId) await editMessageText(chatId, editMsgId, text, { reply_markup: markup });
+  else await sendMessage(chatId, text, { reply_markup: markup });
 }
 
 async function sendPlaylistsView(chatId, tgId, editMsgId = null) {
   const user = getUser(tgId);
   const keyboard = [];
 
-  // Cloud favorites shortcut if synced
   if (user.cloud?.email && user.cloudFavorites.length > 0) {
     keyboard.push([
       {
-        text: `❤️ Любимые StevsMedia (${user.cloudFavorites.length} · Облако)`,
+        text: `❤️ Любимые StevsMedia (${user.cloudFavorites.length})`,
         callback_data: 'cpl:favorites',
       },
     ]);
@@ -488,21 +610,16 @@ async function sendPlaylistsView(chatId, tgId, editMsgId = null) {
     { text: '➕ Создать плейлист', callback_data: 'menu:newpl' },
     webAppButton('📱 В Mini App', { tab: 'playlists' }),
   ]);
-  keyboard.push([
-    {
-      text: user.cloud?.email ? '🔄 Обновить из облака StevsMedia' : '🔐 Войти через Gmail для синхронизации',
-      callback_data: 'menu:login',
-    },
-  ]);
+  keyboard.push([{ text: '← Главное меню', callback_data: 'menu:start' }]);
 
-  const lines = ['📂 <b>Твои плейлисты</b>'];
+  const lines = ['📂 <b>Мои плейлисты</b>'];
   if (user.cloud?.email) {
-    lines.push(`☁️ Синхронизировано с <b>${escHtml(user.cloud.email)}</b>`);
+    lines.push(`☁️ Синхронизировано: <b>${escHtml(user.cloud.email)}</b>`);
   }
   if (!user.playlists.length && !user.cloudPlaylists.length && !user.cloudFavorites.length) {
-    lines.push('\nПока нет плейлистов. Нажми «➕ Создать плейлист» или пришли ссылку на плейлист YouTube / SoundCloud!');
+    lines.push('\nПлейлистов пока нет. Нажми «➕ Создать плейлист» или просто скинь ссылку на плейлист YouTube / SoundCloud!');
   } else {
-    lines.push('\nВыбери плейлист, чтобы посмотреть треки, добавить новые или скачать всё в чат:');
+    lines.push('\nВыбери плейлист, чтобы добавить треки или скачать всё в чат:');
   }
 
   const text = lines.join('\n');
@@ -514,7 +631,7 @@ async function sendUserPlaylistDetail(chatId, tgId, playlistId, editMsgId = null
   const user = getUser(tgId);
   const pl = user.playlists.find((p) => p.id === playlistId);
   if (!pl) {
-    await sendMessage(chatId, '❌ Плейлист не найден.');
+    await sendPlaylistsView(chatId, tgId, editMsgId);
     return;
   }
 
@@ -546,42 +663,12 @@ async function sendUserPlaylistDetail(chatId, tgId, playlistId, editMsgId = null
     `📂 <b>${escHtml(pl.name)}</b>`,
     `Треков: <b>${pl.tracks.length}</b>`,
     pl.tracks.length
-      ? '\nНажми на любой трек для отправки или «⬇️ Скачать весь плейлист в чат»:'
-      : '\nПлейлист пока пуст. Нажми «➕ Добавить по ссылке» или добавляй треки кнопкой «➕ В плейлист» под любым аудио!',
+      ? '\nНажми на трек для отправки или скачай весь плейлист целиком:'
+      : '\nПлейлист пуст. Нажми «➕ Добавить по ссылке» или кнопку «➕ В плейлист» под любым скачанным треком!',
   ].join('\n');
 
   if (editMsgId) await editMessageText(chatId, editMsgId, text, { reply_markup: { inline_keyboard: keyboard } });
   else await sendMessage(chatId, text, { reply_markup: { inline_keyboard: keyboard } });
-}
-
-async function sendWrappedCard(chatId, tgId) {
-  const w = computeYearWrapped(tgId);
-  const topArtistsTxt = w.topArtists.length
-    ? w.topArtists.map(([a, c], i) => `${i + 1}. <b>${escHtml(a)}</b> — ${c} тр.`).join('\n')
-    : 'Пока мало прослушиваний — скачай пару треков!';
-  const topTracksTxt = w.topTracks.length
-    ? w.topTracks.map(([t, c], i) => `${i + 1}. ${escHtml(t)} (${c})`).join('\n')
-    : '';
-
-  const text = [
-    `🔥 <b>Посмотрите ваши итоги ${w.year}!</b>`,
-    `<i>Сезон итогов StevsMedia · 1 декабря — 1 января</i>`,
-    '',
-    `🎧 Скачано треков в Telegram: <b>${w.totalDownloads}</b>`,
-    `⏱ Минут музыки: <b>${w.totalMinutes}</b>`,
-    `📂 Плейлистов: <b>${w.playlistsCount}</b> · ❤️ Облако: <b>${w.cloudFavoritesCount}</b>`,
-    '',
-    `👑 <b>Топ артистов:</b>\n${topArtistsTxt}`,
-    topTracksTxt ? `\n💿 <b>Топ треков:</b>\n${topTracksTxt}` : '',
-  ]
-    .filter(Boolean)
-    .join('\n');
-
-  await sendMessage(chatId, text, {
-    reply_markup: {
-      inline_keyboard: [[webAppButton(`🔥 Открыть Итоги ${w.year} в StevsMedia`, { tab: 'wrapped' })]],
-    },
-  });
 }
 
 async function syncUserCloud(chatId, tgId, silent = false) {
@@ -590,12 +677,12 @@ async function syncUserCloud(chatId, tgId, silent = false) {
     if (!silent) {
       await sendMessage(
         chatId,
-        '🔐 Чтобы синхронизировать любимые треки и плейлисты с StevsMedia (ПК / сайт / телефон), введи свой <b>Gmail</b> через /login или войди через Google в Mini App:',
+        '🔐 Для синхронизации с платформой StevsMedia отправь свой <b>Gmail</b> через /login или войди во вкладке «StevsMedia» внутри Mini App.',
         {
           reply_markup: {
             inline_keyboard: [
-              [webAppButton('🔐 Войти через Google / Gmail', { tab: 'account' })],
-              [{ text: '✉️ Ввести Gmail прямо в чате', callback_data: 'auth:start_email' }],
+              [webAppButton('🎵 Открыть StevsMedia', { tab: 'stevsmedia' })],
+              [{ text: '✉️ Ввести Gmail в чате', callback_data: 'auth:start_email' }],
             ],
           },
         }
@@ -617,10 +704,10 @@ async function syncUserCloud(chatId, tgId, silent = false) {
   if (!silent) {
     await sendMessage(
       chatId,
-      `✅ <b>Синхронизация с StevsMedia завершена!</b>\nАккаунт: <b>${escHtml(user.cloud.email)}</b>\n❤️ Любимых треков: <b>${user.cloudFavorites.length}</b>\n☁️ Облачных плейлистов: <b>${user.cloudPlaylists.length}</b>`,
+      `✅ <b>Синхронизация завершена!</b>\nАккаунт: <b>${escHtml(user.cloud.email)}</b>\n❤️ Любимых: <b>${user.cloudFavorites.length}</b> · ☁️ Плейлистов: <b>${user.cloudPlaylists.length}</b>`,
       {
         reply_markup: {
-          inline_keyboard: [[{ text: '📂 Открыть мои плейлисты', callback_data: 'menu:playlists' }]],
+          inline_keyboard: [[{ text: '📂 Открыть плейлисты', callback_data: 'menu:playlists' }]],
         },
       }
     );
@@ -628,210 +715,229 @@ async function syncUserCloud(chatId, tgId, silent = false) {
   return true;
 }
 
+async function runBatchDownload(chatId, tgId, title, trackList) {
+  if (activeBatchByChat.has(chatId)) {
+    await sendMessage(chatId, '⏳ Уже идёт скачивание плейлиста — дождись завершения!');
+    return;
+  }
+  const slice = (trackList || []).slice(0, 25);
+  if (!slice.length) return;
+  activeBatchByChat.add(chatId);
+  const prog = await sendMessage(chatId, `⬇️ Скачиваю «<b>${escHtml(title)}</b>» (0/${slice.length})…`);
+  let ok = 0;
+  try {
+    for (let i = 0; i < slice.length; i++) {
+      const tr = slice[i];
+      await editMessageText(
+        chatId,
+        prog?.message_id,
+        `⬇️ Скачиваю «<b>${escHtml(title)}</b>» (${i + 1}/${slice.length}): ${escHtml(tr.title || 'трек')}…`
+      );
+      const sent = tr.catalogId
+        ? await deliverCatalogTrack(chatId, tgId, getCatalogTrackById(tr.catalogId))
+        : await deliverExternalUrl(chatId, tgId, tr.url, tr, null);
+      if (sent) ok++;
+    }
+    await editMessageText(
+      chatId,
+      prog?.message_id,
+      `✅ Готово! Из «<b>${escHtml(title)}</b>» отправлено <b>${ok}/${slice.length}</b> треков.`
+    );
+  } finally {
+    activeBatchByChat.delete(chatId);
+  }
+}
+
 async function handleMessage(msg) {
   const chatId = msg.chat?.id;
   const tgId = msg.from?.id || chatId;
+  const messageId = msg.message_id;
   if (!chatId || !tgId) return;
-  const user = getUser(tgId, msg.from);
-  const text = String(msg.text || msg.caption || '').trim();
 
-  // Handle Telegram WebApp.sendData payload (if opened via KeyboardButton)
-  if (msg.web_app_data?.data) {
-    try {
-      const payload = JSON.parse(msg.web_app_data.data);
-      if (payload.action === 'download_catalog' && payload.id) {
-        await deliverCatalogTrack(chatId, tgId, getCatalogTrackById(payload.id));
-        return;
-      }
-      if (payload.action === 'download_url' && payload.url) {
-        await handleIncomingUrl(chatId, tgId, payload.url);
-        return;
-      }
-      if (payload.action === 'search' && payload.query) {
-        await renderSearchResults(chatId, payload.query, payload.source || 'auto');
-        return;
-      }
-    } catch {}
-  }
+  const msgLock = `${chatId}:${messageId}`;
+  if (inFlightMessages.has(msgLock)) return;
+  inFlightMessages.add(msgLock);
 
-  if (!text) return;
+  try {
+    const user = getUser(tgId, msg.from);
+    const text = String(msg.text || msg.caption || '').trim();
 
-  // Commands
-  if (text.startsWith('/')) {
-    setPending(tgId, null);
-    const [rawCmd, ...rest] = text.split(/\s+/);
-    const cmd = rawCmd.split('@')[0].toLowerCase();
-    const arg = rest.join(' ').trim();
-
-    if (cmd === '/start') {
-      // Handle deep-link start payloads from Telegram Mini App!
-      if (arg.startsWith('dl_')) {
-        const trackId = arg.slice(3);
-        await deliverCatalogTrack(chatId, tgId, getCatalogTrackById(trackId));
-        return;
-      }
-      if (arg.startsWith('s_')) {
-        try {
-          const decoded = Buffer.from(arg.slice(2), 'base64url').toString('utf8');
-          await renderSearchResults(chatId, decoded, 'yt');
+    if (msg.web_app_data?.data) {
+      try {
+        const payload = JSON.parse(msg.web_app_data.data);
+        if (payload.action === 'download_catalog' && payload.id) {
+          await deliverCatalogTrack(chatId, tgId, getCatalogTrackById(payload.id));
           return;
-        } catch {}
-      }
-      if (arg.startsWith('sc_')) {
-        try {
-          const decoded = Buffer.from(arg.slice(3), 'base64url').toString('utf8');
-          await renderSearchResults(chatId, decoded, 'sc');
+        }
+        if (payload.action === 'download_url' && payload.url) {
+          await handleIncomingUrl(chatId, tgId, payload.url);
           return;
-        } catch {}
-      }
-      if (arg === 'wrapped') {
-        await sendWrappedCard(chatId, tgId);
+        }
+        if (payload.action === 'search' && payload.query) {
+          await renderSearchResults(chatId, payload.query, payload.source || 'yt');
+          return;
+        }
+      } catch {}
+    }
+
+    if (!text) return;
+
+    // Prevent identical message double-trigger within 1.8s
+    if (!checkCooldown(recentChatCommands, `${chatId}:${text}`, 1800)) return;
+
+    if (text.startsWith('/')) {
+      setPending(tgId, null);
+      const [rawCmd, ...rest] = text.split(/\s+/);
+      const cmd = rawCmd.split('@')[0].toLowerCase();
+      const arg = rest.join(' ').trim();
+
+      if (cmd === '/start') {
+        if (arg.startsWith('dl_')) {
+          await deliverCatalogTrack(chatId, tgId, getCatalogTrackById(arg.slice(3)));
+          return;
+        }
+        if (arg.startsWith('s_')) {
+          try {
+            const decoded = Buffer.from(arg.slice(2), 'base64url').toString('utf8');
+            await renderSearchResults(chatId, decoded, 'yt');
+            return;
+          } catch {}
+        }
+        if (arg.startsWith('sc_')) {
+          try {
+            const decoded = Buffer.from(arg.slice(3), 'base64url').toString('utf8');
+            await renderSearchResults(chatId, decoded, 'sc');
+            return;
+          } catch {}
+        }
+        if (arg === 'playlists') {
+          await sendPlaylistsView(chatId, tgId);
+          return;
+        }
+        if (arg === 'login') {
+          await syncUserCloud(chatId, tgId, false);
+          return;
+        }
+        await sendStartMenu(chatId, tgId, msg.from);
         return;
       }
-      if (arg === 'playlists') {
+
+      if (cmd === '/search' || cmd === '/s') {
+        await renderSearchResults(chatId, arg, 'yt');
+        return;
+      }
+
+      if (cmd === '/playlists' || cmd === '/pl') {
         await sendPlaylistsView(chatId, tgId);
         return;
       }
-      if (arg === 'login') {
+
+      if (cmd === '/newplaylist') {
+        if (arg) {
+          const pl = createUserPlaylist(tgId, arg);
+          await sendUserPlaylistDetail(chatId, tgId, pl.id);
+        } else {
+          setPending(tgId, { action: 'new_playlist_name' });
+          await sendMessage(chatId, '✏️ Напиши название для нового плейлиста (например: <code>Ночной Phonk</code>):');
+        }
+        return;
+      }
+
+      if (cmd === '/login') {
+        if (arg && arg.includes('@')) {
+          const res = await sendEmailOtp(arg);
+          if (!res.ok) {
+            await sendMessage(chatId, `❌ ${escHtml(res.error)}`);
+          } else {
+            setPending(tgId, { action: 'verify_otp', email: res.email });
+            await sendMessage(chatId, `✉️ Код отправлен на <b>${escHtml(res.email)}</b>.\nВведи 6 цифр из письма:`);
+          }
+        } else {
+          setPending(tgId, { action: 'enter_email' });
+          await sendMessage(chatId, '✉️ Отправь свой <b>Gmail / e-mail</b> — пришлю 6-значный код для привязки StevsMedia:');
+        }
+        return;
+      }
+
+      if (cmd === '/sync') {
         await syncUserCloud(chatId, tgId, false);
         return;
       }
-      await sendStartMenu(chatId, tgId, msg.from);
-      return;
-    }
 
-    if (cmd === '/search' || cmd === '/s') {
-      await renderSearchResults(chatId, arg, 'auto');
-      return;
-    }
-
-    if (cmd === '/playlists' || cmd === '/pl') {
-      await sendPlaylistsView(chatId, tgId);
-      return;
-    }
-
-    if (cmd === '/newplaylist') {
-      if (arg) {
-        const pl = createUserPlaylist(tgId, arg);
-        await sendMessage(chatId, `✅ Плейлист «<b>${escHtml(pl.name)}</b>» создан!`);
-        await sendUserPlaylistDetail(chatId, tgId, pl.id);
-      } else {
-        setPending(tgId, { action: 'new_playlist_name' });
-        await sendMessage(chatId, '✏️ Напиши название для нового плейлиста (например: <code>Ночной Phonk</code>):');
-      }
-      return;
-    }
-
-    if (cmd === '/wrapped' || cmd === '/recap') {
-      await sendWrappedCard(chatId, tgId);
-      return;
-    }
-
-    if (cmd === '/login') {
-      if (arg && arg.includes('@')) {
-        const res = await sendEmailOtp(arg);
-        if (!res.ok) {
-          await sendMessage(chatId, `❌ ${escHtml(res.error)}`);
-        } else {
-          setPending(tgId, { action: 'verify_otp', email: res.email });
-          await sendMessage(chatId, `✉️ Код подтверждения отправлен на <b>${escHtml(res.email)}</b>.\nВведи 6 цифр из письма:`);
-        }
-      } else {
-        setPending(tgId, { action: 'enter_email' });
+      if (cmd === '/help') {
         await sendMessage(
           chatId,
-          '🔐 <b>Вход в аккаунт StevsMedia</b>\n\nОтправь свой <b>Gmail / e-mail</b> в чат (придёт 6-значный код) или войди в 1 клик через Google в Mini App:',
-          {
-            reply_markup: {
-              inline_keyboard: [[webAppButton('🔐 Войти через Google в Mini App', { tab: 'account' })]],
-            },
-          }
+          [
+            '📖 <b>Как пользоваться StevsMedia Downloader</b>',
+            '',
+            '1️⃣ <b>Скачать по ссылке</b> — просто скинь ссылку в чат:',
+            '• YouTube и YouTube Music (трек, видео или целый плейлист)',
+            '• SoundCloud (трек или плейлист / set)',
+            '• TikTok, Bandcamp, Mixcloud, Audiomack, Instagram Reels и др.',
+            '',
+            '2️⃣ <b>Поиск по названию</b> — просто напиши трек или исполнителя (<code>Kordhell</code>, <code>Gta QMIIR</code>, <code>BONES</code>) → выбери результат и получи MP3.',
+            '',
+            '3️⃣ <b>Mini App</b> — нажми синюю кнопку <b>StevsMedia</b> внизу слева, чтобы искать и качать прямо в интерфейсе приложения.',
+            '',
+            '4️⃣ <b>Плейлисты</b> — /playlists и /newplaylist · синхронизация аккаунта: /login.',
+          ].join('\n')
         );
-      }
-      return;
-    }
-
-    if (cmd === '/sync') {
-      await syncUserCloud(chatId, tgId, false);
-      return;
-    }
-
-    if (cmd === '/help') {
-      await sendMessage(
-        chatId,
-        [
-          '📖 <b>Инструкция StevsMedia Bot</b>',
-          '',
-          '1️⃣ <b>Скачать по ссылке</b> — просто скинь ссылку:',
-          '• YouTube и YouTube Music (трек, видео или целый плейлист)',
-          '• SoundCloud (трек или плейлист / set)',
-          '• TikTok, Bandcamp, Mixcloud, Audiomack, Instagram Reels и др.',
-          '',
-          '2️⃣ <b>Поиск по названию</b> — просто напиши в чат название трека или артиста (<code>Gta QMIIR</code>, <code>BONES</code> и т.д.).',
-          '',
-          '3️⃣ <b>Плейлисты</b> — /playlists и /newplaylist, добавляй треки кнопкой «➕ В плейлист» и скачивай весь плейлист в чат.',
-          '',
-          '4️⃣ <b>Синхронизация с StevsMedia</b> — /login и /sync связывают бот с твоим аккаунтом на Mac, Windows, сайте и телефоне.',
-        ].join('\n')
-      );
-      return;
-    }
-  }
-
-  // Pending interactive flows (creating playlist, adding link to playlist, Gmail OTP login)
-  if (user.pending) {
-    const p = user.pending;
-    if (p.action === 'new_playlist_name') {
-      setPending(tgId, null);
-      const pl = createUserPlaylist(tgId, text, p.initialTrack ? [p.initialTrack] : []);
-      if (pl) {
-        await sendMessage(chatId, `✅ Плейлист «<b>${escHtml(pl.name)}</b>» создан${p.initialTrack ? ' и трек добавлен!' : '!'}`);
-        await sendUserPlaylistDetail(chatId, tgId, pl.id);
-      }
-      return;
-    }
-    if (p.action === 'add_url_to_playlist' && p.playlistId) {
-      const url = extractFirstUrl(text);
-      if (url) {
-        await handleIncomingUrl(chatId, tgId, url, p.playlistId);
         return;
       }
-      setPending(tgId, null);
     }
-    if (p.action === 'enter_email') {
-      const res = await sendEmailOtp(text);
-      if (!res.ok) {
-        await sendMessage(chatId, `❌ ${escHtml(res.error)}\nПопробуй ввести e-mail ещё раз или нажми /start.`);
+
+    if (user.pending) {
+      const p = user.pending;
+      if (p.action === 'new_playlist_name') {
+        setPending(tgId, null);
+        const pl = createUserPlaylist(tgId, text, p.initialTrack ? [p.initialTrack] : []);
+        if (pl) {
+          await sendUserPlaylistDetail(chatId, tgId, pl.id);
+        }
         return;
       }
-      setPending(tgId, { action: 'verify_otp', email: res.email });
-      await sendMessage(chatId, `✉️ Код отправлен на <b>${escHtml(res.email)}</b>. Отправь 6 цифр из письма:`);
-      return;
-    }
-    if (p.action === 'verify_otp' && p.email) {
-      const res = await verifyEmailOtp(p.email, text);
-      if (!res.ok) {
-        await sendMessage(chatId, `❌ ${escHtml(res.error)}`);
+      if (p.action === 'add_url_to_playlist' && p.playlistId) {
+        const url = extractFirstUrl(text);
+        if (url) {
+          await handleIncomingUrl(chatId, tgId, url, p.playlistId);
+          return;
+        }
+        setPending(tgId, null);
+      }
+      if (p.action === 'enter_email') {
+        const res = await sendEmailOtp(text);
+        if (!res.ok) {
+          await sendMessage(chatId, `❌ ${escHtml(res.error)}\nПопробуй ввести e-mail ещё раз или нажми /start.`);
+          return;
+        }
+        setPending(tgId, { action: 'verify_otp', email: res.email });
+        await sendMessage(chatId, `✉️ Код отправлен на <b>${escHtml(res.email)}</b>. Отправь 6 цифр из письма:`);
         return;
       }
-      setPending(tgId, null);
-      user.cloud = res.session;
-      scheduleSave();
-      await sendMessage(chatId, `✅ Вход выполнен: <b>${escHtml(res.session.email)}</b>! Синхронизирую библиотеку…`);
-      await syncUserCloud(chatId, tgId, false);
+      if (p.action === 'verify_otp' && p.email) {
+        const res = await verifyEmailOtp(p.email, text);
+        if (!res.ok) {
+          await sendMessage(chatId, `❌ ${escHtml(res.error)}`);
+          return;
+        }
+        setPending(tgId, null);
+        user.cloud = res.session;
+        scheduleSave();
+        await syncUserCloud(chatId, tgId, false);
+        return;
+      }
+    }
+
+    const url = extractFirstUrl(text);
+    if (url) {
+      await handleIncomingUrl(chatId, tgId, url);
       return;
     }
-  }
 
-  // Direct URL pasted in chat -> download immediately (YouTube, YT Music, SoundCloud, etc.)
-  const url = extractFirstUrl(text);
-  if (url) {
-    await handleIncomingUrl(chatId, tgId, url);
-    return;
+    await renderSearchResults(chatId, text, 'auto');
+  } finally {
+    setTimeout(() => inFlightMessages.delete(msgLock), 2000);
   }
-
-  // Otherwise treat plain message as instant music search!
-  await renderSearchResults(chatId, text, 'auto');
 }
 
 async function handleCallback(cb) {
@@ -840,267 +946,216 @@ async function handleCallback(cb) {
   const msgId = cb.message?.message_id;
   const tgId = cb.from?.id || chatId;
   if (!chatId || !tgId) return;
-  const user = getUser(tgId, cb.from);
 
-  if (data === 'menu:playlists') {
-    await answerCallbackQuery(cb.id);
-    await sendPlaylistsView(chatId, tgId);
+  const cbKey = `${chatId}:${data}`;
+  if (inFlightCallbacks.has(cbKey) || !checkCooldown(recentCallbacks, cbKey, 2500)) {
+    await answerCallbackQuery(cb.id, '⏳ Уже выполняется…');
     return;
   }
-  if (data === 'menu:newpl') {
-    await answerCallbackQuery(cb.id);
-    setPending(tgId, { action: 'new_playlist_name' });
-    await sendMessage(chatId, '✏️ Напиши название для нового плейлиста:');
-    return;
-  }
-  if (data === 'menu:wrapped') {
-    await answerCallbackQuery(cb.id);
-    await sendWrappedCard(chatId, tgId);
-    return;
-  }
-  if (data === 'menu:login') {
-    await answerCallbackQuery(cb.id);
-    await syncUserCloud(chatId, tgId, false);
-    return;
-  }
-  if (data === 'auth:start_email') {
-    await answerCallbackQuery(cb.id);
-    setPending(tgId, { action: 'enter_email' });
-    await sendMessage(chatId, '✉️ Отправь свой <b>Gmail / e-mail</b> — пришлю 6-значный код для входа в StevsMedia:');
-    return;
-  }
+  inFlightCallbacks.add(cbKey);
 
-  // Search source switch: ss:<sm|yt|sc>:<tok>
-  if (data.startsWith('ss:')) {
-    const [, src, tok] = data.split(':');
-    const payload = getCallbackPayload(tok);
-    if (!payload?.query) {
-      await answerCallbackQuery(cb.id, 'Запрос устарел — отправь название трека ещё раз.');
+  try {
+    const user = getUser(tgId, cb.from);
+
+    if (data === 'menu:start') {
+      await answerCallbackQuery(cb.id);
+      await sendStartMenu(chatId, tgId, cb.from, msgId);
       return;
     }
-    await answerCallbackQuery(cb.id, 'Ищу…');
-    await renderSearchResults(chatId, payload.query, src, msgId);
-    return;
-  }
-
-  // Track download/send: tr:<tok>
-  if (data.startsWith('tr:')) {
-    const tok = data.slice(3);
-    const payload = getCallbackPayload(tok);
-    if (!payload?.item) {
-      await answerCallbackQuery(cb.id, 'Кнопка устарела — повтори поиск.');
-      return;
-    }
-    const item = payload.item;
-    if (item.kind === 'catalog') {
-      await answerCallbackQuery(cb.id, `Отправляю «${item.title}»…`);
-      await deliverCatalogTrack(chatId, tgId, getCatalogTrackById(item.id));
-    } else if (item.url) {
-      await answerCallbackQuery(cb.id, `Скачиваю «${item.title}»…`);
-      await deliverExternalUrl(chatId, tgId, item.url, item);
-    }
-    return;
-  }
-
-  // Add track to playlist picker: ap:<tok>
-  if (data.startsWith('ap:')) {
-    const tok = data.slice(3);
-    const payload = getCallbackPayload(tok);
-    if (!payload?.track) {
-      await answerCallbackQuery(cb.id, 'Данные устарели.');
-      return;
-    }
-    await answerCallbackQuery(cb.id);
-    const keyboard = user.playlists.slice(0, 10).map((pl) => [
-      { text: `📂 ${pl.name} (${pl.tracks.length})`, callback_data: `at:${pl.id}:${tok}` },
-    ]);
-    keyboard.push([{ text: '➕ Создать новый плейлист с этим треком', callback_data: `an:${tok}` }]);
-    await sendMessage(
-      chatId,
-      `Выбери плейлист для <b>${escHtml(payload.track.title)}</b> — ${escHtml(payload.track.artist)}:`,
-      { reply_markup: { inline_keyboard: keyboard } }
-    );
-    return;
-  }
-
-  // Add track to specific playlist: at:<plId>:<tok>
-  if (data.startsWith('at:')) {
-    const [, plId, tok] = data.split(':');
-    const payload = getCallbackPayload(tok);
-    if (!payload?.track) {
-      await answerCallbackQuery(cb.id, 'Устарело.');
-      return;
-    }
-    const res = addTrackToUserPlaylist(tgId, plId, payload.track);
-    if (!res.ok) {
-      await answerCallbackQuery(cb.id, 'Плейлист не найден.');
-      return;
-    }
-    await answerCallbackQuery(
-      cb.id,
-      res.duplicate ? 'Трек уже есть в этом плейлисте!' : `Добавлено в «${res.playlist.name}»!`
-    );
-    await editMessageText(
-      chatId,
-      msgId,
-      res.duplicate
-        ? `ℹ️ «<b>${escHtml(payload.track.title)}</b>» уже есть в плейлисте «<b>${escHtml(res.playlist.name)}</b>».`
-        : `✅ «<b>${escHtml(payload.track.title)}</b>» добавлен в плейлист «<b>${escHtml(res.playlist.name)}</b>»!`
-    );
-    return;
-  }
-
-  // Create new playlist with track: an:<tok>
-  if (data.startsWith('an:')) {
-    const tok = data.slice(3);
-    const payload = getCallbackPayload(tok);
-    await answerCallbackQuery(cb.id);
-    setPending(tgId, { action: 'new_playlist_name', initialTrack: payload?.track || null });
-    await sendMessage(chatId, '✏️ Напиши название для нового плейлиста:');
-    return;
-  }
-
-  // External playlist batch download: pd:<limit>:<tok>
-  if (data.startsWith('pd:')) {
-    const [, limitStr, tok] = data.split(':');
-    const payload = getCallbackPayload(tok);
-    if (!payload?.tracks?.length) {
-      await answerCallbackQuery(cb.id, 'Плейлист устарел — пришли ссылку ещё раз.');
-      return;
-    }
-    if (activeDownloadsByChat.has(chatId)) {
-      await answerCallbackQuery(cb.id, 'Уже идёт скачивание плейлиста — дождись завершения!', true);
-      return;
-    }
-    const maxCount = Math.min(25, Math.max(1, Number(limitStr) || 10));
-    const slice = payload.tracks.slice(0, maxCount);
-    await answerCallbackQuery(cb.id, `Начинаю скачивание ${slice.length} треков…`);
-    activeDownloadsByChat.add(chatId);
-    const prog = await sendMessage(
-      chatId,
-      `⬇️ Скачиваю плейлист «<b>${escHtml(payload.title)}</b>» (0/${slice.length})…`
-    );
-    let ok = 0;
-    try {
-      for (let i = 0; i < slice.length; i++) {
-        const tr = slice[i];
-        await editMessageText(
-          chatId,
-          prog?.message_id,
-          `⬇️ Скачиваю «<b>${escHtml(payload.title)}</b>» (${i + 1}/${slice.length}): ${escHtml(tr.title)}…`
-        );
-        const sent = await deliverExternalUrl(chatId, tgId, tr.url, tr, null);
-        if (sent) ok++;
-      }
-      await editMessageText(
-        chatId,
-        prog?.message_id,
-        `✅ Готово! Из плейлиста «<b>${escHtml(payload.title)}</b>» отправлено <b>${ok}/${slice.length}</b> треков.`
-      );
-    } finally {
-      activeDownloadsByChat.delete(chatId);
-    }
-    return;
-  }
-
-  // Save external playlist into user's bot playlists: ps:<tok>
-  if (data.startsWith('ps:')) {
-    const tok = data.slice(3);
-    const payload = getCallbackPayload(tok);
-    if (!payload?.tracks?.length) {
-      await answerCallbackQuery(cb.id, 'Ссылка устарела.');
-      return;
-    }
-    const pl = createUserPlaylist(tgId, payload.title || 'Плейлист', payload.tracks.slice(0, 60));
-    await answerCallbackQuery(cb.id, `Сохранено: ${pl.name}!`);
-    await sendUserPlaylistDetail(chatId, tgId, pl.id);
-    return;
-  }
-
-  // User playlist actions: upl:<open|dlall|addurl|del>:<plId>
-  if (data.startsWith('upl:')) {
-    const [, act, plId] = data.split(':');
-    await answerCallbackQuery(cb.id);
-    if (act === 'open') {
-      await sendUserPlaylistDetail(chatId, tgId, plId, msgId);
-      return;
-    }
-    if (act === 'del') {
-      deleteUserPlaylist(tgId, plId);
+    if (data === 'menu:playlists') {
+      await answerCallbackQuery(cb.id);
       await sendPlaylistsView(chatId, tgId, msgId);
       return;
     }
-    if (act === 'addurl') {
-      setPending(tgId, { action: 'add_url_to_playlist', playlistId: plId });
-      await sendMessage(chatId, '🔗 Пришли ссылку с YouTube, YouTube Music или SoundCloud — добавлю трек в этот плейлист:');
+    if (data === 'menu:newpl') {
+      await answerCallbackQuery(cb.id);
+      setPending(tgId, { action: 'new_playlist_name' });
+      await sendMessage(chatId, '✏️ Напиши название для нового плейлиста:');
       return;
     }
-    if (act === 'dlall') {
-      const pl = user.playlists.find((p) => p.id === plId);
-      if (!pl || !pl.tracks.length) return;
-      if (activeDownloadsByChat.has(chatId)) {
-        await sendMessage(chatId, '⏳ Уже идёт скачивание — подожди немного.');
-        return;
-      }
-      activeDownloadsByChat.add(chatId);
-      const list = pl.tracks.slice(0, 20);
-      const prog = await sendMessage(chatId, `⬇️ Отправляю плейлист «<b>${escHtml(pl.name)}</b>» (0/${list.length})…`);
-      let ok = 0;
-      try {
-        for (let i = 0; i < list.length; i++) {
-          const tr = list[i];
-          await editMessageText(chatId, prog?.message_id, `⬇️ Отправляю «<b>${escHtml(pl.name)}</b>» (${i + 1}/${list.length})…`);
-          const sent = tr.catalogId
-            ? await deliverCatalogTrack(chatId, tgId, getCatalogTrackById(tr.catalogId))
-            : await deliverExternalUrl(chatId, tgId, tr.url, tr, null);
-          if (sent) ok++;
-        }
-        await editMessageText(chatId, prog?.message_id, `✅ Отправлено <b>${ok}/${list.length}</b> треков из «<b>${escHtml(pl.name)}</b>».`);
-      } finally {
-        activeDownloadsByChat.delete(chatId);
-      }
+    if (data === 'auth:start_email') {
+      await answerCallbackQuery(cb.id);
+      setPending(tgId, { action: 'enter_email' });
+      await sendMessage(chatId, '✉️ Отправь свой <b>Gmail / e-mail</b> — пришлю 6-значный код:');
       return;
     }
-  }
 
-  // Cloud favorites or cloud playlist: cpl:favorites | cpl:<tok>
-  if (data.startsWith('cpl:')) {
-    const key = data.slice(4);
-    await answerCallbackQuery(cb.id);
-    if (key === 'favorites') {
-      const tracks = user.cloudFavorites.map(getCatalogTrackById).filter(Boolean);
-      if (!tracks.length) {
-        await sendMessage(chatId, '❤️ В облаке пока нет сохранённых треков из каталога StevsMedia.');
+    if (data.startsWith('ss:')) {
+      const [, src, tok] = data.split(':');
+      const payload = getCallbackPayload(tok);
+      if (!payload?.query) {
+        await answerCallbackQuery(cb.id, 'Запрос устарел — напиши название трека заново.');
         return;
       }
-      const keyboard = tracks.slice(0, 12).map((t) => {
-        const tok = putCallbackPayload({
-          type: 'dl_item',
-          item: { kind: 'catalog', id: t.id, title: t.title, artist: t.artist, duration: t.duration },
-        });
-        return [{ text: `⬇️ ${t.title} — ${t.artist} (${formatDuration(t.duration)})`.slice(0, 58), callback_data: `tr:${tok}` }];
-      });
-      await sendMessage(chatId, `❤️ <b>Любимые треки StevsMedia</b> (${tracks.length} тр.)\nНажми на трек, чтобы получить MP3 в чат:`, {
-        reply_markup: { inline_keyboard: keyboard },
-      });
+      await answerCallbackQuery(cb.id, 'Ищу…');
+      await renderSearchResults(chatId, payload.query, src, msgId);
       return;
     }
-    const payload = getCallbackPayload(key);
-    if (payload?.playlist) {
-      const tracks = (payload.playlist.trackIds || []).map(getCatalogTrackById).filter(Boolean);
-      const keyboard = tracks.slice(0, 12).map((t) => {
-        const tok = putCallbackPayload({
-          type: 'dl_item',
-          item: { kind: 'catalog', id: t.id, title: t.title, artist: t.artist, duration: t.duration },
-        });
-        return [{ text: `⬇️ ${t.title} — ${t.artist} (${formatDuration(t.duration)})`.slice(0, 58), callback_data: `tr:${tok}` }];
-      });
+
+    if (data.startsWith('tr:')) {
+      const tok = data.slice(3);
+      const payload = getCallbackPayload(tok);
+      if (!payload?.item) {
+        await answerCallbackQuery(cb.id, 'Кнопка устарела — повтори поиск.');
+        return;
+      }
+      const item = payload.item;
+      if (item.kind === 'catalog') {
+        await answerCallbackQuery(cb.id, `Отправляю «${item.title}»…`);
+        await deliverCatalogTrack(chatId, tgId, getCatalogTrackById(item.id));
+      } else if (item.url) {
+        await answerCallbackQuery(cb.id, `Скачиваю «${item.title}»…`);
+        await deliverExternalUrl(chatId, tgId, item.url, item);
+      }
+      return;
+    }
+
+    if (data.startsWith('ap:')) {
+      const tok = data.slice(3);
+      const payload = getCallbackPayload(tok);
+      if (!payload?.track) {
+        await answerCallbackQuery(cb.id, 'Данные устарели.');
+        return;
+      }
+      await answerCallbackQuery(cb.id);
+      const keyboard = user.playlists.slice(0, 10).map((pl) => [
+        { text: `📂 ${pl.name} (${pl.tracks.length})`, callback_data: `at:${pl.id}:${tok}` },
+      ]);
+      keyboard.push([{ text: '➕ Создать новый плейлист с этим треком', callback_data: `an:${tok}` }]);
       await sendMessage(
         chatId,
-        `☁️ <b>${escHtml(payload.playlist.name)}</b> (${tracks.length} тр.)\nНажми на трек, чтобы отправить MP3 в чат:`,
+        `Выбери плейлист для <b>${escHtml(payload.track.title)}</b> — ${escHtml(payload.track.artist)}:`,
         { reply_markup: { inline_keyboard: keyboard } }
       );
+      return;
     }
+
+    if (data.startsWith('at:')) {
+      const [, plId, tok] = data.split(':');
+      const payload = getCallbackPayload(tok);
+      if (!payload?.track) {
+        await answerCallbackQuery(cb.id, 'Устарело.');
+        return;
+      }
+      const res = addTrackToUserPlaylist(tgId, plId, payload.track);
+      if (!res.ok) {
+        await answerCallbackQuery(cb.id, 'Плейлист не найден.');
+        return;
+      }
+      await answerCallbackQuery(
+        cb.id,
+        res.duplicate ? 'Трек уже есть в этом плейлисте!' : `Добавлено в «${res.playlist.name}»!`
+      );
+      await editMessageText(
+        chatId,
+        msgId,
+        res.duplicate
+          ? `ℹ️ «<b>${escHtml(payload.track.title)}</b>» уже в плейлисте «<b>${escHtml(res.playlist.name)}</b>».`
+          : `✅ «<b>${escHtml(payload.track.title)}</b>» добавлен в плейлист «<b>${escHtml(res.playlist.name)}</b>»!`
+      );
+      return;
+    }
+
+    if (data.startsWith('an:')) {
+      const tok = data.slice(3);
+      const payload = getCallbackPayload(tok);
+      await answerCallbackQuery(cb.id);
+      setPending(tgId, { action: 'new_playlist_name', initialTrack: payload?.track || null });
+      await sendMessage(chatId, '✏️ Напиши название для нового плейлиста:');
+      return;
+    }
+
+    if (data.startsWith('pd:')) {
+      const [, limitStr, tok] = data.split(':');
+      const payload = getCallbackPayload(tok);
+      if (!payload?.tracks?.length) {
+        await answerCallbackQuery(cb.id, 'Плейлист устарел — скинь ссылку ещё раз.');
+        return;
+      }
+      const maxCount = Math.min(25, Math.max(1, Number(limitStr) || 10));
+      await answerCallbackQuery(cb.id, `Скачиваю ${Math.min(maxCount, payload.tracks.length)} треков…`);
+      await runBatchDownload(chatId, tgId, payload.title, payload.tracks.slice(0, maxCount));
+      return;
+    }
+
+    if (data.startsWith('ps:')) {
+      const tok = data.slice(3);
+      const payload = getCallbackPayload(tok);
+      if (!payload?.tracks?.length) {
+        await answerCallbackQuery(cb.id, 'Ссылка устарела.');
+        return;
+      }
+      const pl = createUserPlaylist(tgId, payload.title || 'Плейлист', payload.tracks.slice(0, 60));
+      await answerCallbackQuery(cb.id, `Сохранено: ${pl.name}!`);
+      await sendUserPlaylistDetail(chatId, tgId, pl.id, msgId);
+      return;
+    }
+
+    if (data.startsWith('upl:')) {
+      const [, act, plId] = data.split(':');
+      await answerCallbackQuery(cb.id);
+      if (act === 'open') {
+        await sendUserPlaylistDetail(chatId, tgId, plId, msgId);
+        return;
+      }
+      if (act === 'del') {
+        deleteUserPlaylist(tgId, plId);
+        await sendPlaylistsView(chatId, tgId, msgId);
+        return;
+      }
+      if (act === 'addurl') {
+        setPending(tgId, { action: 'add_url_to_playlist', playlistId: plId });
+        await sendMessage(chatId, '🔗 Скинь ссылку с YouTube, YouTube Music или SoundCloud — добавлю в плейлист:');
+        return;
+      }
+      if (act === 'dlall') {
+        const pl = user.playlists.find((p) => p.id === plId);
+        if (!pl || !pl.tracks.length) return;
+        await runBatchDownload(chatId, tgId, pl.name, pl.tracks.slice(0, 20));
+        return;
+      }
+    }
+
+    if (data.startsWith('cpl:')) {
+      const key = data.slice(4);
+      await answerCallbackQuery(cb.id);
+      if (key === 'favorites') {
+        const tracks = user.cloudFavorites.map(getCatalogTrackById).filter(Boolean);
+        if (!tracks.length) {
+          await sendMessage(chatId, '❤️ В облаке пока нет сохранённых треков.');
+          return;
+        }
+        const keyboard = tracks.slice(0, 12).map((t) => {
+          const tok = putCallbackPayload({
+            type: 'dl_item',
+            item: { kind: 'catalog', id: t.id, title: t.title, artist: t.artist, duration: t.duration },
+          });
+          return [{ text: `⬇️ ${t.title} — ${t.artist} (${formatDuration(t.duration)})`.slice(0, 58), callback_data: `tr:${tok}` }];
+        });
+        keyboard.push([{ text: '← Назад к плейлистам', callback_data: 'menu:playlists' }]);
+        await editMessageText(chatId, msgId, `❤️ <b>Любимые StevsMedia</b> (${tracks.length} тр.)\nНажми на трек, чтобы получить MP3:`, {
+          reply_markup: { inline_keyboard: keyboard },
+        });
+        return;
+      }
+      const payload = getCallbackPayload(key);
+      if (payload?.playlist) {
+        const tracks = (payload.playlist.trackIds || []).map(getCatalogTrackById).filter(Boolean);
+        const keyboard = tracks.slice(0, 12).map((t) => {
+          const tok = putCallbackPayload({
+            type: 'dl_item',
+            item: { kind: 'catalog', id: t.id, title: t.title, artist: t.artist, duration: t.duration },
+          });
+          return [{ text: `⬇️ ${t.title} — ${t.artist} (${formatDuration(t.duration)})`.slice(0, 58), callback_data: `tr:${tok}` }];
+        });
+        keyboard.push([{ text: '← Назад к плейлистам', callback_data: 'menu:playlists' }]);
+        await editMessageText(chatId, msgId, `☁️ <b>${escHtml(payload.playlist.name)}</b> (${tracks.length} тр.)`, {
+          reply_markup: { inline_keyboard: keyboard },
+        });
+      }
+    }
+  } finally {
+    inFlightCallbacks.delete(cbKey);
   }
 }
 
@@ -1112,7 +1167,7 @@ function readJsonBody(req) {
     let raw = '';
     req.on('data', (c) => {
       raw += c;
-      if (raw.length > 256 * 1024) {
+      if (raw.length > 512 * 1024) {
         req.destroy();
         reject(new Error('Body too large'));
       }
@@ -1133,7 +1188,7 @@ function sendJson(res, status, obj) {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'Content-Type, X-Telegram-Init-Data',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
   });
   res.end(JSON.stringify(obj));
 }
@@ -1144,7 +1199,7 @@ function startApiServer() {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Headers': 'Content-Type, X-Telegram-Init-Data',
-        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
       });
       res.end();
       return;
@@ -1156,29 +1211,44 @@ function startApiServer() {
       return sendJson(res, 200, {
         ok: true,
         bot: config.botUsername,
+        apiUrl: liveApiUrl,
         catalogCount: getCatalogTracks().length,
       });
     }
 
+    // Live search across YouTube, SoundCloud, or StevsMedia catalog
     if (u.pathname === '/api/search' && req.method === 'GET') {
       const q = u.searchParams.get('q') || '';
       const src = u.searchParams.get('source') || 'yt';
       try {
         if (src === 'sm') {
-          return sendJson(res, 200, { ok: true, items: searchCatalog(q, 12) });
+          return sendJson(res, 200, { ok: true, source: 'sm', items: searchCatalog(q, 14) });
         }
         const items = await searchExternal(q, src === 'sc' ? 'sc' : 'yt', 10);
-        return sendJson(res, 200, { ok: true, items });
+        return sendJson(res, 200, { ok: true, source: src === 'sc' ? 'sc' : 'yt', items });
       } catch (err) {
         return sendJson(res, 500, { ok: false, error: err.message });
       }
     }
 
-    // Authenticated Mini App actions (send MP3 directly into user's Telegram chat!)
+    // Inspect any YouTube / SoundCloud URL right inside Mini App!
+    if (u.pathname === '/api/inspect-url' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const rawUrl = String(body.url || '').trim();
+        if (!rawUrl) return sendJson(res, 400, { ok: false, error: 'Вставь ссылку.' });
+        const info = await inspectUrl(rawUrl);
+        return sendJson(res, 200, { ok: true, info });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
+    // Authenticated Mini App actions -> deliver MP3 directly to user's Telegram chat!
     const initData = req.headers['x-telegram-init-data'] || '';
     const verified = verifyTelegramInitData(initData, config.botToken);
     if (!verified) {
-      return sendJson(res, 401, { ok: false, error: 'Неверная подпись Telegram Mini App.' });
+      return sendJson(res, 401, { ok: false, error: 'Открой приложение из чата @StevsMedia_bot.' });
     }
     const tgUser = verified.user;
     const tgId = tgUser.id;
@@ -1189,15 +1259,28 @@ function startApiServer() {
         const track = getCatalogTrackById(body.id);
         if (!track) return sendJson(res, 404, { ok: false, error: 'Трек не найден.' });
         void deliverCatalogTrack(tgId, tgId, track);
-        return sendJson(res, 200, { ok: true, message: `Отправляю «${track.title}» в твой чат Telegram!` });
+        return sendJson(res, 200, { ok: true, message: `Отправляю «${track.title}» в твой чат!` });
       }
 
       if (u.pathname === '/api/download-url' && req.method === 'POST') {
         const body = await readJsonBody(req);
         const rawUrl = String(body.url || '').trim();
         if (!rawUrl) return sendJson(res, 400, { ok: false, error: 'Укажи ссылку.' });
-        void handleIncomingUrl(tgId, tgId, rawUrl);
-        return sendJson(res, 200, { ok: true, message: 'Ссылка отправлена в бот — скачиваю MP3 в чат!' });
+        const meta = body.meta && typeof body.meta === 'object' ? body.meta : {};
+        if (body.directTrack) {
+          void deliverExternalUrl(tgId, tgId, rawUrl, meta);
+        } else {
+          void handleIncomingUrl(tgId, tgId, rawUrl);
+        }
+        return sendJson(res, 200, { ok: true, message: 'Скачиваю MP3 — трек скоро прилетит в чат!' });
+      }
+
+      if (u.pathname === '/api/download-batch' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const tracks = Array.isArray(body.tracks) ? body.tracks : [];
+        if (!tracks.length) return sendJson(res, 400, { ok: false, error: 'Нет треков для скачивания.' });
+        void runBatchDownload(tgId, tgId, String(body.title || 'Плейлист'), tracks);
+        return sendJson(res, 200, { ok: true, message: `Начинаю скачивание ${Math.min(25, tracks.length)} треков в чат!` });
       }
 
       if (u.pathname === '/api/playlists' && req.method === 'GET') {
@@ -1208,7 +1291,6 @@ function startApiServer() {
           cloudEmail: user.cloud?.email || null,
           cloudFavorites: user.cloudFavorites || [],
           cloudPlaylists: user.cloudPlaylists || [],
-          wrapped: computeYearWrapped(tgId),
         });
       }
 
@@ -1217,6 +1299,28 @@ function startApiServer() {
         const pl = createUserPlaylist(tgId, body.name, body.tracks || []);
         if (!pl) return sendJson(res, 400, { ok: false, error: 'Укажи название плейлиста.' });
         return sendJson(res, 200, { ok: true, playlist: pl });
+      }
+
+      if (u.pathname === '/api/playlists/add' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const resAdd = addTrackToUserPlaylist(tgId, body.playlistId, body.track || {});
+        if (!resAdd.ok) return sendJson(res, 404, { ok: false, error: 'Плейлист не найден.' });
+        return sendJson(res, 200, resAdd);
+      }
+
+      if (u.pathname === '/api/playlists/send' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const user = getUser(tgId, tgUser);
+        const pl = user.playlists.find((p) => p.id === body.playlistId);
+        if (!pl || !pl.tracks.length) return sendJson(res, 400, { ok: false, error: 'Плейлист пуст.' });
+        void runBatchDownload(tgId, tgId, pl.name, pl.tracks);
+        return sendJson(res, 200, { ok: true, message: `Отправляю плейлист «${pl.name}» в чат!` });
+      }
+
+      if (u.pathname === '/api/playlists' && req.method === 'DELETE') {
+        const plId = u.searchParams.get('id') || '';
+        const deleted = deleteUserPlaylist(tgId, plId);
+        return sendJson(res, 200, { ok: deleted });
       }
 
       return sendJson(res, 404, { ok: false, error: 'Unknown endpoint' });
@@ -1232,7 +1336,7 @@ function startApiServer() {
 }
 
 // ---------------------------------------------------------------------------
-// Long Polling Loop
+// Long Polling Loop (with strict update_id deduplication)
 // ---------------------------------------------------------------------------
 let polling = true;
 let updateOffset = 0;
@@ -1250,7 +1354,9 @@ async function pollLoop() {
         { timeoutMs: 40000 }
       );
       for (const upd of updates || []) {
-        updateOffset = Math.max(updateOffset, Number(upd.update_id) + 1);
+        const id = Number(upd.update_id);
+        updateOffset = Math.max(updateOffset, id + 1);
+        if (!markUpdateProcessed(id)) continue;
         if (upd.message) {
           void handleMessage(upd.message).catch((err) =>
             console.error('[bot] message error:', err.message)
@@ -1270,18 +1376,29 @@ async function pollLoop() {
 }
 
 async function main() {
+  acquireSingleInstanceLock();
   const me = await callApi('getMe');
   console.log(`🤖 StevsMedia Bot online: @${me.username} (id ${me.id})`);
   console.log(`🎵 Catalog loaded: ${getCatalogTracks().length} tracks`);
   console.log(`🔧 yt-dlp: ${config.ytdlpPath} | ffmpeg: ${config.ffmpegPath}`);
-  await setupBotProfile();
-  console.log(`✨ Menu button configured -> ${config.webappUrl}`);
 
   const server = startApiServer();
+
+  // Start automatic Cloudflare HTTPS tunnel so Telegram Mini App gets LIVE YouTube/SoundCloud search & direct chat delivery!
+  const tunnelUrl = await startQuickTunnel();
+  await setupBotProfile(buildWebAppUrl({ tab: 'download' }));
+  console.log(`✨ Menu button configured -> ${buildWebAppUrl({ tab: 'download' })}`);
+  if (!tunnelUrl) {
+    console.log('ℹ️ Running without live HTTPS tunnel (Mini App uses instant Telegram deep-link fallback).');
+  }
 
   const shutdown = () => {
     polling = false;
     flushDbNow();
+    releaseSingleInstanceLock();
+    try {
+      tunnelChild?.kill('SIGTERM');
+    } catch {}
     try {
       server.close();
     } catch {}
@@ -1294,6 +1411,7 @@ async function main() {
 }
 
 main().catch((err) => {
+  releaseSingleInstanceLock();
   console.error('❌ Fatal bot error:', err);
   process.exit(1);
 });

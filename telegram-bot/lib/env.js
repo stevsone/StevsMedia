@@ -47,6 +47,8 @@ export const config = {
   ).trim(),
   ytdlpPath: resolveBinary(process.env.YTDLP_PATH, 'yt-dlp'),
   ffmpegPath: resolveBinary(process.env.FFMPEG_PATH, 'ffmpeg'),
+  cloudflaredPath: resolveBinary(process.env.CLOUDFLARED_PATH, 'cloudflared'),
+  autoTunnel: String(process.env.AUTO_TUNNEL || 'true').toLowerCase() !== 'false',
   port: Math.max(1024, Number(process.env.PORT || 4380) || 4380),
   apiPublicUrl: String(process.env.API_PUBLIC_URL || '').replace(/\/+$/, ''),
   dataDir: path.join(BOT_DIR, 'data'),
