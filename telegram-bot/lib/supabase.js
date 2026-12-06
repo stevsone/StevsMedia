@@ -83,6 +83,8 @@ async function ensureFreshCloud(cloud) {
   return cloud;
 }
 
+const CLOUD_SYNC_META_ID = '__stevsmedia_sync_meta_v1__';
+
 export async function fetchCloudLibrary(cloud) {
   const session = await ensureFreshCloud(cloud);
   if (!session) return { ok: false, error: 'Не выполнен вход в StevsMedia.' };
@@ -91,11 +93,16 @@ export async function fetchCloudLibrary(cloud) {
   if (!res.ok) return { ok: false, session, error: `Supabase HTTP ${res.status}` };
   const rows = await res.json().catch(() => []);
   const row = Array.isArray(rows) ? rows[0] : null;
+  const rawPl = Array.isArray(row?.playlists) ? row.playlists : [];
+  const syncMeta = rawPl.find((p) => p && (p.id === CLOUD_SYNC_META_ID || p.kind === '__sync_meta__')) || null;
+  const playlists = rawPl.filter((p) => p && p.id !== CLOUD_SYNC_META_ID && p.kind !== '__sync_meta__');
   return {
     ok: true,
     session,
     favorites: Array.isArray(row?.favorites) ? row.favorites : [],
-    playlists: Array.isArray(row?.playlists) ? row.playlists : [],
+    playlists,
+    followedArtists: Array.isArray(syncMeta?.followedArtists) ? syncMeta.followedArtists : [],
+    syncMeta,
   };
 }
 

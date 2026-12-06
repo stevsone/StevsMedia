@@ -780,41 +780,162 @@ export function MusicProvider({ children }: PropsWithChildren) {
     localLoaded,
   ]);
 
-  // Sync user library with Supabase
+  // Sync full user library with Supabase (favorites, playlists, followedArtists, savedReleases, hiddenTracks + live poll)
+  const CLOUD_SYNC_META_ID = '__stevsmedia_sync_meta_v1__';
+  const lastRemoteLibUpdatedRef = useRef<string>('');
+  const lastLocalLibPushRef = useRef<number>(0);
+  const remoteMetaExtraRef = useRef<Record<string, unknown>>({});
+  const skipNextCloudPushRef = useRef<boolean>(false);
+
   useEffect(() => {
     if (!userId || !supabase || !cloudConfigured || !localLoaded) return;
     let alive = true;
-    void (async () => {
-      const { data, error } = await supabase!.from('user_library').select('favorites, playlists').eq('user_id', userId).maybeSingle();
+
+    const pullLibrary = async (isInitial: boolean) => {
+      const { data, error } = await supabase!
+        .from('user_library')
+        .select('favorites, playlists, updated_at')
+        .eq('user_id', userId)
+        .maybeSingle();
       if (!alive) return;
       if (error) {
-        setCloudReadyUserId(userId);
+        if (isInitial) setCloudReadyUserId(userId);
         return;
       }
-      if (data) {
-        setFavorites((cur) => [...new Set([...cur, ...(data.favorites ?? [])])]);
-        setPlaylists((cur) => {
-          const merged = new Map<string, Playlist>();
-          for (const pl of [...cur, ...(data.playlists ?? [])]) {
-            const prev = merged.get(pl.id);
-            merged.set(pl.id, prev ? { ...pl, trackIds: [...new Set([...prev.trackIds, ...pl.trackIds])] } : pl);
-          }
-          return [...merged.values()];
-        });
+
+      const remoteUpdatedAt = String((data as { updated_at?: string } | null)?.updated_at || '');
+      const remoteUpdatedMs = remoteUpdatedAt ? Date.parse(remoteUpdatedAt) || 0 : 0;
+
+      if (!isInitial) {
+        if (!data || !remoteUpdatedAt || remoteUpdatedAt === lastRemoteLibUpdatedRef.current) return;
+        if (lastLocalLibPushRef.current && remoteUpdatedMs && remoteUpdatedMs <= lastLocalLibPushRef.current + 500) return;
       }
-      setCloudReadyUserId(userId);
-    })();
+
+      if (data) {
+        const rawPl = Array.isArray(data.playlists) ? (data.playlists as Array<Record<string, unknown>>) : [];
+        const meta = rawPl.find((p) => p && (p.id === CLOUD_SYNC_META_ID || p.kind === '__sync_meta__')) || null;
+        const realRemotePlaylists = rawPl.filter(
+          (p) => p && typeof p.id === 'string' && p.id !== CLOUD_SYNC_META_ID && p.kind !== '__sync_meta__'
+        ) as unknown as Playlist[];
+
+        if (meta) {
+          remoteMetaExtraRef.current = {
+            pinnedKeys: Array.isArray(meta.pinnedKeys) ? meta.pinnedKeys : [],
+            weeklySaved: typeof meta.weeklySaved === 'boolean' ? meta.weeklySaved : undefined,
+            radarSaved: typeof meta.radarSaved === 'boolean' ? meta.radarSaved : undefined,
+            tombstones: meta.tombstones && typeof meta.tombstones === 'object' ? meta.tombstones : {},
+          };
+        }
+
+        const remoteFavs = Array.isArray(data.favorites) ? (data.favorites as string[]) : [];
+        const remoteFollowed = Array.isArray(meta?.followedArtists) ? (meta!.followedArtists as string[]) : [];
+        const remoteRelKeys = Array.isArray(meta?.savedReleaseKeys) ? (meta!.savedReleaseKeys as string[]) : [];
+        const remoteRelIds = Array.isArray(meta?.savedReleases) ? (meta!.savedReleases as string[]) : [];
+        const resolvedRelKeysFromIds = remoteRelIds
+          .map((id) => trackMap.get(id)?.releaseKey)
+          .filter((rk): rk is string => Boolean(rk));
+        const allRemoteRelKeys = [...new Set([...remoteRelKeys, ...resolvedRelKeysFromIds])];
+        const remoteHidden =
+          meta?.hiddenTracks && typeof meta.hiddenTracks === 'object'
+            ? (meta.hiddenTracks as Record<string, string[]>)
+            : null;
+
+        skipNextCloudPushRef.current = !isInitial;
+
+        if (!isInitial) {
+          setFavorites([...new Set(remoteFavs.filter((id) => !isRemovedBuiltinId(id)))]);
+          setPlaylists(realRemotePlaylists);
+          if (meta) {
+            setFollowedArtists([...new Set(remoteFollowed)]);
+            setSavedReleaseKeys(allRemoteRelKeys);
+            if (remoteHidden) setHiddenTracks(remoteHidden);
+          }
+        } else {
+          const tomb = (meta?.tombstones as Record<string, Record<string, number>> | undefined) || {};
+          const delFav = tomb.favorites || {};
+          const delPl = tomb.playlists || {};
+          const delArt = tomb.artists || {};
+          const delRel = tomb.releases || {};
+
+          setFavorites((cur) => [...new Set([...cur, ...remoteFavs])].filter((id) => !isRemovedBuiltinId(id) && !delFav[id]));
+          setPlaylists((cur) => {
+            const merged = new Map<string, Playlist>();
+            for (const pl of [...realRemotePlaylists, ...cur]) {
+              if (!pl || typeof pl.id !== 'string' || pl.id === CLOUD_SYNC_META_ID || delPl[pl.id]) continue;
+              const prev = merged.get(pl.id);
+              merged.set(pl.id, prev ? { ...prev, ...pl, trackIds: [...new Set([...prev.trackIds, ...pl.trackIds])] } : pl);
+            }
+            return [...merged.values()];
+          });
+          setFollowedArtists((cur) => [...new Set([...cur, ...remoteFollowed])].filter((a) => a && !delArt[a]));
+          setSavedReleaseKeys((cur) => [...new Set([...cur, ...allRemoteRelKeys])].filter((k) => k && !delRel[k]));
+          if (remoteHidden) {
+            setHiddenTracks((cur) => {
+              const next: Record<string, string[]> = { ...cur };
+              for (const [pid, ids] of Object.entries(remoteHidden)) {
+                next[pid] = [...new Set([...(next[pid] || []), ...(Array.isArray(ids) ? ids : [])])];
+              }
+              return next;
+            });
+          }
+        }
+        if (remoteUpdatedAt) lastRemoteLibUpdatedRef.current = remoteUpdatedAt;
+      }
+      if (isInitial) setCloudReadyUserId(userId);
+    };
+
+    void pullLibrary(true);
+    const timer = setInterval(() => {
+      if (isOnlineRef.current) void pullLibrary(false);
+    }, 12000);
+
     return () => {
       alive = false;
+      clearInterval(timer);
     };
-  }, [userId, localLoaded]);
+  }, [userId, localLoaded, trackMap]);
 
   useEffect(() => {
     if (!userId || !supabase || !cloudReady) return;
-    void supabase
-      .from('user_library')
-      .upsert({ user_id: userId, favorites, playlists, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
-  }, [favorites, playlists, userId, cloudReady]);
+    if (skipNextCloudPushRef.current) {
+      skipNextCloudPushRef.current = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      const savedRelIds = savedReleaseKeys
+        .map((rk) => allTracks.find((t) => t.releaseKey === rk)?.id)
+        .filter((id): id is string => Boolean(id));
+      const cleanPlaylists = playlists.filter((p) => p && p.id !== CLOUD_SYNC_META_ID);
+      const syncMeta = {
+        id: CLOUD_SYNC_META_ID,
+        kind: '__sync_meta__',
+        name: '__sync_meta__',
+        trackIds: [],
+        v: 2,
+        ...remoteMetaExtraRef.current,
+        followedArtists,
+        savedReleases: savedRelIds,
+        savedReleaseKeys,
+        hiddenTracks,
+        updatedAt: Date.now(),
+      };
+      const nowIso = new Date().toISOString();
+      lastLocalLibPushRef.current = Date.now();
+      lastRemoteLibUpdatedRef.current = nowIso;
+      void supabase!
+        .from('user_library')
+        .upsert(
+          {
+            user_id: userId,
+            favorites,
+            playlists: [...cleanPlaylists, syncMeta],
+            updated_at: nowIso,
+          },
+          { onConflict: 'user_id' }
+        );
+    }, 550);
+    return () => clearTimeout(timer);
+  }, [favorites, playlists, followedArtists, savedReleaseKeys, hiddenTracks, userId, cloudReady, allTracks]);
 
   // =========================================================================
   // REAL CROSS-DEVICE STEVSMEDIA CONNECT (Supabase Realtime + REST fallback)
