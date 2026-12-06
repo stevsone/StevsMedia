@@ -3829,6 +3829,18 @@
     }
   });
 
+  window.addEventListener('stevsmedia:profile-synced', () => {
+    try {
+      const fresh = JSON.parse(localStorage.getItem('stevsmedia-user-profile-v1') || '{}');
+      if (fresh && typeof fresh === 'object') {
+        if (fresh.avatar) userProfile.avatar = fresh.avatar;
+        if (fresh.username) userProfile.username = fresh.username;
+      }
+    } catch {}
+    syncProfileAvatarUI();
+    if ($('#page-profile')?.classList.contains('active')) renderProfilePage();
+  });
+
   applyRuntimePrefs();
   syncGuestAuthUI();
   syncProfileAvatarUI();

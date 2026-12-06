@@ -1,20 +1,17 @@
 /* ============================================================================
- * StevsMedia Telegram Mini App — Obsidian Chrome Ecosystem Edition
- * Tabs: Поиск / Скачать · Медиатека · StevsMedia Hub
- * Exclusive Single-Device Playback (BroadcastChannel + storage + SSE)
- * Strictly Seasonal New Year Recap (Dec 1 – Dec 31)
+ * StevsMedia Telegram Mini App v7 — Dark Obsidian + Crimson Neon Edition
+ * Tab 1: Поиск + Real Shazam + Genres + Recommendations + Trending
+ * Tab 2: Медиатека (Скачанное в Telegram + Любимые + Недавние + Плейлисты + Экосистема)
+ * Tab 3: Профиль (Universal Avatar Sync + Connect + Stats + Interests + Theme)
  * ============================================================================ */
-(function initStevsMediaMiniApp() {
+(function initStevsMediaMiniAppV7() {
   'use strict';
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
   const tg = window.Telegram?.WebApp || null;
 
-  const STORAGE_FAVS = 'stevsmedia-tg-favs-v2';
-  const STORAGE_DOWNLOADS = 'stevsmedia-tg-downloads-v2';
-  const STORAGE_PLAYLISTS = 'stevsmedia-tg-playlists-v2';
-  const STORAGE_ACCENT = 'stevsmedia-tg-accent-v2';
+  const STORAGE_PREFIX = 'stevsmedia-tg-v7-';
   const EXCLUSIVE_CHANNEL = 'stevsmedia-exclusive-playback-v1';
   const EXCLUSIVE_STORAGE_KEY = 'stevsmedia-exclusive-playback-claim-v1';
 
@@ -22,22 +19,23 @@
   const BOT_USERNAME = params.get('bot') || 'StevsMedia_bot';
   const API_BASE = (params.get('api') || '').replace(/\/+$/, '');
   const INIT_DATA = tg?.initData || '';
+  const TG_USER = tg?.initDataUnsafe?.user || null;
+  const USER_SCOPE = TG_USER?.id ? `u${TG_USER.id}` : 'local';
   const TAB_SESSION_ID = `tgmini-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
-  // Configure native Telegram WebApp chrome
+  const k = (name) => `${STORAGE_PREFIX}${USER_SCOPE}-${name}`;
+
   if (tg) {
     try {
       tg.ready();
       tg.expand();
-      tg.setHeaderColor?.('#09090b');
-      tg.setBackgroundColor?.('#09090b');
+      tg.setHeaderColor?.('#070709');
+      tg.setBackgroundColor?.('#070709');
     } catch {}
   }
 
   function haptic(kind = 'light') {
-    try {
-      tg?.HapticFeedback?.impactOccurred?.(kind);
-    } catch {}
+    try { tg?.HapticFeedback?.impactOccurred?.(kind); } catch {}
   }
 
   function esc(str = '') {
@@ -50,7 +48,7 @@
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   }
 
-  // Strictly Dec 1 (00:00) through Dec 31 (23:59:59)
+  // Strictly Dec 1 – Dec 31
   function isNewYearRecapSeason(now = new Date()) {
     return now.getMonth() === 11;
   }
@@ -69,15 +67,11 @@
     try {
       const raw = localStorage.getItem(key);
       return raw ? JSON.parse(raw) : fallback;
-    } catch {
-      return fallback;
-    }
+    } catch { return fallback; }
   }
 
   function saveJson(key, val) {
-    try {
-      localStorage.setItem(key, JSON.stringify(val));
-    } catch {}
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
   }
 
   // -------------------------------------------------------------------------
@@ -100,61 +94,99 @@
       artist: t.artist || 'StevsMedia',
       album: t.album || t.title || '',
       duration: Number(t.duration) || 0,
+      plays: Number(t.plays) || 0,
       cover: coverPath,
       thumbUrl: coverPath,
       streamUrl: audioPath,
       source: 'stevsmedia',
-      year: t.year || 2026,
       style: t.style || '',
     };
   });
   const catalogById = new Map(catalogTracks.map((t) => [t.id, t]));
 
+  const GENRES = [
+    { id: 'Phonk', icon: '⚡', query: 'Phonk' },
+    { id: 'Slowed', icon: '◈', query: 'Slowed' },
+    { id: 'Remix', icon: '⇄', query: 'Remix' },
+    { id: 'Drift', icon: '🏎', query: 'Drift Phonk' },
+    { id: 'Hip-Hop', icon: '🎧', query: 'BONES' },
+    { id: 'Рок', icon: '🎸', query: 'Rock' },
+    { id: 'Поп', icon: '♪', query: 'Pop' },
+    { id: 'Электро', icon: '✦', query: 'Electronic' },
+  ];
+
+  const THEME_LABELS = {
+    crimson: 'Crimson',
+    silver: 'Silver',
+    violet: 'Violet',
+    cobalt: 'Cobalt',
+    emerald: 'Emerald',
+  };
+
   // -------------------------------------------------------------------------
-  // App State
+  // Per-User Scoped State (Every user keeps their own searches, downloads, interests, avatar!)
   // -------------------------------------------------------------------------
   const state = {
     apiLive: false,
-    activeTab: 'download',
+    activeTab: 'search',
+    selectedGenre: 'Phonk',
     searchSource: 'all',
     searchQuery: '',
-    searchResults: [],
-    inspected: null,
-    telegramDownloads: loadJson(STORAGE_DOWNLOADS, []),
-    favorites: loadJson(STORAGE_FAVS, []),
-    playlists: loadJson(STORAGE_PLAYLISTS, []),
+    libFilter: 'all',
+    activeLibDetail: null,
+
+    displayName: loadJson(k('profile'), {}).displayName || TG_USER?.first_name || 'StevsMedia',
+    username: TG_USER?.username || 'stevsmedia',
+    avatarDataUrl: loadJson(k('profile'), {}).avatarDataUrl || '',
+    themePreset: loadJson(k('profile'), {}).themePreset || 'crimson',
+    accentColor: loadJson(k('profile'), {}).accentColor || '#e11d48',
+    interests: loadJson(k('interests'), ['Phonk', 'Slowed', 'Remix', 'Drift']),
+    searchHistory: loadJson(k('searches'), []),
+    telegramDownloads: loadJson(k('downloads'), []),
+    miniFavorites: loadJson(k('favorites'), []),
+    recentPlayed: loadJson(k('recent'), []),
+    playlists: loadJson(k('playlists'), []),
+    stats30d: loadJson(k('stats30d'), { totalPlays: 0, totalMinutes: 0, hours: 0, remMinutes: 0, bars: [] }),
+
+    // Synced StevsMedia Ecosystem (read & play + download to Telegram!)
     cloudEmail: null,
     cloudFavorites: [],
     cloudPlaylists: [],
-    accountKeys: ['default'],
+    accountKeys: [TG_USER?.id ? `tg:${TG_USER.id}` : 'default'],
     wrapped: null,
-    accentColor: localStorage.getItem(STORAGE_ACCENT) || '#e4e4e7',
+
     currentTrack: null,
     foreignPlayback: false,
     lastLocalClaimAt: 0,
-    activeLibDetail: null,
-    activeHubKey: 'weekly',
   };
 
-  function applyAccent(hex) {
-    if (!/^#[0-9a-f]{6}$/i.test(String(hex || ''))) return;
-    state.accentColor = hex.toLowerCase();
-    document.documentElement.style.setProperty('--accent', state.accentColor);
-    const isLight = ['#e4e4e7', '#ffffff', '#7dd3fc', '#34d399', '#fbbf24'].includes(state.accentColor);
-    document.documentElement.style.setProperty('--accent-ink', isLight ? '#09090b' : '#ffffff');
-    try {
-      localStorage.setItem(STORAGE_ACCENT, state.accentColor);
-    } catch {}
-    $$('#tgAccentSwatches .tg-swatch').forEach((btn) => {
-      btn.classList.toggle('selected', btn.dataset.accent?.toLowerCase() === state.accentColor);
+  function persistProfileLocal() {
+    saveJson(k('profile'), {
+      displayName: state.displayName,
+      avatarDataUrl: state.avatarDataUrl,
+      themePreset: state.themePreset,
+      accentColor: state.accentColor,
     });
   }
-  applyAccent(state.accentColor);
+
+  function applyThemePreset(preset, hex = null) {
+    const valid = THEME_LABELS[preset] ? preset : 'crimson';
+    state.themePreset = valid;
+    if (hex && /^#[0-9a-f]{6}$/i.test(hex)) state.accentColor = hex.toLowerCase();
+    document.body.dataset.themePreset = valid;
+    $$('#tgThemePresets .tg-theme-tile').forEach((btn) => {
+      btn.classList.toggle('selected', btn.dataset.preset === valid);
+    });
+    const nameEl = $('#tgTileThemeName');
+    if (nameEl) nameEl.textContent = THEME_LABELS[valid];
+    persistProfileLocal();
+  }
+  applyThemePreset(state.themePreset, state.accentColor);
 
   // -------------------------------------------------------------------------
   // API & Deep-Link Helpers
   // -------------------------------------------------------------------------
-  async function apiFetch(pathname, { method = 'GET', body = null, timeoutMs = 20000 } = {}) {
+  async function apiFetch(pathname, { method = 'GET', body = null, timeoutMs = 25000 } = {}) {
     if (!API_BASE) throw new Error('offline');
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -182,18 +214,13 @@
       let bin = '';
       bytes.forEach((b) => { bin += String.fromCharCode(b); });
       return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    } catch {
-      return '';
-    }
+    } catch { return ''; }
   }
 
   function openBotDeepLink(startParam) {
     const link = `https://t.me/${BOT_USERNAME}?start=${encodeURIComponent(startParam)}`;
-    if (tg?.openTelegramLink) {
-      tg.openTelegramLink(link);
-    } else {
-      window.open(link, '_blank', 'noopener,noreferrer');
-    }
+    if (tg?.openTelegramLink) tg.openTelegramLink(link);
+    else window.open(link, '_blank', 'noopener,noreferrer');
   }
 
   function detectPlatformFromUrl(url) {
@@ -205,12 +232,11 @@
     if (s.includes('soundcloud.com')) return { id: 'soundcloud', label: 'SoundCloud' };
     if (s.includes('tiktok.com')) return { id: 'tiktok', label: 'TikTok' };
     if (s.includes('instagram.com')) return { id: 'instagram', label: 'Instagram' };
-    if (s.includes('bandcamp.com')) return { id: 'bandcamp', label: 'Bandcamp' };
     return { id: 'web', label: 'Аудио по ссылке' };
   }
 
   // -------------------------------------------------------------------------
-  // STRICT Exclusive Playback Engine (Zero Double Sound!)
+  // STRICT Single-Device Exclusive Playback
   // -------------------------------------------------------------------------
   const audio = $('#tgAudio');
   let exclusiveBc = null;
@@ -231,12 +257,8 @@
       artist: track?.artist || state.currentTrack?.artist || '',
       ts: now,
     };
-    try {
-      exclusiveBc?.postMessage(payload);
-    } catch {}
-    try {
-      localStorage.setItem(EXCLUSIVE_STORAGE_KEY, JSON.stringify(payload));
-    } catch {}
+    try { exclusiveBc?.postMessage(payload); } catch {}
+    try { localStorage.setItem(EXCLUSIVE_STORAGE_KEY, JSON.stringify(payload)); } catch {}
     if (state.apiLive && API_BASE) {
       fetch(`${API_BASE}/api/playback-claim`, {
         method: 'POST',
@@ -246,25 +268,21 @@
     }
   }
 
-  function handleForeignPlaybackClaim(claim) {
+  function handleForeignClaim(claim) {
     if (!claim || !claim.sessionId || claim.sessionId === TAB_SESSION_ID) return;
     if ((Number(claim.ts) || Date.now()) < state.lastLocalClaimAt - 80) return;
     const wasPlaying = !audio.paused;
-    try {
-      audio.pause();
-    } catch {}
+    try { audio.pause(); } catch {}
     state.foreignPlayback = true;
     syncMiniPlayerUi();
-    if (wasPlaying) {
-      toast('Воспроизведение на другом устройстве');
-    }
+    if (wasPlaying) toast('Воспроизведение на другом устройстве');
   }
 
   try {
     if (typeof BroadcastChannel !== 'undefined') {
       exclusiveBc = new BroadcastChannel(EXCLUSIVE_CHANNEL);
       exclusiveBc.onmessage = (ev) => {
-        if (ev?.data?.type === 'playback_claim') handleForeignPlaybackClaim(ev.data);
+        if (ev?.data?.type === 'playback_claim') handleForeignClaim(ev.data);
       };
     }
   } catch {}
@@ -272,36 +290,27 @@
   window.addEventListener('storage', (ev) => {
     if (ev.key !== EXCLUSIVE_STORAGE_KEY || !ev.newValue) return;
     try {
-      const parsed = JSON.parse(ev.newValue);
-      if (parsed?.type === 'playback_claim') handleForeignPlaybackClaim(parsed);
+      const p = JSON.parse(ev.newValue);
+      if (p?.type === 'playback_claim') handleForeignClaim(p);
     } catch {}
   });
 
   function connectSseBus() {
     if (!state.apiLive || !API_BASE) return;
-    if (sseSource) {
-      try { sseSource.close(); } catch {}
-      sseSource = null;
-    }
+    if (sseSource) { try { sseSource.close(); } catch {} sseSource = null; }
     try {
-      const primaryKey = state.accountKeys[0] || 'default';
-      const es = new EventSource(
-        `${API_BASE}/api/events?account=${encodeURIComponent(primaryKey)}&sessionId=${encodeURIComponent(TAB_SESSION_ID)}`
-      );
+      const key = state.accountKeys[0] || 'default';
+      const es = new EventSource(`${API_BASE}/api/events?account=${encodeURIComponent(key)}&sessionId=${encodeURIComponent(TAB_SESSION_ID)}`);
       sseSource = es;
       es.addEventListener('playback_claim', (ev) => {
-        try {
-          handleForeignPlaybackClaim(JSON.parse(ev.data));
-        } catch {}
+        try { handleForeignClaim(JSON.parse(ev.data)); } catch {}
       });
-      es.addEventListener('library_updated', () => {
-        void hydrateFromServer();
-      });
+      es.addEventListener('library_updated', () => void hydrateFromServer());
     } catch {}
   }
 
   // -------------------------------------------------------------------------
-  // Floating Glass Mini-Player
+  // Floating Mini-Player + Per-User Recent History & 30d Stats
   // -------------------------------------------------------------------------
   function syncMiniPlayerUi() {
     const dock = $('#tgMiniDock');
@@ -316,11 +325,9 @@
     shell.classList.add('has-dock');
     $('#tgMiniTitle').textContent = tr.title || 'Трек';
     $('#tgMiniArtist').textContent = tr.artist || 'StevsMedia';
-    const cov = $('#tgMiniCover');
-    cov.style.backgroundImage = tr.cover || tr.thumbUrl ? `url('${tr.cover || tr.thumbUrl}')` : '';
+    $('#tgMiniCover').style.backgroundImage = tr.cover || tr.thumbUrl ? `url('${tr.cover || tr.thumbUrl}')` : '';
     $('#tgMiniPlayBtn').textContent = audio.paused ? '▶' : 'Ⅱ';
     $('#tgMiniForeignBar').hidden = !state.foreignPlayback;
-
     $$('.tg-track-row').forEach((row) => {
       row.classList.toggle('is-playing', row.dataset.trackId === tr.id && !audio.paused);
     });
@@ -328,17 +335,45 @@
 
   function resolvePlayableTrack(raw) {
     if (!raw) return null;
-    if (raw.catalogId && catalogById.has(raw.catalogId)) {
-      return catalogById.get(raw.catalogId);
-    }
-    if (catalogById.has(raw.id)) {
-      return catalogById.get(raw.id);
-    }
+    if (raw.catalogId && catalogById.has(raw.catalogId)) return catalogById.get(raw.catalogId);
+    if (catalogById.has(raw.id)) return catalogById.get(raw.id);
     return {
       ...raw,
       streamUrl: raw.streamUrl || (raw.streamPath && API_BASE ? `${API_BASE}${raw.streamPath}` : ''),
       cover: raw.cover || raw.thumbUrl || '',
     };
+  }
+
+  function recordPlayLocal(tr) {
+    const entry = {
+      id: tr.catalogId || tr.id,
+      catalogId: tr.catalogId || '',
+      title: tr.title,
+      artist: tr.artist,
+      duration: Number(tr.duration) || 150,
+      cover: tr.cover || tr.thumbUrl || '',
+      thumbUrl: tr.thumbUrl || tr.cover || '',
+      url: tr.url || '',
+      source: tr.source || 'stevsmedia',
+      ts: Date.now(),
+    };
+    state.recentPlayed = [entry, ...state.recentPlayed.filter((x) => x.id !== entry.id)].slice(0, 60);
+    saveJson(k('recent'), state.recentPlayed);
+
+    const mins = Math.max(1, Math.round((entry.duration || 150) / 60));
+    state.stats30d.totalPlays = (state.stats30d.totalPlays || 0) + 1;
+    state.stats30d.totalMinutes = (state.stats30d.totalMinutes || 0) + mins;
+    state.stats30d.hours = Math.floor(state.stats30d.totalMinutes / 60);
+    state.stats30d.remMinutes = state.stats30d.totalMinutes % 60;
+    if (!Array.isArray(state.stats30d.bars) || state.stats30d.bars.length !== 24) {
+      state.stats30d.bars = new Array(24).fill(0);
+    }
+    state.stats30d.bars[23] = (state.stats30d.bars[23] || 0) + 1;
+    saveJson(k('stats30d'), state.stats30d);
+
+    if (state.apiLive && INIT_DATA) {
+      void apiFetch('/api/activity', { method: 'POST', body: { type: 'play', track: entry } }).catch(() => {});
+    }
   }
 
   function playTrack(rawTrack) {
@@ -349,7 +384,7 @@
     if (state.currentTrack?.id === tr.id && audio.src) {
       if (audio.paused) {
         broadcastExclusiveClaim(tr);
-        audio.play().catch(() => toast('Нажми Play ещё раз для запуска'));
+        audio.play().catch(() => toast('Нажми Play ещё раз'));
       } else {
         audio.pause();
       }
@@ -360,7 +395,7 @@
     if (!tr.streamUrl) {
       state.currentTrack = tr;
       syncMiniPlayerUi();
-      toast('Нажми ↓, чтобы скачать MP3 в чат — затем трек станет доступен в плеере');
+      toast('Нажми ↓, чтобы скачать MP3 в чат и слушать здесь');
       return;
     }
 
@@ -369,8 +404,9 @@
     broadcastExclusiveClaim(tr);
     audio.src = tr.streamUrl;
     audio.load();
-    audio.play().catch(() => toast('Не удалось воспроизвести аудиопоток'));
-    syncMiniPlayerUi();
+    audio.play().catch(() => toast('Не удалось воспроизвести трек'));
+    recordPlayLocal(tr);
+    refreshAllViews();
   }
 
   audio.addEventListener('play', () => {
@@ -387,12 +423,8 @@
 
   $('#tgMiniPlayBtn').addEventListener('click', () => {
     if (!state.currentTrack) return;
-    if (audio.paused) {
-      broadcastExclusiveClaim(state.currentTrack);
-      audio.play().catch(() => {});
-    } else {
-      audio.pause();
-    }
+    if (audio.paused) { broadcastExclusiveClaim(state.currentTrack); audio.play().catch(() => {}); }
+    else audio.pause();
   });
   $('#tgMiniTakeOverBtn').addEventListener('click', () => {
     if (!state.currentTrack) return;
@@ -404,24 +436,42 @@
   });
 
   // -------------------------------------------------------------------------
-  // Downloads, Favorites & Library Actions
+  // Mini App Favorites & Chat MP3 Download (saved inside Mini App!)
   // -------------------------------------------------------------------------
   function isFav(trackId) {
-    return state.favorites.includes(trackId) || state.cloudFavorites.includes(trackId);
+    return state.miniFavorites.some((x) => (x.catalogId || x.id) === trackId) || state.cloudFavorites.includes(trackId);
   }
 
-  function toggleFav(track) {
-    const id = track.catalogId || track.id;
+  function toggleFav(rawTrack) {
+    const t = resolvePlayableTrack(rawTrack);
+    const id = t?.catalogId || t?.id;
     if (!id) return;
     haptic('light');
-    if (state.favorites.includes(id)) {
-      state.favorites = state.favorites.filter((x) => x !== id);
+    const exists = state.miniFavorites.some((x) => (x.catalogId || x.id) === id);
+    if (exists) {
+      state.miniFavorites = state.miniFavorites.filter((x) => (x.catalogId || x.id) !== id);
       toast('Удалено из любимых');
     } else {
-      state.favorites = [id, ...state.favorites];
+      state.miniFavorites = [
+        {
+          id,
+          catalogId: t.catalogId || '',
+          title: t.title,
+          artist: t.artist,
+          duration: t.duration || 0,
+          cover: t.cover || t.thumbUrl || '',
+          url: t.url || '',
+          source: t.source || 'stevsmedia',
+          ts: Date.now(),
+        },
+        ...state.miniFavorites,
+      ].slice(0, 300);
       toast('Добавлено в любимые');
     }
-    saveJson(STORAGE_FAVS, state.favorites);
+    saveJson(k('favorites'), state.miniFavorites);
+    if (state.apiLive && INIT_DATA) {
+      void apiFetch('/api/activity', { method: 'POST', body: { type: 'fav', track: t } }).catch(() => {});
+    }
     refreshAllViews();
   }
 
@@ -443,19 +493,8 @@
       item,
       ...state.telegramDownloads.filter((x) => x.id !== item.id && (!item.url || x.url !== item.url)),
     ].slice(0, 200);
-    saveJson(STORAGE_DOWNLOADS, state.telegramDownloads);
+    saveJson(k('downloads'), state.telegramDownloads);
     refreshAllViews();
-  }
-
-  async function addToLibraryOnly(track) {
-    haptic('medium');
-    upsertLocalDownload(track);
-    if (state.apiLive && INIT_DATA) {
-      try {
-        await apiFetch('/api/library-add', { method: 'POST', body: { track } });
-      } catch {}
-    }
-    toast(`«${track.title}» добавлен в медиатеку`);
   }
 
   async function sendTrackToChat(track) {
@@ -471,7 +510,7 @@
         } catch {}
       }
       openBotDeepLink(`dl_${track.catalogId}`);
-      toast('Открываю чат для получения MP3…');
+      toast('Отправляю MP3 в чат @StevsMedia_bot…');
       return;
     }
 
@@ -487,17 +526,14 @@
         } catch {}
       }
       const enc = toBase64Url(track.url);
-      if (enc && enc.length <= 60) {
-        openBotDeepLink(`u_${enc}`);
-      } else {
-        openBotDeepLink(`s_${toBase64Url(`${track.artist} ${track.title}`).slice(0, 56)}`);
-      }
-      toast('Запускаю загрузку в чате @StevsMedia_bot…');
+      if (enc && enc.length <= 60) openBotDeepLink(`u_${enc}`);
+      else openBotDeepLink(`s_${toBase64Url(`${track.artist} ${track.title}`).slice(0, 56)}`);
+      toast('Запускаю загрузку MP3 в чат…');
     }
   }
 
   // -------------------------------------------------------------------------
-  // Track Row Renderer (Clean Obsidian Chrome)
+  // Track Row Renderer (Exact Photo 1 Style: Cover + Title + Artist·Dur + ♡ + ↓)
   // -------------------------------------------------------------------------
   function renderTrackRows(container, list, emptyText = 'Пока пусто') {
     if (!container) return;
@@ -505,53 +541,48 @@
       container.innerHTML = `<div class="tg-empty-card">${esc(emptyText)}</div>`;
       return;
     }
-
     container.innerHTML = list
       .map((raw) => {
         const t = resolvePlayableTrack(raw);
         const fav = isFav(t.catalogId || t.id);
         const playing = state.currentTrack?.id === t.id && !audio.paused;
         const dur = fmtDur(t.duration);
+        const heading = t.artist && !String(t.title).toLowerCase().includes(String(t.artist).toLowerCase())
+          ? `${t.artist} — ${t.title}`
+          : t.title;
         const sub = [t.artist || 'StevsMedia', dur].filter(Boolean).join(' · ');
         const covStyle = t.cover ? `background-image:url('${esc(t.cover)}')` : '';
         return `
           <div class="tg-track-row ${playing ? 'is-playing' : ''}" data-track-id="${esc(t.id)}">
-            <button type="button" class="tg-track-main" data-play-idx>
+            <button type="button" class="tg-track-main" data-play-row>
               <span class="tg-track-cover" style="${covStyle}">${t.cover ? '' : '♪'}</span>
               <span class="tg-track-meta">
-                <b>${esc(t.title)}</b>
+                <b>${esc(heading)}</b>
                 <small>${esc(sub)}</small>
               </span>
             </button>
             <div class="tg-row-actions">
-              <button type="button" class="tg-row-btn" data-dl-btn title="Отправить MP3 в чат" aria-label="Отправить MP3 в чат">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m-4-4 4 4 4-4"></path><path d="M5 19h14"></path></svg>
+              <button type="button" class="tg-row-btn ${fav ? 'is-fav' : ''}" data-fav-btn aria-label="В любимые">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="${fav ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.9"><path d="M20.4 8.7c0 5-8.4 10-8.4 10s-8.4-5-8.4-10a4.4 4.4 0 0 1 8.4-1.8 4.4 4.4 0 0 1 8.4 1.8Z"></path></svg>
               </button>
-              <button type="button" class="tg-row-btn ${fav ? 'is-fav' : ''}" data-fav-btn title="В любимые" aria-label="В любимые">
-                <svg viewBox="0 0 24 24" width="17" height="17" fill="${fav ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.9"><path d="M20.4 8.7c0 5-8.4 10-8.4 10s-8.4-5-8.4-10a4.4 4.4 0 0 1 8.4-1.8 4.4 4.4 0 0 1 8.4 1.8Z"></path></svg>
+              <button type="button" class="tg-row-btn" data-dl-btn aria-label="Скачать MP3 в чат">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m-4-4 4 4 4-4"></path><path d="M5 19h14"></path></svg>
               </button>
             </div>
           </div>`;
       })
       .join('');
 
-    const rows = $$('.tg-track-row', container);
-    rows.forEach((rowEl, idx) => {
+    $$('.tg-track-row', container).forEach((rowEl, idx) => {
       const tr = list[idx];
-      rowEl.querySelector('[data-play-idx]')?.addEventListener('click', () => playTrack(tr));
-      rowEl.querySelector('[data-dl-btn]')?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        void sendTrackToChat(tr);
-      });
-      rowEl.querySelector('[data-fav-btn]')?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        toggleFav(tr);
-      });
+      rowEl.querySelector('[data-play-row]')?.addEventListener('click', () => playTrack(tr));
+      rowEl.querySelector('[data-fav-btn]')?.addEventListener('click', (e) => { e.stopPropagation(); toggleFav(tr); });
+      rowEl.querySelector('[data-dl-btn]')?.addEventListener('click', (e) => { e.stopPropagation(); void sendTrackToChat(tr); });
     });
   }
 
   // -------------------------------------------------------------------------
-  // TAB 1: Unified Omni-Bar (URL Inspect + Live Multi-Source Search)
+  // TAB 1: SEARCH, URL INSPECT, GENRES & RECOMMENDATIONS (Photo 1)
   // -------------------------------------------------------------------------
   const omniInput = $('#tgOmniInput');
   const omniClear = $('#tgOmniClear');
@@ -564,13 +595,53 @@
     return /^https?:\/\/[^\s]+$/i.test(String(str || '').trim());
   }
 
-  function renderInspectedCard(info, fallbackUrl = '') {
-    if (!info) {
-      inspectCard.hidden = true;
+  function saveSearchTerm(q) {
+    const clean = String(q || '').trim().slice(0, 64);
+    if (!clean || isUrlString(clean) || clean.length < 2) return;
+    state.searchHistory = [clean, ...state.searchHistory.filter((x) => x.toLowerCase() !== clean.toLowerCase())].slice(0, 12);
+    saveJson(k('searches'), state.searchHistory);
+    if (state.apiLive && INIT_DATA) {
+      void apiFetch('/api/activity', { method: 'POST', body: { type: 'search', query: clean } }).catch(() => {});
+    }
+    renderSearchHistory();
+  }
+
+  function renderSearchHistory() {
+    const block = $('#tgHistoryBlock');
+    const box = $('#tgHistoryChips');
+    if (!state.searchHistory.length) {
+      block.hidden = true;
       return;
     }
-    inspectCard.hidden = false;
+    block.hidden = false;
+    box.innerHTML = state.searchHistory.map((q) => `<button type="button" class="tg-hist-chip" data-hq="${esc(q)}">${esc(q)}</button>`).join('');
+    $$('[data-hq]', box).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        omniInput.value = btn.dataset.hq;
+        void runOmniSearch(btn.dataset.hq);
+      });
+    });
+  }
 
+  $('#tgClearHistoryBtn').addEventListener('click', () => {
+    state.searchHistory = [];
+    saveJson(k('searches'), []);
+    renderSearchHistory();
+  });
+
+  function pluralTracks(n) {
+    const num = Math.abs(Number(n) || 0);
+    const mod100 = num % 100;
+    const mod10 = num % 10;
+    if (mod100 >= 11 && mod100 <= 14) return `${num} треков`;
+    if (mod10 === 1) return `${num} трек`;
+    if (mod10 >= 2 && mod10 <= 4) return `${num} трека`;
+    return `${num} треков`;
+  }
+
+  function renderInspectedCard(info, fallbackUrl = '') {
+    if (!info) { inspectCard.hidden = true; return; }
+    inspectCard.hidden = false;
     if (info.kind === 'playlist') {
       const count = info.tracks?.length || 0;
       inspectCard.innerHTML = `
@@ -579,61 +650,48 @@
           <div class="tg-inspect-meta">
             <span class="tg-platform-badge">${esc(info.platform?.label || 'Плейлист')}</span>
             <b>${esc(info.title || 'Плейлист')}</b>
-            <small>${count} треков · готов к загрузке</small>
+            <small>${pluralTracks(count)}</small>
           </div>
         </div>
         <div class="tg-inspect-actions">
-          <button type="button" class="tg-primary-chrome-btn" id="tgInspDlPl">↓ В чат (${Math.min(10, count)})</button>
-          <button type="button" class="tg-chrome-btn" id="tgInspSavePl">＋ В медиатеку</button>
+          <button type="button" class="tg-primary-btn" id="tgInspDlPl">↓ В чат (${Math.min(10, count)})</button>
+          <button type="button" class="tg-chrome-btn" id="tgInspSavePl">＋ В плейлист</button>
         </div>`;
-
       $('#tgInspDlPl')?.addEventListener('click', async () => {
         if (state.apiLive && INIT_DATA) {
           try {
-            const res = await apiFetch('/api/download-batch', {
-              method: 'POST',
-              body: { title: info.title, tracks: (info.tracks || []).slice(0, 10) },
-            });
-            toast(res.message || 'Скачиваю плейлист в чат…');
+            const res = await apiFetch('/api/download-batch', { method: 'POST', body: { title: info.title, tracks: (info.tracks || []).slice(0, 10) } });
+            toast(res.message || 'Скачиваю плейлист…');
             return;
           } catch {}
         }
         openBotDeepLink(`u_${toBase64Url(fallbackUrl || info.url || '').slice(0, 60)}`);
       });
-      $('#tgInspSavePl')?.addEventListener('click', async () => {
-        await createPlaylistWithTracks(info.title || 'Плейлист', (info.tracks || []).slice(0, 50));
-      });
+      $('#tgInspSavePl')?.addEventListener('click', () => void createPlaylistWithTracks(info.title || 'Плейлист', (info.tracks || []).slice(0, 50)));
       return;
     }
 
-    const tr = info.track || {
-      title: 'Аудио по ссылке',
-      artist: info.platform?.label || 'Ссылка',
-      url: fallbackUrl,
-      source: info.platform?.id || 'web',
-    };
+    const tr = info.track || { title: 'Аудио по ссылке', artist: info.platform?.label || 'Ссылка', url: fallbackUrl, source: info.platform?.id || 'web' };
     const artUrl = tr.thumb || tr.thumbUrl || tr.cover || '';
-    const coverHtml = artUrl
-      ? `<img src="${esc(artUrl)}" referrerpolicy="no-referrer" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block">`
-      : '♪';
-    const subParts = [tr.artist, fmtDur(tr.duration)].filter(Boolean);
-
+    const coverHtml = artUrl ? `<img src="${esc(artUrl)}" referrerpolicy="no-referrer" alt="" style="width:100%;height:100%;object-fit:cover;display:block">` : '♪';
     inspectCard.innerHTML = `
       <div class="tg-inspect-top">
         <div class="tg-inspect-cover">${coverHtml}</div>
         <div class="tg-inspect-meta">
           <span class="tg-platform-badge">${esc(info.platform?.label || 'Трек')}</span>
           <b>${esc(tr.title)}</b>
-          <small>${esc(subParts.join(' · ') || 'MP3 + обложка и ID3')}</small>
+          <small>${esc([tr.artist, fmtDur(tr.duration)].filter(Boolean).join(' · ') || 'MP3 + обложка и ID3')}</small>
         </div>
       </div>
       <div class="tg-inspect-actions">
-        <button type="button" class="tg-primary-chrome-btn" id="tgInspSendChat">↓ В чат (MP3)</button>
-        <button type="button" class="tg-chrome-btn" id="tgInspAddLib">＋ В медиатеку</button>
+        <button type="button" class="tg-primary-btn" id="tgInspSendChat">↓ В чат (MP3)</button>
+        <button type="button" class="tg-chrome-btn" id="tgInspAddLib">＋ В загрузки</button>
       </div>`;
-
     $('#tgInspSendChat')?.addEventListener('click', () => void sendTrackToChat(tr));
-    $('#tgInspAddLib')?.addEventListener('click', () => void addToLibraryOnly(tr));
+    $('#tgInspAddLib')?.addEventListener('click', () => {
+      upsertLocalDownload(tr);
+      toast(`«${tr.title}» сохранено в Mini App`);
+    });
   }
 
   async function handleUrlInspect(rawUrl) {
@@ -655,31 +713,16 @@
     if (state.apiLive) {
       try {
         const res = await apiFetch('/api/inspect-url', { method: 'POST', body: { url: rawUrl }, timeoutMs: 30000 });
-        if (res.info) {
-          state.inspected = res.info;
-          renderInspectedCard(res.info, rawUrl);
-          return;
-        }
+        if (res.info) { renderInspectedCard(res.info, rawUrl); return; }
       } catch (err) {
-        toast(`Не удалось прочитать ссылку: ${err.message}`);
+        toast(`Ошибка ссылки: ${err.message}`);
       }
     }
-
-    // Graceful instant card when tunnel/local API is offline (triggers bot directly!)
-    renderInspectedCard(
-      {
-        kind: 'track',
-        platform,
-        track: {
-          id: `url-${Date.now().toString(36)}`,
-          title: `Скачать с ${platform.label}`,
-          artist: rawUrl.replace(/^https?:\/\/(www\.)?/i, '').slice(0, 42),
-          url: rawUrl,
-          source: platform.id,
-        },
-      },
-      rawUrl
-    );
+    renderInspectedCard({
+      kind: 'track',
+      platform,
+      track: { id: `url-${Date.now().toString(36)}`, title: `Скачать с ${platform.label}`, artist: rawUrl.replace(/^https?:\/\/(www\.)?/i, '').slice(0, 42), url: rawUrl, source: platform.id },
+    }, rawUrl);
   }
 
   function searchLocalCatalog(q) {
@@ -694,7 +737,7 @@
   }
 
   let searchSeq = 0;
-  async function runOmniSearch(query) {
+  async function runOmniSearch(query, recordHist = false) {
     const q = String(query || '').trim();
     state.searchQuery = q;
     omniClear.hidden = !q;
@@ -712,6 +755,7 @@
       return;
     }
 
+    if (recordHist) saveSearchTerm(q);
     inspectCard.hidden = true;
     discoverIdle.hidden = true;
     sourcePills.hidden = false;
@@ -722,26 +766,15 @@
     $('#tgSearchTitle').textContent = `Результаты · «${q}»`;
 
     if (state.searchSource === 'sm' || !state.apiLive) {
-      state.searchResults = localHits;
       $('#tgSearchCount').textContent = `${localHits.length}`;
-      renderTrackRows(
-        $('#tgSearchList'),
-        localHits,
-        'В локальном каталоге не найдено. Отправь запрос в чат @StevsMedia_bot для поиска по YouTube и SoundCloud!'
-      );
+      renderTrackRows($('#tgSearchList'), localHits, 'Ничего не найдено в каталоге.');
       if (!state.apiLive && !localHits.length) {
-        $('#tgSearchList').innerHTML += `
-          <button type="button" class="tg-primary-chrome-btn" id="tgFallbackBotSearch" style="margin-top:8px;width:100%">
-            Найти «${esc(q)}» в чате бота (YouTube / SoundCloud)
-          </button>`;
-        $('#tgFallbackBotSearch')?.addEventListener('click', () => {
-          openBotDeepLink(`s_${toBase64Url(q).slice(0, 56)}`);
-        });
+        $('#tgSearchList').innerHTML += `<button type="button" class="tg-primary-btn" id="tgBotSearchFallback" style="width:100%;margin-top:8px">Найти «${esc(q)}» через бота</button>`;
+        $('#tgBotSearchFallback')?.addEventListener('click', () => openBotDeepLink(`s_${toBase64Url(q).slice(0, 56)}`));
       }
       return;
     }
 
-    // Show instant local hits first while fetching live YouTube/SoundCloud
     if (state.searchSource === 'all' && localHits.length) {
       renderTrackRows($('#tgSearchList'), localHits);
       $('#tgSearchCount').textContent = `${localHits.length}…`;
@@ -765,38 +798,30 @@
         source: x.source || src,
       }));
       const combined = state.searchSource === 'all' ? [...localHits.slice(0, 6), ...extItems] : extItems;
-      state.searchResults = combined;
       $('#tgSearchCount').textContent = `${combined.length}`;
       renderTrackRows($('#tgSearchList'), combined, 'Ничего не нашлось — попробуй другой запрос или вставь ссылку.');
     } catch {
       if (mySeq !== searchSeq) return;
-      state.searchResults = localHits;
       $('#tgSearchCount').textContent = `${localHits.length}`;
       renderTrackRows($('#tgSearchList'), localHits, 'Внешний поиск временно недоступен.');
     }
   }
 
-  let inputDebounce = null;
+  let debounceTimer = null;
   omniInput.addEventListener('input', () => {
     const val = omniInput.value.trim();
     omniClear.hidden = !val;
-    clearTimeout(inputDebounce);
-    if (!val) {
-      void runOmniSearch('');
-      return;
-    }
-    if (isUrlString(val)) {
-      void runOmniSearch(val);
-      return;
-    }
-    inputDebounce = setTimeout(() => void runOmniSearch(val), 280);
+    clearTimeout(debounceTimer);
+    if (!val) { void runOmniSearch(''); return; }
+    if (isUrlString(val)) { void runOmniSearch(val); return; }
+    debounceTimer = setTimeout(() => void runOmniSearch(val, false), 300);
   });
 
   $('#tgOmniForm').addEventListener('submit', (e) => {
     e.preventDefault();
-    clearTimeout(inputDebounce);
+    clearTimeout(debounceTimer);
     omniInput.blur();
-    void runOmniSearch(omniInput.value.trim());
+    void runOmniSearch(omniInput.value.trim(), true);
   });
 
   omniClear.addEventListener('click', () => {
@@ -809,12 +834,8 @@
   $('#tgPasteBtn').addEventListener('click', async () => {
     try {
       const txt = await navigator.clipboard.readText();
-      if (txt) {
-        omniInput.value = txt.trim();
-        void runOmniSearch(txt.trim());
-      } else {
-        toast('Буфер обмена пуст');
-      }
+      if (txt) { omniInput.value = txt.trim(); void runOmniSearch(txt.trim(), true); }
+      else toast('Буфер обмена пуст');
     } catch {
       omniInput.focus();
       toast('Вставь ссылку в поле поиска');
@@ -825,103 +846,253 @@
     btn.addEventListener('click', () => {
       state.searchSource = btn.dataset.src || 'all';
       $$('#tgSourcePills .tg-src-chip').forEach((b) => b.classList.toggle('selected', b === btn));
-      if (state.searchQuery) void runOmniSearch(state.searchQuery);
+      if (state.searchQuery) void runOmniSearch(state.searchQuery, false);
     });
   });
 
-  $$('#tgVibeChips .tg-vibe-chip').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      haptic('light');
-      const v = chip.dataset.vibe || '';
-      omniInput.value = v;
-      void runOmniSearch(v);
-    });
-  });
+  function renderDiscoverSections() {
+    renderSearchHistory();
 
-  $('#tgOpenAllDownloadsBtn').addEventListener('click', () => {
-    switchTab('library');
-    openLibCollection('downloads');
-  });
-
-  // -------------------------------------------------------------------------
-  // TAB 2: Медиатека (Скачанное в Telegram + Любимые + Плейлисты)
-  // -------------------------------------------------------------------------
-  async function createPlaylistWithTracks(name, tracks = []) {
-    const clean = String(name || '').trim().slice(0, 64);
-    if (!clean) return;
-    if (state.apiLive && INIT_DATA) {
-      try {
-        const res = await apiFetch('/api/playlists', { method: 'POST', body: { name: clean, tracks } });
-        if (res.playlist) {
-          state.playlists = [res.playlist, ...state.playlists.filter((p) => p.id !== res.playlist.id)];
-          saveJson(STORAGE_PLAYLISTS, state.playlists);
-          refreshAllViews();
-          toast(`Плейлист «${clean}» создан`);
-          return;
+    // 2-Row 4-Column Genre Pills (Photo 1)
+    const genreBox = $('#tgGenreGrid');
+    genreBox.innerHTML = GENRES.map(
+      (g) => `<button type="button" class="tg-genre-chip ${state.selectedGenre === g.id ? 'selected' : ''}" data-genre="${esc(g.id)}"><span>${g.icon}</span><span>${esc(g.id)}</span></button>`
+    ).join('');
+    $$('[data-genre]', genreBox).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        haptic('light');
+        const gObj = GENRES.find((x) => x.id === btn.dataset.genre);
+        state.selectedGenre = btn.dataset.genre;
+        renderDiscoverSections();
+        if (gObj) {
+          omniInput.value = gObj.query;
+          void runOmniSearch(gObj.query, true);
         }
-      } catch {}
+      });
+    });
+
+    // 4 Visual Recommendation Mix Cards (Photo 1)
+    const recCards = [
+      { id: 'phonk', title: 'Phonk Mix', cover: '../assets/weekly-discoveries-cover.jpg', query: 'QMIIR' },
+      { id: 'slowed', title: 'Slowed', cover: '../assets/release-radar-cover.jpg', query: 'Slowed' },
+      { id: 'remix', title: 'Remix', cover: '../assets/favorites-cover.jpg', query: 'Remix' },
+      { id: 'night', title: 'Night Drive', cover: './assets/start-banner.png', query: 'BONES' },
+    ];
+    const recRail = $('#tgRecRail');
+    recRail.innerHTML = recCards
+      .map(
+        (c) => `<button type="button" class="tg-rec-card" data-rec-q="${esc(c.query)}" style="background-image:url('${esc(c.cover)}')">
+          <span class="tg-rec-sm">SM</span>
+          <b>${esc(c.title)}</b>
+        </button>`
+      )
+      .join('');
+    $$('[data-rec-q]', recRail).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        haptic('light');
+        omniInput.value = btn.dataset.recQ;
+        void runOmniSearch(btn.dataset.recQ, true);
+      });
+    });
+
+    // Trending Today (Prioritizes BONES HDMI + QMIIR hits + user interests!)
+    const sorted = [...catalogTracks].sort((a, b) => (b.plays || 0) - (a.plays || 0));
+    const hdmi = catalogTracks.find((t) => /^hdmi$/i.test(t.title));
+    const trending = [
+      ...(hdmi ? [hdmi] : []),
+      ...sorted.filter((t) => !hdmi || t.id !== hdmi.id).slice(0, 11),
+    ];
+    renderTrackRows($('#tgTrendingList'), trending);
+  }
+
+  $('#tgAllGenresBtn').addEventListener('click', () => { switchTab('profile'); });
+  $('#tgAllRecsBtn').addEventListener('click', () => { omniInput.value = 'QMIIR'; void runOmniSearch('QMIIR'); });
+  $('#tgAllTrendingBtn').addEventListener('click', () => { omniInput.value = 'BONES'; void runOmniSearch('BONES'); });
+
+  // -------------------------------------------------------------------------
+  // REAL SHAZAM MODAL (Mic Recording + Audio/Video File Upload -> POST /api/shazam)
+  // -------------------------------------------------------------------------
+  let shazamRecorder = null;
+  let shazamStream = null;
+
+  function stopShazamMic() {
+    try { shazamRecorder?.stop(); } catch {}
+    shazamRecorder = null;
+    if (shazamStream) {
+      shazamStream.getTracks().forEach((t) => t.stop());
+      shazamStream = null;
     }
-    const localPl = { id: `pl-${Date.now().toString(36)}`, name: clean, createdAt: Date.now(), tracks };
-    state.playlists = [localPl, ...state.playlists];
-    saveJson(STORAGE_PLAYLISTS, state.playlists);
-    refreshAllViews();
-    toast(`Плейлист «${clean}» создан`);
+    $('#tgShazamStartBtn').classList.remove('is-listening');
   }
 
-  function getCombinedFavoriteTracks() {
-    const ids = [...new Set([...state.favorites, ...state.cloudFavorites])];
-    const dlById = new Map(state.telegramDownloads.map((d) => [d.id, d]));
-    return ids.map((id) => catalogById.get(id) || dlById.get(id)).filter(Boolean);
+  function openShazamSheet() {
+    haptic('medium');
+    $('#tgShazamResult').hidden = true;
+    $('#tgShazamResult').innerHTML = '';
+    $('#tgShazamStatus').textContent = 'Нажми на кнопку, чтобы записать 6 секунд музыки с микрофона';
+    $('#tgShazamSheet').hidden = false;
   }
 
-  function openLibCollection(kind, customPl = null) {
-    state.activeLibDetail = { kind, customPl };
-    const detailBlock = $('#tgLibDetailBlock');
-    const listBlock = $('#tgLibPlaylistsBlock');
-    const cardsBlock = $('.tg-lib-cards');
+  function closeShazamSheet() {
+    stopShazamMic();
+    $('#tgShazamSheet').hidden = true;
+  }
+
+  $('#tgShazamBtn').addEventListener('click', openShazamSheet);
+  $('#tgShazamHintBtn').addEventListener('click', openShazamSheet);
+  $('#tgShazamClose').addEventListener('click', closeShazamSheet);
+  $('#tgShazamSheet').addEventListener('click', (e) => { if (e.target === $('#tgShazamSheet')) closeShazamSheet(); });
+
+  async function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function submitShazamBlob(blob, mimeType) {
+    $('#tgShazamStatus').textContent = 'Распознаю трек через Shazam…';
+    if (!state.apiLive || !API_BASE) {
+      $('#tgShazamStatus').textContent = 'Сервер Shazam недоступен в офлайн-режиме. Отправь голосовое или видео прямо в чат @StevsMedia_bot!';
+      return;
+    }
+    try {
+      const b64 = await blobToBase64(blob);
+      const res = await apiFetch('/api/shazam', {
+        method: 'POST',
+        body: { audioBase64: b64, mimeType: mimeType || blob.type || 'audio/webm' },
+        timeoutMs: 35000,
+      });
+      if (!res.track) {
+        $('#tgShazamStatus').textContent = res.error || 'Не удалось распознать трек. Попробуй записать чуть громче.';
+        return;
+      }
+      const tr = res.track;
+      haptic('heavy');
+      $('#tgShazamStatus').textContent = 'Трек найден!';
+      const resBox = $('#tgShazamResult');
+      resBox.hidden = false;
+      const artHtml = tr.cover ? `<img src="${esc(tr.cover)}" referrerpolicy="no-referrer" alt="" style="width:100%;height:100%;object-fit:cover;display:block">` : '♪';
+      resBox.innerHTML = `
+        <div class="tg-inspect-card">
+          <div class="tg-inspect-top">
+            <div class="tg-inspect-cover">${artHtml}</div>
+            <div class="tg-inspect-meta">
+              <span class="tg-platform-badge">Shazam</span>
+              <b>${esc(tr.title)}</b>
+              <small>${esc(tr.artist)}${tr.album ? ` · ${esc(tr.album)}` : ''}</small>
+            </div>
+          </div>
+          <div class="tg-inspect-actions">
+            <button type="button" class="tg-primary-btn" id="tgShzDlBtn">↓ В чат (MP3)</button>
+            <button type="button" class="tg-chrome-btn" id="tgShzPlayBtn">${tr.catalogId ? '▶ Слушать' : '🔎 Найти'}</button>
+          </div>
+        </div>`;
+      $('#tgShzDlBtn')?.addEventListener('click', () => {
+        void sendTrackToChat({
+          ...tr,
+          overrideTitle: tr.title,
+          overrideArtist: tr.artist,
+          preferOriginalThumb: true,
+          platformLabel: 'Shazam',
+        });
+      });
+      $('#tgShzPlayBtn')?.addEventListener('click', () => {
+        closeShazamSheet();
+        if (tr.catalogId) playTrack(tr);
+        else { omniInput.value = `${tr.artist} ${tr.title}`; void runOmniSearch(`${tr.artist} ${tr.title}`, true); }
+      });
+    } catch (err) {
+      $('#tgShazamStatus').textContent = `Ошибка Shazam: ${err.message}`;
+    }
+  }
+
+  $('#tgShazamStartBtn').addEventListener('click', async () => {
+    if (shazamRecorder) { stopShazamMic(); return; }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      $('#tgShazamStatus').textContent = 'Микрофон недоступен в этом браузере. Выбери аудио/видео файл ниже или отправь голосовое в чат бота!';
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      shazamStream = stream;
+      const chunks = [];
+      const rec = new MediaRecorder(stream);
+      shazamRecorder = rec;
+      rec.ondataavailable = (ev) => { if (ev.data?.size) chunks.push(ev.data); };
+      rec.onstop = () => {
+        const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+        stopShazamMic();
+        if (blob.size > 500) void submitShazamBlob(blob, rec.mimeType);
+      };
+      rec.start();
+      $('#tgShazamStartBtn').classList.add('is-listening');
+      $('#tgShazamStatus').textContent = 'Слушаю музыку… (6 сек)';
+      setTimeout(() => { if (shazamRecorder === rec) rec.stop(); }, 6000);
+    } catch {
+      $('#tgShazamStatus').textContent = 'Нет доступа к микрофону. Выбери аудио/видео файл кнопкой ниже!';
+    }
+  });
+
+  $('#tgShazamFileBtn').addEventListener('click', () => $('#tgShazamFileInput').click());
+  $('#tgShazamFileInput').addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+    void submitShazamBlob(file, file.type);
+  });
+
+  // -------------------------------------------------------------------------
+  // TAB 2: МЕДИАТЕКА (Photo 2 — Downloads, Favorites, Recent, Local + Eco Playlists)
+  // -------------------------------------------------------------------------
+  function getCombinedMiniFavorites() {
+    const map = new Map();
+    state.miniFavorites.forEach((t) => map.set(t.catalogId || t.id, t));
+    state.cloudFavorites.forEach((id) => {
+      const cat = catalogById.get(id);
+      if (cat && !map.has(cat.id)) map.set(cat.id, cat);
+    });
+    return [...map.values()];
+  }
+
+  function openLibCollection(kind, plObj = null) {
+    state.activeLibDetail = { kind, plObj };
+    $('#tgLibOverview').hidden = true;
+    $('#tgLibDetailBlock').hidden = false;
     const titleEl = $('#tgLibDetailTitle');
-    const actionsEl = $('#tgLibDetailActions');
+    const actEl = $('#tgLibDetailActions');
     const listEl = $('#tgLibDetailList');
-
-    detailBlock.hidden = false;
-    listBlock.hidden = true;
-    if (cardsBlock) cardsBlock.hidden = true;
-    actionsEl.innerHTML = '';
+    actEl.innerHTML = '';
 
     if (kind === 'downloads') {
       titleEl.textContent = 'Скачанное в Telegram';
-      renderTrackRows(
-        listEl,
-        state.telegramDownloads,
-        'Пока ничего не скачано. Вставь любую ссылку в «Поиск / Скачать» — трек автоматически попадёт сюда.'
-      );
+      renderTrackRows(listEl, state.telegramDownloads, 'Скачанные в Mini App треки появятся здесь.');
       return;
     }
-
     if (kind === 'favorites') {
       titleEl.textContent = 'Любимые треки';
-      renderTrackRows(
-        listEl,
-        getCombinedFavoriteTracks(),
-        'Нажми ♡ рядом с любым треком — он появится здесь и синхронизируется с StevsMedia.'
-      );
+      renderTrackRows(listEl, getCombinedMiniFavorites(), 'Нажми ♡ рядом с любым треком.');
       return;
     }
-
-    if (kind === 'custom' && customPl) {
-      titleEl.textContent = customPl.name || 'Плейлист';
-      const tracks = Array.isArray(customPl.tracks)
-        ? customPl.tracks
-        : (customPl.trackIds || []).map((id) => catalogById.get(id)).filter(Boolean);
+    if (kind === 'recent') {
+      titleEl.textContent = 'Недавно прослушанные';
+      renderTrackRows(listEl, state.recentPlayed, 'История прослушиваний Mini App появится здесь.');
+      return;
+    }
+    if (kind === 'playlist' && plObj) {
+      titleEl.textContent = plObj.name || 'Плейлист';
+      const tracks = Array.isArray(plObj.tracks)
+        ? plObj.tracks
+        : (plObj.trackIds || []).map((id) => catalogById.get(id)).filter(Boolean);
       renderTrackRows(listEl, tracks, 'В этом плейлисте пока нет треков.');
-      if (!customPl.isCloud && customPl.id) {
-        actionsEl.innerHTML = `<button type="button" class="tg-danger-btn" id="tgDelPlBtn">Удалить</button>`;
-        $('#tgDelPlBtn')?.addEventListener('click', async () => {
-          state.playlists = state.playlists.filter((p) => p.id !== customPl.id);
-          saveJson(STORAGE_PLAYLISTS, state.playlists);
-          if (state.apiLive && INIT_DATA) {
-            void apiFetch(`/api/playlists?id=${encodeURIComponent(customPl.id)}`, { method: 'DELETE' }).catch(() => {});
-          }
+      if (!plObj.isEco && plObj.id) {
+        actEl.innerHTML = `<button type="button" class="tg-danger-btn" id="tgDelPlBtn">Удалить</button>`;
+        $('#tgDelPlBtn')?.addEventListener('click', () => {
+          state.playlists = state.playlists.filter((p) => p.id !== plObj.id);
+          saveJson(k('playlists'), state.playlists);
+          if (state.apiLive && INIT_DATA) void apiFetch(`/api/playlists?id=${encodeURIComponent(plObj.id)}`, { method: 'DELETE' }).catch(() => {});
           closeLibCollection();
           refreshAllViews();
           toast('Плейлист удалён');
@@ -933,68 +1104,124 @@
   function closeLibCollection() {
     state.activeLibDetail = null;
     $('#tgLibDetailBlock').hidden = true;
-    $('#tgLibPlaylistsBlock').hidden = false;
-    const cardsBlock = $('.tg-lib-cards');
-    if (cardsBlock) cardsBlock.hidden = false;
+    $('#tgLibOverview').hidden = false;
   }
 
   $('#tgOpenDownloadsPlBtn').addEventListener('click', () => openLibCollection('downloads'));
   $('#tgOpenFavoritesPlBtn').addEventListener('click', () => openLibCollection('favorites'));
+  $('#tgOpenRecentPlBtn').addEventListener('click', () => openLibCollection('recent'));
   $('#tgLibDetailClose').addEventListener('click', closeLibCollection);
 
-  function renderLibraryTab() {
-    $('#tgDownloadsPlCount').textContent = `${state.telegramDownloads.length} треков · автоплейлист`;
-    $('#tgFavoritesPlCount').textContent = `${getCombinedFavoriteTracks().length} треков`;
-    $('#tgLibSyncSub').textContent = state.cloudEmail
-      ? `● Синхронизировано: ${state.cloudEmail}`
-      : 'Нажми «StevsMedia → ⚙️» для синхронизации с ПК';
+  $$('#tgLibFilterPills .tg-lib-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      haptic('light');
+      state.libFilter = btn.dataset.libFilter || 'all';
+      $$('#tgLibFilterPills .tg-lib-pill').forEach((b) => b.classList.toggle('selected', b === btn));
+      if (state.libFilter === 'downloads') openLibCollection('downloads');
+      else if (state.libFilter === 'favorites') openLibCollection('favorites');
+      else {
+        closeLibCollection();
+        $('#tgLibFeatureCards').hidden = state.libFilter === 'playlists';
+      }
+    });
+  });
 
-    const allPls = [
-      ...state.playlists.map((p) => ({ ...p, isCloud: false })),
-      ...state.cloudPlaylists.map((p) => ({ ...p, isCloud: true })),
-    ];
-    $('#tgCustomPlCount').textContent = `${allPls.length}`;
+  async function createPlaylistWithTracks(name, tracks = []) {
+    const clean = String(name || '').trim().slice(0, 64);
+    if (!clean) return;
+    if (state.apiLive && INIT_DATA) {
+      try {
+        const res = await apiFetch('/api/playlists', { method: 'POST', body: { name: clean, tracks } });
+        if (res.playlist) {
+          state.playlists = [res.playlist, ...state.playlists.filter((p) => p.id !== res.playlist.id)];
+          saveJson(k('playlists'), state.playlists);
+          refreshAllViews();
+          toast(`Плейлист «${clean}» создан`);
+          return;
+        }
+      } catch {}
+    }
+    const localPl = { id: `pl-${Date.now().toString(36)}`, name: clean, createdAt: Date.now(), tracks };
+    state.playlists = [localPl, ...state.playlists];
+    saveJson(k('playlists'), state.playlists);
+    refreshAllViews();
+    toast(`Плейлист «${clean}» создан`);
+  }
+
+  function renderLibraryTab() {
+    $('#tgDownloadsPlCount').textContent = `${pluralTracks(state.telegramDownloads.length)} · офлайн-доступ`;
+    $('#tgFavoritesPlCount').textContent = pluralTracks(getCombinedMiniFavorites().length);
+    $('#tgRecentPlCount').textContent = pluralTracks(state.recentPlayed.length);
 
     const plBox = $('#tgCustomPlList');
-    if (!allPls.length) {
-      plBox.innerHTML = '<div class="tg-empty-card">Создай свой первый плейлист кнопкой «＋ Создать» выше.</div>';
+    if (!state.playlists.length) {
+      plBox.innerHTML = `
+        <div class="tg-empty-dashed">
+          <span class="tg-lib-ico-box" aria-hidden="true">♫</span>
+          <b>Здесь появятся твои плейлисты</b>
+          <p>Создай первый плейлист, чтобы собрать любимые треки в одном месте</p>
+          <button type="button" class="tg-crimson-outline-btn" id="tgEmptyCreatePlBtn">＋ Создать плейлист</button>
+        </div>`;
+      $('#tgEmptyCreatePlBtn')?.addEventListener('click', openCreatePlModal);
     } else {
-      plBox.innerHTML = allPls
-        .map((pl) => {
-          const count = Array.isArray(pl.tracks) ? pl.tracks.length : (pl.trackIds || []).length;
-          return `
-            <div class="tg-pl-card">
-              <button type="button" class="tg-pl-card-main" data-open-pl>
-                <span class="tg-pl-thumb">${pl.isCloud ? '☁' : '♫'}</span>
-                <span class="tg-pl-meta">
-                  <b>${esc(pl.name)}</b>
-                  <small>${count} треков${pl.isCloud ? ' · StevsMedia Cloud' : ''}</small>
-                </span>
-                <span class="tg-chevron">›</span>
-              </button>
-            </div>`;
-        })
+      plBox.innerHTML = state.playlists
+        .map(
+          (pl) => `<div class="tg-pl-card">
+            <button type="button" class="tg-pl-card-main" data-open-local-pl>
+              <span class="tg-pl-thumb">♫</span>
+              <span class="tg-pl-meta">
+                <b>${esc(pl.name)}</b>
+                <small>${pluralTracks((pl.tracks || []).length)} · Mini App</small>
+              </span>
+              <span class="tg-chevron">›</span>
+            </button>
+          </div>`
+        )
         .join('');
-      $$('[data-open-pl]', plBox).forEach((btn, idx) => {
-        btn.addEventListener('click', () => openLibCollection('custom', allPls[idx]));
+      $$('[data-open-local-pl]', plBox).forEach((btn, idx) => {
+        btn.addEventListener('click', () => openLibCollection('playlist', { ...state.playlists[idx], isEco: false }));
       });
     }
 
+    // Synced StevsMedia Ecosystem Playlists (listen & download to Telegram!)
+    const ecoSec = $('#tgEcoPlaylistsSection');
+    const ecoBox = $('#tgEcoPlList');
+    if (state.cloudPlaylists.length) {
+      ecoSec.hidden = false;
+      ecoBox.innerHTML = state.cloudPlaylists
+        .map(
+          (pl) => `<div class="tg-pl-card">
+            <button type="button" class="tg-pl-card-main" data-open-eco-pl>
+              <span class="tg-pl-thumb">☁</span>
+              <span class="tg-pl-meta">
+                <b>${esc(pl.name)}</b>
+                <small>${pluralTracks((pl.trackIds || []).length)} · Экосистема StevsMedia</small>
+              </span>
+              <span class="tg-chevron">›</span>
+            </button>
+          </div>`
+        )
+        .join('');
+      $$('[data-open-eco-pl]', ecoBox).forEach((btn, idx) => {
+        btn.addEventListener('click', () => openLibCollection('playlist', { ...state.cloudPlaylists[idx], isEco: true }));
+      });
+    } else {
+      ecoSec.hidden = true;
+    }
+
     if (state.activeLibDetail) {
-      openLibCollection(state.activeLibDetail.kind, state.activeLibDetail.customPl);
+      openLibCollection(state.activeLibDetail.kind, state.activeLibDetail.plObj);
     }
   }
 
-  // Create Playlist Sheet
-  $('#tgCreatePlBtn').addEventListener('click', () => {
+  function openCreatePlModal() {
     $('#tgCreatePlSheet').hidden = false;
     $('#tgCreatePlInput').value = '';
     setTimeout(() => $('#tgCreatePlInput').focus(), 80);
-  });
+  }
+  $('#tgCreatePlBtn').addEventListener('click', openCreatePlModal);
   $('#tgCreatePlClose').addEventListener('click', () => { $('#tgCreatePlSheet').hidden = true; });
-  $('#tgCreatePlSheet').addEventListener('click', (e) => {
-    if (e.target === $('#tgCreatePlSheet')) $('#tgCreatePlSheet').hidden = true;
-  });
+  $('#tgCreatePlSheet').addEventListener('click', (e) => { if (e.target === $('#tgCreatePlSheet')) $('#tgCreatePlSheet').hidden = true; });
   $('#tgCreatePlForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const name = $('#tgCreatePlInput').value.trim();
@@ -1004,188 +1231,131 @@
   });
 
   // -------------------------------------------------------------------------
-  // TAB 3: StevsMedia Hub (Sync + ⚙️ + Dec 1–31 Recap + Swipe Collections)
+  // TAB 3: ПРОФИЛЬ (Photos 3 & 4 — Universal Avatar Sync, Connect, Stats, Interests)
   // -------------------------------------------------------------------------
-  function buildHubCollections() {
-    const qmiir = catalogTracks.filter((t) => /qmiir/i.test(t.artist));
-    const bones = catalogTracks.filter((t) => /bones/i.test(t.artist));
-    const weekly = [...bones.slice(0, 10), ...qmiir.slice(0, 10)];
-    const radar = [...qmiir.slice(0, 12), ...bones.slice(10, 18)];
-    const recs = [...catalogTracks.slice(0, 16)];
-    return [
-      {
-        key: 'weekly',
-        title: 'Открытия недели',
-        subtitle: `${weekly.length} треков · пн 00:00`,
-        cover: '../assets/weekly-discoveries-cover.jpg',
-        tracks: weekly,
-      },
-      {
-        key: 'radar',
-        title: 'Радар новинок',
-        subtitle: `${radar.length} треков · ср 00:00`,
-        cover: '../assets/release-radar-cover.jpg',
-        tracks: radar,
-      },
-      {
-        key: 'recs',
-        title: 'Рекомендации',
-        subtitle: `${recs.length} треков · для тебя`,
-        cover: bones[0]?.cover || '',
-        tracks: recs,
-      },
-    ];
-  }
+  function renderProfileTab() {
+    $('#tgProfileName').textContent = state.displayName || 'StevsMedia';
+    $('#tgProfileHandle').textContent = state.username ? `@${state.username}` : 'StevsMedia ID';
+    const avEl = $('#tgProfileAvatar');
+    if (state.avatarDataUrl) {
+      avEl.style.backgroundImage = `url('${state.avatarDataUrl}')`;
+      avEl.textContent = '';
+    } else {
+      avEl.style.backgroundImage = '';
+      avEl.textContent = String(state.displayName || 'S').slice(0, 1).toUpperCase();
+    }
 
-  const hubCollections = buildHubCollections();
-
-  function renderHubTab() {
-    // Sync Status Badge
-    const badge = $('#tgSyncStatusBadge');
     const synced = Boolean(state.cloudEmail);
-    badge.classList.toggle('is-synced', synced);
-    $('#tgSyncStatusText').textContent = synced
-      ? `Синхронизировано с ПК · ${state.cloudEmail}`
-      : 'Синхронизация с ПК · Настроить';
+    $('#tgProfileEcoPill').textContent = synced ? '● Экосистема' : '● Mini App';
+    const stLine = $('#tgConnectStatusLine');
+    stLine.textContent = synced ? `● Подключено: ${state.cloudEmail}` : '○ Не подключено · нажми для входа';
+    stLine.classList.toggle('is-on', synced);
+    $('#tgConnectDevicePill').textContent = synced ? 'Подключено ›' : 'ПК / Web ›';
+    $('#tgTileSyncState').textContent = synced ? '● Вкл.' : 'Настроить';
+    $('#tgTileDlCount').textContent = pluralTracks(state.telegramDownloads.length);
 
-    // Seasonal New Year Card — STRICTLY Dec 1 – Dec 31 ONLY!
+    // 4-Column Live Stats
+    $('#tgStatTracks').textContent = String(state.telegramDownloads.length + getCombinedMiniFavorites().length);
+    $('#tgStatPlaylists').textContent = String(state.playlists.length + state.cloudPlaylists.length);
+    $('#tgStatPlays').textContent = String(state.stats30d.totalPlays || state.recentPlayed.length);
+    $('#tgStatLikes').textContent = String(getCombinedMiniFavorites().length);
+
+    // 30-Day Listening Equalizer Chart
+    const mins = Number(state.stats30d.totalMinutes) || 0;
+    const hrs = Math.floor(mins / 60);
+    const rem = mins % 60;
+    $('#tgStatsTimeText').textContent = hrs > 0 ? `${hrs} ч ${rem} мин` : `${mins} мин`;
+    const rawBars = Array.isArray(state.stats30d.bars) && state.stats30d.bars.length === 24
+      ? state.stats30d.bars
+      : [1, 2, 3, 2, 4, 3, 5, 4, 6, 3, 5, 7, 6, 8, 5, 9, 7, 10, 8, 9, 6, 7, 5, 4];
+    const maxVal = Math.max(1, ...rawBars);
+    $('#tgEqBars').innerHTML = rawBars
+      .map((v) => `<i style="height:${Math.max(14, Math.round((v / maxVal) * 100))}%"></i>`)
+      .join('');
+
+    // Personal Interests Rail (Photo 4)
+    const intRail = $('#tgInterestsRail');
+    intRail.innerHTML = GENRES.map((g) => {
+      const active = state.interests.includes(g.id);
+      return `<button type="button" class="tg-int-card ${active ? 'selected' : ''}" data-int="${esc(g.id)}">
+        <small>${active ? '✓ Твой' : g.icon}</small>
+        <b>${esc(g.id)}</b>
+      </button>`;
+    }).join('');
+    $$('[data-int]', intRail).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        haptic('light');
+        const id = btn.dataset.int;
+        if (state.interests.includes(id)) state.interests = state.interests.filter((x) => x !== id);
+        else state.interests = [...state.interests, id];
+        saveJson(k('interests'), state.interests);
+        if (state.apiLive && INIT_DATA) {
+          void apiFetch('/api/profile', { method: 'POST', body: { interests: state.interests } }).catch(() => {});
+        }
+        renderProfileTab();
+      });
+    });
+
+    // Seasonal New Year Card (STRICTLY Dec 1 – Dec 31)
     const nyCard = $('#tgNewYearCard');
     const inSeason = isNewYearRecapSeason(new Date());
     nyCard.hidden = !inSeason;
     if (inSeason) {
       const yr = new Date().getFullYear();
       $('#tgNyPill').textContent = `❄ 1 — 31 ДЕКАБРЯ · ${yr}`;
-      const dlCnt = state.wrapped?.totalDownloads ?? state.telegramDownloads.length;
-      $('#tgNySub').textContent = dlCnt > 0
-        ? `Скачано в Telegram: ${dlCnt} · главные треки, артисты и твой вайб ${yr} года.`
-        : `Твои главные треки, любимые артисты и музыкальный вайб ${yr} года.`;
     }
+  }
 
-    // Horizontal Swipe Cards
-    const rail = $('#tgHubRail');
-    rail.innerHTML = hubCollections
-      .map(
-        (c) => `
-        <button type="button" class="tg-hub-card ${state.activeHubKey === c.key ? 'selected' : ''}" data-hub-key="${esc(c.key)}">
-          <span class="tg-hub-card-art" style="background-image:url('${esc(c.cover)}')"></span>
-          <b>${esc(c.title)}</b>
-          <small>${esc(c.subtitle)}</small>
-        </button>`
-      )
-      .join('');
-
-    $$('[data-hub-key]', rail).forEach((btn) => {
-      btn.addEventListener('click', () => {
-        haptic('light');
-        state.activeHubKey = btn.dataset.hubKey || 'weekly';
-        renderHubTab();
-      });
-    });
-
-    const selected = hubCollections.find((c) => c.key === state.activeHubKey) || hubCollections[0];
-    if (selected) {
-      $('#tgHubTracksBlock').hidden = false;
-      $('#tgHubTracksTitle').textContent = selected.title;
-      renderTrackRows($('#tgHubTracksList'), selected.tracks.slice(0, 12));
-      $('#tgHubPlayAllBtn').onclick = () => {
-        if (selected.tracks[0]) playTrack(selected.tracks[0]);
+  // Avatar Upload (Resizes to 256×256 JPEG & Syncs Everywhere!)
+  function resizeImageToAvatarDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const size = 256;
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          const minSide = Math.min(img.width, img.height);
+          const sx = (img.width - minSide) / 2;
+          const sy = (img.height - minSide) / 2;
+          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+          resolve(canvas.toDataURL('image/jpeg', 0.84));
+        };
+        img.onerror = reject;
+        img.src = reader.result;
       };
-    }
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
   }
 
-  // Year Recap Modal (with smart fallback if listening history is sparse)
-  function openYearRecapModal() {
-    haptic('medium');
-    const year = new Date().getFullYear();
-    const w = state.wrapped;
-    const favs = getCombinedFavoriteTracks();
-    const dls = state.telegramDownloads;
-
-    const totalDownloads = w?.totalDownloads ?? dls.length;
-    const totalMinutes =
-      w?.totalMinutes ||
-      Math.max(12, Math.round((dls.length * 160 + favs.length * 185) / 60));
-
-    const artistCounts = new Map();
-    for (const [name, cnt] of w?.topArtists || []) artistCounts.set(name, cnt);
-    if (!artistCounts.size) {
-      [...dls, ...favs, ...catalogTracks.slice(0, 10)].forEach((t) => {
-        const a = String(t.artist || 'StevsMedia').split(/,\s*/)[0].trim();
-        if (a) artistCounts.set(a, (artistCounts.get(a) || 0) + 1);
-      });
+  $('#tgAvatarChangeBtn').addEventListener('click', () => $('#tgAvatarFileInput').click());
+  $('#tgPickAvatarModalBtn').addEventListener('click', () => $('#tgAvatarFileInput').click());
+  $('#tgAvatarFileInput').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+    try {
+      const dataUrl = await resizeImageToAvatarDataUrl(file);
+      state.avatarDataUrl = dataUrl;
+      persistProfileLocal();
+      renderProfileTab();
+      if (state.apiLive && INIT_DATA) {
+        await apiFetch('/api/profile', { method: 'POST', body: { avatarDataUrl: dataUrl } }).catch(() => {});
+      }
+      toast('Аватарка обновлена и синхронизирована!');
+    } catch {
+      toast('Не удалось загрузить изображение');
     }
-    const topArtists = [...artistCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
-
-    const topTracks =
-      (w?.topTracks || []).length > 0
-        ? w.topTracks.slice(0, 5)
-        : [...dls, ...favs, ...catalogTracks.slice(0, 5)]
-            .slice(0, 5)
-            .map((t) => [`${t.title} — ${t.artist}`, 1]);
-
-    const mainVibe =
-      w?.vibe ||
-      (topArtists[0]?.[0]?.toLowerCase().includes('qmiir')
-        ? 'Ночной Phonk & Funk'
-        : topArtists[0]?.[0]?.toLowerCase().includes('bones')
-          ? 'TeamSESH Underground'
-          : 'Ночной ритм');
-
-    $('#tgRecapModalPill').textContent = `❄ ИТОГИ НОВОГО ГОДА · ${year}`;
-    $('#tgRecapBody').innerHTML = `
-      <div class="tg-recap-vibe">
-        <small>ГЛАВНЫЙ ВАЙБ ${year}</small>
-        <b>${esc(mainVibe)}</b>
-      </div>
-      <div class="tg-recap-grid">
-        <div class="tg-recap-stat">
-          <b>${totalMinutes} мин</b>
-          <small>Музыкальное время</small>
-        </div>
-        <div class="tg-recap-stat">
-          <b>${totalDownloads}</b>
-          <small>Скачано в Telegram</small>
-        </div>
-        <div class="tg-recap-stat">
-          <b>${favs.length}</b>
-          <small>Любимых треков</small>
-        </div>
-        <div class="tg-recap-stat">
-          <b>${state.playlists.length + state.cloudPlaylists.length}</b>
-          <small>Плейлистов</small>
-        </div>
-      </div>
-      <div class="tg-setting-card">
-        <h3>Топ исполнители</h3>
-        <div class="tg-recap-list">
-          ${topArtists
-            .map(([name, cnt], idx) => `<div class="tg-recap-item"><span>${idx + 1}. ${esc(name)}</span><em>${cnt}</em></div>`)
-            .join('')}
-        </div>
-      </div>
-      <div class="tg-setting-card">
-        <h3>Главные треки года</h3>
-        <div class="tg-recap-list">
-          ${topTracks
-            .map(([label], idx) => `<div class="tg-recap-item"><span>${idx + 1}. ${esc(label)}</span></div>`)
-            .join('')}
-        </div>
-      </div>`;
-
-    $('#tgRecapSheet').hidden = false;
-  }
-
-  $('#tgOpenRecapBtn').addEventListener('click', openYearRecapModal);
-  $('#tgRecapClose').addEventListener('click', () => { $('#tgRecapSheet').hidden = true; });
-  $('#tgRecapSheet').addEventListener('click', (e) => {
-    if (e.target === $('#tgRecapSheet')) $('#tgRecapSheet').hidden = true;
   });
 
-  // -------------------------------------------------------------------------
-  // ⚙️ Settings Modal (6-Digit /code, Accent Swatches, Gmail Sync)
-  // -------------------------------------------------------------------------
+  // Settings & Connect Modal
   function openSettingsSheet() {
     haptic('light');
+    $('#tgEditNameInput').value = state.displayName || '';
     const signedIn = Boolean(state.cloudEmail);
     $('#tgAuthLoggedOut').hidden = signedIn;
     $('#tgAuthLoggedIn').hidden = !signedIn;
@@ -1193,11 +1363,35 @@
     $('#tgSettingsSheet').hidden = false;
   }
 
-  $('#tgSettingsBtn').addEventListener('click', openSettingsSheet);
-  $('#tgSyncStatusBadge').addEventListener('click', openSettingsSheet);
+  $('#tgEditProfileBtn').addEventListener('click', openSettingsSheet);
+  $('#tgConnectOpenBtn').addEventListener('click', openSettingsSheet);
+  $('#tgTileSync').addEventListener('click', openSettingsSheet);
+  $('#tgTileTheme').addEventListener('click', openSettingsSheet);
+  $('#tgTileSettings').addEventListener('click', openSettingsSheet);
+  $('#tgTileDownloads').addEventListener('click', () => { switchTab('library'); openLibCollection('downloads'); });
   $('#tgSettingsClose').addEventListener('click', () => { $('#tgSettingsSheet').hidden = true; });
-  $('#tgSettingsSheet').addEventListener('click', (e) => {
-    if (e.target === $('#tgSettingsSheet')) $('#tgSettingsSheet').hidden = true;
+  $('#tgSettingsSheet').addEventListener('click', (e) => { if (e.target === $('#tgSettingsSheet')) $('#tgSettingsSheet').hidden = true; });
+
+  $('#tgSaveProfileBtn').addEventListener('click', async () => {
+    const nm = $('#tgEditNameInput').value.trim().slice(0, 40);
+    if (!nm) return;
+    state.displayName = nm;
+    persistProfileLocal();
+    renderProfileTab();
+    if (state.apiLive && INIT_DATA) {
+      await apiFetch('/api/profile', { method: 'POST', body: { displayName: nm } }).catch(() => {});
+    }
+    toast('Профиль сохранён!');
+  });
+
+  $$('#tgThemePresets .tg-theme-tile').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      haptic('light');
+      applyThemePreset(btn.dataset.preset, btn.dataset.hex);
+      if (state.apiLive && INIT_DATA) {
+        void apiFetch('/api/profile', { method: 'POST', body: { themePreset: btn.dataset.preset, accentColor: btn.dataset.hex } }).catch(() => {});
+      }
+    });
   });
 
   $('#tgGenCodeBtn').addEventListener('click', async () => {
@@ -1211,52 +1405,25 @@
           toast('Код создан! Введи его в Настройках StevsMedia на ПК');
           return;
         }
-      } catch (err) {
-        toast(err.message);
-      }
+      } catch (err) { toast(err.message); }
     }
     openBotDeepLink('code');
-    toast('Открываю @StevsMedia_bot для выдачи кода /code…');
   });
 
   $('#tgCopyCodeBtn').addEventListener('click', async () => {
     const code = $('#tgLinkCodeValue').textContent.trim();
-    try {
-      await navigator.clipboard.writeText(code);
-      toast(`Код ${code} скопирован`);
-    } catch {
-      toast(`Код: ${code}`);
-    }
-  });
-
-  $$('#tgAccentSwatches .tg-swatch').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      haptic('light');
-      const hex = btn.dataset.accent;
-      applyAccent(hex);
-      if (state.apiLive && INIT_DATA) {
-        void apiFetch('/api/accent', { method: 'POST', body: { accentColor: hex } }).catch(() => {});
-      }
-    });
+    try { await navigator.clipboard.writeText(code); toast(`Код ${code} скопирован`); } catch { toast(code); }
   });
 
   $('#tgSendOtpBtn').addEventListener('click', async () => {
     const email = $('#tgAuthEmail').value.trim();
-    if (!email.includes('@')) {
-      toast('Введи корректный Gmail / e-mail');
-      return;
-    }
-    if (!state.apiLive || !INIT_DATA) {
-      openBotDeepLink('login');
-      return;
-    }
+    if (!email.includes('@')) { toast('Введи корректный Gmail'); return; }
+    if (!state.apiLive || !INIT_DATA) { openBotDeepLink('login'); return; }
     try {
       await apiFetch('/api/auth/send-otp', { method: 'POST', body: { email } });
       $('#tgOtpRow').hidden = false;
       toast('Код отправлен на почту!');
-    } catch (err) {
-      toast(err.message);
-    }
+    } catch (err) { toast(err.message); }
   });
 
   $('#tgVerifyOtpBtn').addEventListener('click', async () => {
@@ -1271,16 +1438,12 @@
       $('#tgAuthLoggedIn').hidden = false;
       $('#tgAuthEmailDisplay').textContent = state.cloudEmail;
       refreshAllViews();
-      toast('Облако StevsMedia подключено!');
-    } catch (err) {
-      toast(err.message);
-    }
+      toast('Экосистема StevsMedia подключена!');
+    } catch (err) { toast(err.message); }
   });
 
   $('#tgSignOutBtn').addEventListener('click', async () => {
-    if (state.apiLive && INIT_DATA) {
-      await apiFetch('/api/auth/logout', { method: 'POST', body: {} }).catch(() => {});
-    }
+    if (state.apiLive && INIT_DATA) await apiFetch('/api/auth/logout', { method: 'POST', body: {} }).catch(() => {});
     state.cloudEmail = null;
     state.cloudFavorites = [];
     state.cloudPlaylists = [];
@@ -1290,46 +1453,45 @@
     toast('Выход выполнен');
   });
 
+  // Year Recap Modal
+  $('#tgOpenRecapBtn').addEventListener('click', () => {
+    const yr = new Date().getFullYear();
+    $('#tgRecapModalPill').textContent = `❄ ИТОГИ НОВОГО ГОДА · ${yr}`;
+    $('#tgRecapBody').innerHTML = `
+      <div class="tg-setting-card">
+        <h3>Твой музыкальный ${yr}</h3>
+        <p class="tg-setting-desc">Скачано в Telegram: <b>${state.telegramDownloads.length}</b> · Любимых: <b>${getCombinedMiniFavorites().length}</b> · Прослушиваний: <b>${state.stats30d.totalPlays || state.recentPlayed.length}</b></p>
+        <p class="tg-setting-desc">Твои жанры: <b>${esc(state.interests.join(', ') || 'Phonk, Slowed')}</b></p>
+      </div>`;
+    $('#tgRecapSheet').hidden = false;
+  });
+  $('#tgRecapClose').addEventListener('click', () => { $('#tgRecapSheet').hidden = true; });
+  $('#tgRecapSheet').addEventListener('click', (e) => { if (e.target === $('#tgRecapSheet')) $('#tgRecapSheet').hidden = true; });
+
   // -------------------------------------------------------------------------
-  // Navigation & Global Refresh
+  // Navigation & Server Hydration
   // -------------------------------------------------------------------------
-  function switchTab(tabName) {
-    const valid = ['download', 'library', 'stevsmedia'].includes(tabName) ? tabName : 'download';
+  function switchTab(tab) {
+    const valid = ['search', 'library', 'profile'].includes(tab) ? tab : 'search';
     state.activeTab = valid;
     $$('.tg-view').forEach((v) => v.classList.toggle('active', v.id === `view-${valid}`));
     $$('.tg-tab').forEach((b) => b.classList.toggle('selected', b.dataset.tab === valid));
     $('#tgMain').scrollTo({ top: 0, behavior: 'instant' });
     if (valid === 'library') renderLibraryTab();
-    if (valid === 'stevsmedia') renderHubTab();
+    if (valid === 'profile') renderProfileTab();
   }
 
   $$('.tg-tab').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      haptic('light');
-      switchTab(btn.dataset.tab);
-    });
+    btn.addEventListener('click', () => { haptic('light'); switchTab(btn.dataset.tab); });
   });
 
-  function renderDiscoverIdle() {
-    renderTrackRows(
-      $('#tgRecentDownloadsList'),
-      state.telegramDownloads.slice(0, 6),
-      'Скинь ссылку на трек с YouTube, SoundCloud, Spotify или Apple Music — он появится здесь.'
-    );
-    $('#tgCatalogCount').textContent = `${catalogTracks.length} треков`;
-    renderTrackRows($('#tgQuickCatalogList'), catalogTracks.slice(0, 10));
-  }
-
   function refreshAllViews() {
-    renderDiscoverIdle();
+    renderDiscoverSections();
     renderLibraryTab();
-    renderHubTab();
+    renderProfileTab();
     syncMiniPlayerUi();
   }
 
-  // -------------------------------------------------------------------------
-  // Server Hydration (Health + Downloads + Wrapped + SSE)
-  // -------------------------------------------------------------------------
   async function hydrateFromServer() {
     if (!API_BASE) {
       $('#tgConnPill').textContent = '● Telegram Ready';
@@ -1339,25 +1501,30 @@
       const h = await apiFetch('/api/health', { timeoutMs: 3500 });
       state.apiLive = Boolean(h.ok);
       const pill = $('#tgConnPill');
-      pill.textContent = '● Live API';
+      pill.textContent = '● Live + Shazam';
       pill.classList.add('is-live');
 
       if (INIT_DATA) {
         const me = await apiFetch('/api/me', { timeoutMs: 8000 });
-        if (Array.isArray(me.telegramDownloads)) {
-          state.telegramDownloads = me.telegramDownloads;
-          saveJson(STORAGE_DOWNLOADS, me.telegramDownloads);
+        if (me.user) {
+          if (me.user.displayName) state.displayName = me.user.displayName;
+          if (me.user.username) state.username = me.user.username;
+          if (me.user.avatarDataUrl) state.avatarDataUrl = me.user.avatarDataUrl;
+          if (Array.isArray(me.user.interests) && me.user.interests.length) state.interests = me.user.interests;
+          if (me.user.themePreset) applyThemePreset(me.user.themePreset, me.user.accentColor);
+          persistProfileLocal();
         }
-        if (Array.isArray(me.playlists)) {
-          state.playlists = me.playlists;
-          saveJson(STORAGE_PLAYLISTS, me.playlists);
-        }
+        if (Array.isArray(me.searchHistory)) { state.searchHistory = me.searchHistory; saveJson(k('searches'), me.searchHistory); }
+        if (Array.isArray(me.telegramDownloads)) { state.telegramDownloads = me.telegramDownloads; saveJson(k('downloads'), me.telegramDownloads); }
+        if (Array.isArray(me.miniFavorites)) { state.miniFavorites = me.miniFavorites; saveJson(k('favorites'), me.miniFavorites); }
+        if (Array.isArray(me.recentPlayed)) { state.recentPlayed = me.recentPlayed; saveJson(k('recent'), me.recentPlayed); }
+        if (Array.isArray(me.playlists)) { state.playlists = me.playlists; saveJson(k('playlists'), me.playlists); }
+        if (me.stats30d) { state.stats30d = me.stats30d; saveJson(k('stats30d'), me.stats30d); }
         if (me.linkedEmail) state.cloudEmail = me.linkedEmail;
         if (Array.isArray(me.cloudFavorites)) state.cloudFavorites = me.cloudFavorites;
         if (Array.isArray(me.cloudPlaylists)) state.cloudPlaylists = me.cloudPlaylists;
         if (Array.isArray(me.accountKeys) && me.accountKeys.length) state.accountKeys = me.accountKeys;
         if (me.wrapped) state.wrapped = me.wrapped;
-        if (me.user?.accentColor) applyAccent(me.user.accentColor);
       }
       connectSseBus();
       refreshAllViews();
@@ -1367,19 +1534,17 @@
     }
   }
 
-  // Expose pure date helper for automated QA verification
   window.stevsTgIsNewYearRecapSeason = isNewYearRecapSeason;
 
-  // Initial Render + URL Query Routing
   refreshAllViews();
-  const initialTab = params.get('tab');
-  if (initialTab === 'playlists' || initialTab === 'library') switchTab('library');
-  else if (initialTab === 'stevsmedia') switchTab('stevsmedia');
-
-  const initialQ = params.get('q');
-  if (initialQ) {
-    omniInput.value = initialQ;
-    void runOmniSearch(initialQ);
+  const initTab = params.get('tab');
+  if (initTab === 'library' || initTab === 'playlists') switchTab('library');
+  else if (initTab === 'profile' || initTab === 'stevsmedia') switchTab('profile');
+  if (params.get('shazam') === '1') openShazamSheet();
+  const initQ = params.get('q');
+  if (initQ) {
+    omniInput.value = initQ;
+    void runOmniSearch(initQ, false);
   }
 
   void hydrateFromServer();
