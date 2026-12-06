@@ -151,17 +151,19 @@ function startQuickTunnel() {
     try {
       const child = spawn(
         config.cloudflaredPath,
-        ['tunnel', '--url', `http://127.0.0.1:${config.port}`, '--no-autoupdate', '--protocol', 'http2'],
+        ['tunnel', '--url', `http://127.0.0.1:${config.port}`, '--no-autoupdate'],
         { stdio: ['ignore', 'pipe', 'pipe'] }
       );
       tunnelChild = child;
 
+      let candidateUrl = '';
       const onData = (chunk) => {
         const line = chunk.toString('utf8');
         const m = line.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
-        if (m) {
-          liveApiUrl = m[0];
-          console.log(`🚀 Live Mini App HTTPS tunnel ready -> ${liveApiUrl}`);
+        if (m) candidateUrl = m[0];
+        if (candidateUrl && /Registered tunnel connection/i.test(line)) {
+          liveApiUrl = candidateUrl;
+          console.log(`🚀 Live Mini App HTTPS tunnel registered -> ${liveApiUrl}`);
           void setupBotProfile(buildWebAppUrl({ tab: 'download' })).catch(() => {});
           finish(liveApiUrl);
         }
@@ -175,7 +177,7 @@ function startQuickTunnel() {
         finish('');
       });
 
-      setTimeout(() => finish(liveApiUrl), 12000);
+      setTimeout(() => finish(liveApiUrl), 18000);
     } catch {
       finish('');
     }
@@ -795,6 +797,26 @@ async function handleMessage(msg) {
         if (arg.startsWith('dl_')) {
           await deliverCatalogTrack(chatId, tgId, getCatalogTrackById(arg.slice(3)));
           return;
+        }
+        if (arg.startsWith('yt_')) {
+          const vid = arg.slice(3).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 16);
+          if (vid) await handleIncomingUrl(chatId, tgId, `https://www.youtube.com/watch?v=${vid}`);
+          return;
+        }
+        if (arg.startsWith('ypl_')) {
+          const listId = arg.slice(4).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48);
+          if (listId) await handleIncomingUrl(chatId, tgId, `https://www.youtube.com/playlist?list=${listId}`);
+          return;
+        }
+        if (arg.startsWith('scu_')) {
+          try {
+            const scPath = Buffer.from(arg.slice(4), 'base64url').toString('utf8');
+            if (scPath && !scPath.includes('..')) {
+              const scUrl = scPath.startsWith('http') ? scPath : `https://soundcloud.com/${scPath.replace(/^\/+/, '')}`;
+              await handleIncomingUrl(chatId, tgId, scUrl);
+              return;
+            }
+          } catch {}
         }
         if (arg.startsWith('s_')) {
           try {

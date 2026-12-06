@@ -277,6 +277,39 @@
     }
 
     if (preview) preview.hidden = true;
+
+    // Smart 1-tap Telegram deep-link for YouTube, YT Music & SoundCloud (works even without HTTPS tunnel!)
+    try {
+      const parsed = new URL(clean);
+      const host = parsed.hostname.toLowerCase();
+      if (host.includes('youtube.com') || host.includes('youtu.be')) {
+        const listId = parsed.searchParams.get('list');
+        const vid =
+          parsed.searchParams.get('v') ||
+          (host.includes('youtu.be') ? parsed.pathname.slice(1).split('/')[0] : '') ||
+          (parsed.pathname.includes('/shorts/') ? parsed.pathname.split('/shorts/')[1]?.split('/')[0] : '');
+        if (listId && !vid && listId.length <= 48) {
+          showToast('Открываю скачивание плейлиста в @StevsMedia_bot…');
+          openBotDeepLink(`ypl_${listId}`);
+          return;
+        }
+        if (vid && /^[A-Za-z0-9_-]{6,16}$/.test(vid)) {
+          showToast('Скачиваю MP3 с YouTube прямо в чат…');
+          openBotDeepLink(`yt_${vid}`);
+          return;
+        }
+      }
+      if (host.includes('soundcloud.com')) {
+        const scPath = parsed.pathname.replace(/^\/+/, '');
+        const b64 = toBase64Url(scPath);
+        if (scPath && b64.length <= 58) {
+          showToast('Скачиваю MP3 с SoundCloud прямо в чат…');
+          openBotDeepLink(`scu_${b64}`);
+          return;
+        }
+      }
+    } catch {}
+
     try {
       await navigator.clipboard.writeText(clean);
       showToast('Ссылка скопирована — вставь её в чат @StevsMedia_bot и MP3 сразу придёт!');
