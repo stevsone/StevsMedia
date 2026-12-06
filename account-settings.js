@@ -3813,8 +3813,15 @@
     });
 
     tgUnlinkBtn?.addEventListener('click', () => {
-      try { localStorage.removeItem('stevsmedia-linked-tg-v1'); } catch {}
-      toast('Telegram отвязан от этого устройства');
+      try {
+        localStorage.removeItem('stevsmedia-linked-tg-v1');
+        localStorage.removeItem('stevsmedia-telegram-downloads-v1');
+        localStorage.removeItem('stevsmedia-telegram-saved-v1');
+      } catch {}
+      if (typeof window.stevsMergeTelegramDownloads === 'function') {
+        try { window.stevsMergeTelegramDownloads([], null); } catch {}
+      }
+      toast('Telegram отвязан — «Скачанное в Telegram» скрыто');
       renderSettingsPage();
     });
 

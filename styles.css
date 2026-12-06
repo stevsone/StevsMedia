@@ -16445,7 +16445,11 @@ body.sm-v2.has-connect-bottom-bar .connect-popover {
   bottom: 132px !important;
 }
 
-/* Spotify-Style Website Footer (Photo 10 & 11) */
+/* Spotify-Style Website Footer (Photo 10 & 11 — Website ONLY, hidden in macOS/Windows Desktop Apps!) */
+body.desktop-mac .site-footer {
+  display: none !important;
+}
+
 .site-footer {
   margin-top: 56px;
   padding: 40px 8px 28px;
