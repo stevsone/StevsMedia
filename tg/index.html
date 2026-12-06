@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#070709">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: data: https: http://127.0.0.1:*; font-src 'self' data:; connect-src 'self' https://jscitftgeeghztswzbfg.supabase.co https: http://127.0.0.1:*; object-src 'none'; base-uri 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http://127.0.0.1:*; media-src 'self' blob: data: https: http://127.0.0.1:*; font-src 'self' data:; connect-src 'self' https://jscitftgeeghztswzbfg.supabase.co https: http://127.0.0.1:*; object-src 'none'; base-uri 'self'">
   <title>StevsMedia · Telegram Mini App</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="./tg-app.css?v=8">
+  <link rel="stylesheet" href="./tg-app.css?v=9">
 </head>
 <body data-theme-preset="crimson">
   <div class="tg-shell" id="tgShell">
@@ -33,7 +33,7 @@
     <main class="tg-main" id="tgMain">
 
       <!-- ================================================================
-           TAB 1: ПОИСК (Photo 1 Clean: Omni-Search + Shazam + Genres, NO Trending!)
+           TAB 1: ПОИСК (Omni-Search + Shazam + Genres)
            ================================================================ -->
       <section class="tg-view active" id="view-search" aria-label="Поиск и Shazam">
         <div class="tg-search-hero">
@@ -60,7 +60,6 @@
             </button>
           </div>
 
-          <!-- Source filter pills (visible during active text search) -->
           <div class="tg-source-pills" id="tgSourcePills" hidden>
             <button type="button" class="tg-src-chip selected" data-src="all" data-i18n="srcAll">Все</button>
             <button type="button" class="tg-src-chip" data-src="yt">YouTube</button>
@@ -69,10 +68,8 @@
           </div>
         </div>
 
-        <!-- Inspected Link Card (YouTube / YT Music / SoundCloud / Spotify / Apple Music / TikTok / Reels) -->
         <div class="tg-inspect-card" id="tgInspectCard" hidden></div>
 
-        <!-- Active Search Results -->
         <section class="tg-block" id="tgSearchBlock" hidden>
           <div class="tg-block-head">
             <h2 id="tgSearchTitle" data-i18n="results">Результаты</h2>
@@ -81,9 +78,7 @@
           <div class="tg-track-list" id="tgSearchList"></div>
         </section>
 
-        <!-- Clean Idle Discovery View -->
         <div id="tgDiscoverIdle" class="tg-discover-idle">
-          <!-- Saved Personal Search History -->
           <section class="tg-block" id="tgHistoryBlock" hidden>
             <div class="tg-block-head">
               <h2 data-i18n="recentSearches">Недавние поиски</h2>
@@ -92,7 +87,6 @@
             <div class="tg-history-chips" id="tgHistoryChips"></div>
           </section>
 
-          <!-- Жанры (2-row glowing grid) -->
           <section class="tg-block">
             <div class="tg-block-head">
               <h2 data-i18n="genres">Жанры</h2>
@@ -100,15 +94,6 @@
             <div class="tg-genre-grid" id="tgGenreGrid"></div>
           </section>
 
-          <!-- Рекомендации для тебя (ONLY shown once user has created playlists / saved tracks!) -->
-          <section class="tg-block" id="tgRecsBlock" hidden>
-            <div class="tg-block-head">
-              <h2 data-i18n="recsForYou">Подборки для тебя</h2>
-            </div>
-            <div class="tg-rec-rail" id="tgRecRail"></div>
-          </section>
-
-          <!-- Quick Jump to Recent Downloads if user already downloaded tracks -->
           <section class="tg-block" id="tgQuickDownloadsBlock" hidden>
             <div class="tg-block-head">
               <h2 data-i18n="tgDownloads">Скачанное в Telegram</h2>
@@ -120,20 +105,19 @@
       </section>
 
       <!-- ================================================================
-           TAB 2: МЕДИАТЕКА (Photo 2 & Photo 3 — Always-Synced Telegram Downloads)
+           TAB 2: МЕДИАТЕКА (Downloads, Favorites, Recent + Synced Ecosystem)
            ================================================================ -->
       <section class="tg-view" id="view-library" aria-label="Медиатека">
         <div class="tg-lib-hero">
           <div class="tg-lib-hero-glow" aria-hidden="true"></div>
           <h1 data-i18n="libraryTitle">Медиатека</h1>
-          <p data-i18n="librarySub">Твоя музыка, плейлисты и загрузки — в одном месте</p>
+          <p data-i18n="librarySub">Твоя музыка и загрузки в Telegram — в одном месте</p>
         </div>
 
         <div class="tg-lib-filter-pills" id="tgLibFilterPills" role="tablist">
           <button type="button" class="tg-lib-pill selected" data-lib-filter="all" data-i18n="pillLibrary">Библиотека</button>
           <button type="button" class="tg-lib-pill" data-lib-filter="downloads" data-i18n="pillDownloads">↓ Загрузки</button>
           <button type="button" class="tg-lib-pill" data-lib-filter="favorites" data-i18n="pillFavorites">♡ Избранное</button>
-          <button type="button" class="tg-lib-pill" data-lib-filter="playlists" data-i18n="pillPlaylists">♫ Плейлисты</button>
         </div>
 
         <div id="tgLibOverview" class="tg-lib-overview">
@@ -172,14 +156,6 @@
             </button>
           </div>
 
-          <section class="tg-block">
-            <div class="tg-block-head">
-              <h2 data-i18n="myPlaylists">Мои плейлисты</h2>
-              <button type="button" class="tg-create-pill-btn" id="tgCreatePlBtn" data-i18n="createPlBtn">＋ Создать</button>
-            </div>
-            <div id="tgCustomPlList" class="tg-pl-list"></div>
-          </section>
-
           <section class="tg-block" id="tgEcoPlaylistsSection" hidden>
             <div class="tg-block-head">
               <h2 data-i18n="ecoPlaylists">Экосистема StevsMedia</h2>
@@ -200,7 +176,7 @@
       </section>
 
       <!-- ================================================================
-           TAB 3: ПРОФИЛЬ (Photo 4 Simplified — 1 Settings button, 4 Distinct Tiles, Direct Login)
+           TAB 3: ПРОФИЛЬ (Telegram Avatar Auto-Bind + Clean Tiles, NO Playlists / NO QR / NO Genres!)
            ================================================================ -->
       <section class="tg-view" id="view-profile" aria-label="Профиль">
         <div class="tg-profile-hero-card">
@@ -223,15 +199,11 @@
           <input type="file" id="tgAvatarInput" accept="image/*" hidden>
         </div>
 
-        <!-- 4-Column Live Stats -->
+        <!-- Clean 3-Column Live Stats (NO playlists counter) -->
         <div class="tg-stats-strip">
           <div class="tg-stat-cell">
             <b id="tgStatTracks">0</b>
             <small data-i18n="statTracks">треков</small>
-          </div>
-          <div class="tg-stat-cell">
-            <b id="tgStatPlaylists">0</b>
-            <small data-i18n="statPlaylists">плейлистов</small>
           </div>
           <div class="tg-stat-cell">
             <b id="tgStatPlays">0</b>
@@ -243,7 +215,7 @@
           </div>
         </div>
 
-        <!-- Direct StevsMedia Account Login / Sync Status Card (Photo 5 — NO 6-digit code!) -->
+        <!-- Direct StevsMedia Account Login / Sync Card -->
         <button type="button" class="tg-connect-card" id="tgConnectCardBtn">
           <div class="tg-connect-left">
             <span class="tg-connect-ico" aria-hidden="true">
@@ -251,29 +223,19 @@
             </span>
             <div class="tg-connect-copy">
               <b data-i18n="accountSyncTitle">Аккаунт StevsMedia</b>
-              <small data-i18n="accountSyncDesc">Войди по почте и паролю или через Gmail — синхронизируй плейлисты, загрузки и аватар</small>
+              <small data-i18n="accountSyncDesc">Войди по почте и паролю или через Gmail — синхронизируй загрузки и аватар</small>
               <span class="tg-connect-status" id="tgConnectStatusLine">○ Не выполнен вход · нажми для входа</span>
             </div>
           </div>
           <span class="tg-connect-device-pill" id="tgConnectDevicePill" data-i18n="signIn">Войти ›</span>
         </button>
 
-        <!-- 4 Distinct Non-Redundant Quick Tiles (Photo 4 Fixed!) -->
+        <!-- Clean 2-Tile Quick Actions (Загрузки + Язык — NO Playlists, NO QR Scanner!) -->
         <div class="tg-quick-tiles">
           <button type="button" class="tg-qtile" id="tgTileDownloads">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"></path></svg>
             <b data-i18n="tileDownloads">Загрузки</b>
             <small id="tgTileDlCount">0 треков</small>
-          </button>
-          <button type="button" class="tg-qtile" id="tgTilePlaylists">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 7h12M4 12h12M4 17h8M18 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm2-2V8"></path></svg>
-            <b data-i18n="tilePlaylists">Плейлисты</b>
-            <small id="tgTilePlCount">0 шт.</small>
-          </button>
-          <button type="button" class="tg-qtile" id="tgTileQrScan">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"></path><rect x="8" y="8" width="3" height="3"></rect><rect x="13" y="13" width="3" height="3"></rect></svg>
-            <b data-i18n="tileQr">QR-сканер</b>
-            <small data-i18n="tileQrSub">Вход на ПК</small>
           </button>
           <button type="button" class="tg-qtile" id="tgTileLang">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"></circle><path d="M3.5 12h17M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18"></path></svg>
@@ -295,15 +257,6 @@
             </div>
             <div class="tg-eq-bars" id="tgEqBars" aria-hidden="true"></div>
           </div>
-        </section>
-
-        <!-- Personal Genre Interests -->
-        <section class="tg-block">
-          <div class="tg-block-head">
-            <h2 data-i18n="yourGenres">Твои жанры</h2>
-            <span class="tg-muted-count" data-i18n="tapToPick">Нажми, чтобы выбрать</span>
-          </div>
-          <div class="tg-interests-rail" id="tgInterestsRail"></div>
         </section>
 
         <!-- Seasonal New Year Recap (Strictly Dec 1 – Dec 31) -->
@@ -388,7 +341,7 @@
     </div>
 
     <!-- ================================================================
-         MODAL 2: UNIFIED SETTINGS SHEET (Profile + Theme + Direct Account Login + Language)
+         MODAL 2: UNIFIED SETTINGS SHEET (Profile + Avatar + Direct Account Login + Theme + Language)
          ================================================================ -->
     <div class="tg-sheet-backdrop" id="tgSettingsSheet" hidden>
       <div class="tg-sheet tg-settings-sheet">
@@ -404,10 +357,13 @@
             <input id="tgNameInput" type="text" maxlength="48" placeholder="Твоё имя">
             <button type="submit" class="tg-primary-btn" data-i18n="save">Сохранить</button>
           </form>
-          <button type="button" class="tg-chrome-btn tg-full-btn" id="tgPickAvatarFromSheet" data-i18n="pickAvatar">📷 Выбрать новую аватарку</button>
+          <div class="tg-two-col-btns">
+            <button type="button" class="tg-chrome-btn" id="tgPickAvatarFromSheet" data-i18n="pickAvatar">📷 Своя аватарка</button>
+            <button type="button" class="tg-chrome-btn" id="tgResetTgAvatarBtn" data-i18n="resetTgAvatar">↺ Из Telegram</button>
+          </div>
         </div>
 
-        <!-- Direct StevsMedia Account Login (Photo 5 — Email+Password OR Gmail Code!) -->
+        <!-- Direct StevsMedia Account Login (Email+Password OR Gmail Code) -->
         <div class="tg-set-section">
           <h3 data-i18n="accountSyncTitle">Вход в аккаунт StevsMedia</h3>
           <div id="tgCloudSignedOutBox">
@@ -416,7 +372,6 @@
               <button type="button" class="tg-auth-tab" data-auth-mode="otp" data-i18n="authGmailTab">Код на Gmail</button>
             </div>
 
-            <!-- Email + Password Direct Login -->
             <form id="tgPasswordLoginForm" class="tg-stack-form">
               <input id="tgPwEmailInput" type="email" placeholder="you@gmail.com" autocomplete="email" required>
               <input id="tgPwPassInput" type="password" placeholder="Пароль (минимум 6 символов)" autocomplete="current-password" minlength="6" required>
@@ -426,7 +381,6 @@
               </div>
             </form>
 
-            <!-- Gmail 6-Digit Email OTP -->
             <div id="tgOtpLoginBox" hidden>
               <form id="tgCloudEmailForm" class="tg-inline-form">
                 <input id="tgCloudEmailInput" type="email" placeholder="you@gmail.com" autocomplete="email" required>
@@ -491,50 +445,11 @@
       </div>
     </div>
 
-    <!-- ================================================================
-         MODAL 3: QR CODE SCANNER (Log into Desktop/Web StevsMedia!)
-         ================================================================ -->
-    <div class="tg-sheet-backdrop" id="tgQrScanSheet" hidden>
-      <div class="tg-sheet">
-        <div class="tg-sheet-head">
-          <b data-i18n="qrScanTitle">Вход на ПК / сайт по QR-коду</b>
-          <button type="button" class="tg-sheet-close" id="tgQrScanClose" aria-label="Закрыть">✕</button>
-        </div>
-        <div class="tg-qr-scanner-body">
-          <div class="tg-qr-video-box" id="tgQrVideoBox">
-            <video id="tgQrVideo" playsinline muted></video>
-            <div class="tg-qr-reticle" aria-hidden="true"></div>
-          </div>
-          <p class="tg-hint-text" id="tgQrStatus">Наведи камеру на QR-код на экране входа StevsMedia (или введи 8-значный код под QR):</p>
-          <form id="tgQrManualForm" class="tg-inline-form">
-            <input id="tgQrManualInput" type="text" maxlength="12" placeholder="XXXX-XXXX" autocomplete="off">
-            <button type="submit" class="tg-primary-btn" data-i18n="confirm">Войти</button>
-          </form>
-        </div>
-      </div>
-    </div>
-
-    <!-- ================================================================
-         MODAL 4: CREATE PLAYLIST SHEET
-         ================================================================ -->
-    <div class="tg-sheet-backdrop" id="tgCreatePlSheet" hidden>
-      <div class="tg-sheet">
-        <div class="tg-sheet-head">
-          <b data-i18n="newPlaylist">Новый плейлист</b>
-          <button type="button" class="tg-sheet-close" id="tgCreatePlClose" aria-label="Закрыть">✕</button>
-        </div>
-        <form id="tgCreatePlForm" class="tg-inline-form">
-          <input id="tgCreatePlInput" type="text" maxlength="60" placeholder="Например, Night Phonk" required>
-          <button type="submit" class="tg-primary-btn" data-i18n="create">Создать</button>
-        </form>
-      </div>
-    </div>
-
     <div class="tg-toast" id="tgToast" role="status" aria-live="polite"></div>
     <audio id="tgAudio" preload="metadata"></audio>
   </div>
 
   <script src="../bones-catalog.js?v=170"></script>
-  <script src="./tg-app.js?v=8"></script>
+  <script src="./tg-app.js?v=9"></script>
 </body>
 </html>

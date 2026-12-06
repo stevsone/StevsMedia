@@ -1,20 +1,18 @@
 /* ============================================================================
- * StevsMedia Telegram Mini App v8
+ * StevsMedia Telegram Mini App v9
+ * - Automatic real Telegram Account Avatar (TG_USER.photo_url + /api/tg-avatar/:id) + custom override
+ * - Clean Profile (NO Playlists tile/stat, NO QR scanner, NO "Your Genres" clutter)
+ * - Smart API auto-discovery (URL ?api -> cached -> localhost fallback for Desktop Telegram)
  * - Fullscreen-first (Telegram API 8.0 requestFullscreen + wide responsive layout)
- * - Clean Search (NO Trending, conditional Recs once user builds library)
- * - Working Shazam (live mic + file upload + chat fallback)
- * - Always-synced «Скачанное в Telegram» (live API + SSE + ?highlight= deep-link)
- * - Consolidated Profile (1 Settings button + Downloads, Playlists, QR Scanner, Lang)
- * - Direct Account Login (Email + Password & Gmail OTP — zero 6-digit codes!)
- * - 6 Languages (RU / EN / ZH / DE / ES / FR) synced with @StevsMedia_bot
+ * - Working Shazam, Live YouTube/SoundCloud/Spotify/Apple Music search & 6 languages
  * ============================================================================ */
-(function initStevsMediaMiniAppV8() {
+(function initStevsMediaMiniAppV9() {
   'use strict';
 
   const tg = window.Telegram?.WebApp || null;
   const qs = new URLSearchParams(location.search);
 
-  // Fullscreen & native Telegram chrome setup (Photo 7)
+  // Fullscreen & native Telegram chrome setup
   try {
     tg?.ready();
     tg?.expand();
@@ -45,20 +43,11 @@
   const TG_USER = tg?.initDataUnsafe?.user || null;
   const USER_SCOPE = TG_USER?.id ? `tg_${TG_USER.id}` : 'guest';
 
-  // Persist live API URL whenever passed via ?api= so future opens stay live!
   const API_STORAGE_KEY = 'stevsmedia-tg-api-url-v1';
-  let API_BASE = (qs.get('api') || '').replace(/\/+$/, '');
-  if (API_BASE && /^https?:\/\//i.test(API_BASE)) {
-    try { localStorage.setItem(API_STORAGE_KEY, API_BASE); } catch {}
-  } else {
-    try {
-      const savedApi = localStorage.getItem(API_STORAGE_KEY) || '';
-      if (savedApi && /^https?:\/\//i.test(savedApi)) API_BASE = savedApi.replace(/\/+$/, '');
-    } catch {}
-  }
-  if (!API_BASE && /^(127\.0\.0\.1|localhost)$/i.test(location.hostname || '')) {
-    API_BASE = 'http://127.0.0.1:4380';
-  }
+  const paramApi = (qs.get('api') || '').replace(/\/+$/, '');
+  let cachedApi = '';
+  try { cachedApi = (localStorage.getItem(API_STORAGE_KEY) || '').replace(/\/+$/, ''); } catch {}
+  let API_BASE = paramApi && /^https?:\/\//i.test(paramApi) ? paramApi : cachedApi;
 
   const STORAGE_PREFIX = `stevsmedia-tg-v8-${USER_SCOPE}`;
   const EXCLUSIVE_CHANNEL = 'stevsmedia-exclusive-playback-v1';
@@ -98,44 +87,34 @@
       recentSearches: 'Недавние поиски',
       clear: 'Очистить',
       genres: 'Жанры',
-      recsForYou: 'Подборки для тебя',
       tgDownloads: 'Скачанное в Telegram',
       all: 'Все ›',
       libraryTitle: 'Медиатека',
-      librarySub: 'Твоя музыка, плейлисты и загрузки — в одном месте',
+      librarySub: 'Твоя музыка и загрузки в Telegram — в одном месте',
       pillLibrary: 'Библиотека',
       pillDownloads: '↓ Загрузки',
       pillFavorites: '♡ Избранное',
-      pillPlaylists: '♫ Плейлисты',
       favTracks: 'Любимые треки',
       recentPlayed: 'Недавно прослушанные',
-      myPlaylists: 'Мои плейлисты',
-      createPlBtn: '＋ Создать',
       ecoPlaylists: 'Экосистема StevsMedia',
       ecoSynced: 'Синхронизировано',
       back: '‹ Назад',
       toChat: '↓ В чат',
       settings: '⚙ Настройки',
       statTracks: 'треков',
-      statPlaylists: 'плейлистов',
       statPlays: 'прослушиваний',
       statLikes: 'лайков',
       accountSyncTitle: 'Аккаунт StevsMedia',
-      accountSyncDesc: 'Войди по почте и паролю или через Gmail — синхронизируй плейлисты, загрузки и аватар',
+      accountSyncDesc: 'Войди по почте и паролю или через Gmail — синхронизируй загрузки и аватар',
       signIn: 'Войти ›',
       connected: 'Подключено ›',
       notSignedIn: '○ Не выполнен вход · нажми для входа',
       signedInPrefix: '● Подключено: ',
       tileDownloads: 'Загрузки',
-      tilePlaylists: 'Плейлисты',
-      tileQr: 'QR-сканер',
-      tileQrSub: 'Вход на ПК',
       tileLang: 'Язык',
       statsTitle: 'Статистика прослушиваний',
       last30d: 'За 30 дней',
       statsSub: 'в музыке · твоя активность',
-      yourGenres: 'Твои жанры',
-      tapToPick: 'Нажми, чтобы выбрать',
       tabSearch: 'Поиск',
       tabLibrary: 'Медиатека',
       tabProfile: 'Профиль',
@@ -146,7 +125,8 @@
       settingsTitle: 'Настройки и профиль',
       profileData: 'Данные профиля',
       save: 'Сохранить',
-      pickAvatar: '📷 Выбрать новую аватарку',
+      pickAvatar: '📷 Своя аватарка',
+      resetTgAvatar: '↺ Из Telegram',
       authPassTab: 'Почта и пароль',
       authGmailTab: 'Код на Gmail',
       signInBtn: 'Войти',
@@ -157,14 +137,7 @@
       logout: 'Выйти',
       themeTitle: 'Оформление',
       langSection: 'Язык интерфейса и бота',
-      qrScanTitle: 'Вход на ПК / сайт по QR-коду',
-      confirm: 'Войти',
-      newPlaylist: 'Новый плейлист',
-      create: 'Создать',
       offlineAccess: 'офлайн-доступ',
-      emptyPlTitle: 'Здесь появятся твои плейлисты',
-      emptyPlDesc: 'Создай первый плейлист, чтобы собрать любимые треки в одном месте',
-      emptyPlBtn: '＋ Создать плейлист',
     },
     en: {
       searchPlaceholder: 'Song, artist or link…',
@@ -175,44 +148,34 @@
       recentSearches: 'Recent Searches',
       clear: 'Clear',
       genres: 'Genres',
-      recsForYou: 'Mixes For You',
       tgDownloads: 'Telegram Downloads',
       all: 'All ›',
       libraryTitle: 'Library',
-      librarySub: 'Your music, playlists and downloads — in one place',
+      librarySub: 'Your music & Telegram downloads — in one place',
       pillLibrary: 'Library',
       pillDownloads: '↓ Downloads',
       pillFavorites: '♡ Favorites',
-      pillPlaylists: '♫ Playlists',
       favTracks: 'Liked Songs',
       recentPlayed: 'Recently Played',
-      myPlaylists: 'My Playlists',
-      createPlBtn: '＋ Create',
       ecoPlaylists: 'StevsMedia Ecosystem',
       ecoSynced: 'Synced',
       back: '‹ Back',
       toChat: '↓ To Chat',
       settings: '⚙ Settings',
       statTracks: 'tracks',
-      statPlaylists: 'playlists',
       statPlays: 'plays',
       statLikes: 'likes',
       accountSyncTitle: 'StevsMedia Account',
-      accountSyncDesc: 'Sign in with Email & Password or Gmail to sync playlists, downloads & avatar',
+      accountSyncDesc: 'Sign in with Email & Password or Gmail to sync downloads & avatar',
       signIn: 'Sign In ›',
       connected: 'Connected ›',
       notSignedIn: '○ Not signed in · tap to sign in',
       signedInPrefix: '● Connected: ',
       tileDownloads: 'Downloads',
-      tilePlaylists: 'Playlists',
-      tileQr: 'QR Scanner',
-      tileQrSub: 'Desktop Login',
       tileLang: 'Language',
       statsTitle: 'Listening Stats',
       last30d: 'Last 30 days',
       statsSub: 'listening time · your activity',
-      yourGenres: 'Your Genres',
-      tapToPick: 'Tap to toggle',
       tabSearch: 'Search',
       tabLibrary: 'Library',
       tabProfile: 'Profile',
@@ -223,7 +186,8 @@
       settingsTitle: 'Settings & Profile',
       profileData: 'Profile',
       save: 'Save',
-      pickAvatar: '📷 Choose new avatar',
+      pickAvatar: '📷 Custom avatar',
+      resetTgAvatar: '↺ Telegram photo',
       authPassTab: 'Email & Password',
       authGmailTab: 'Gmail Code',
       signInBtn: 'Sign In',
@@ -234,14 +198,7 @@
       logout: 'Log Out',
       themeTitle: 'Appearance',
       langSection: 'App & Bot Language',
-      qrScanTitle: 'Scan QR to Sign In on PC / Web',
-      confirm: 'Approve',
-      newPlaylist: 'New Playlist',
-      create: 'Create',
       offlineAccess: 'offline ready',
-      emptyPlTitle: 'Your playlists will appear here',
-      emptyPlDesc: 'Create your first playlist to collect your favorite songs',
-      emptyPlBtn: '＋ Create Playlist',
     },
     zh: {
       searchPlaceholder: '搜索歌名、歌手或粘贴链接…',
@@ -252,44 +209,34 @@
       recentSearches: '最近搜索',
       clear: '清空',
       genres: '流派',
-      recsForYou: '专属推荐',
       tgDownloads: 'Telegram 下载',
       all: '全部 ›',
       libraryTitle: '音乐库',
-      librarySub: '你的音乐、歌单和下载 — 尽在一处',
+      librarySub: '你的音乐与 Telegram 下载 — 尽在一处',
       pillLibrary: '音乐库',
       pillDownloads: '↓ 下载',
       pillFavorites: '♡ 喜欢',
-      pillPlaylists: '♫ 歌单',
       favTracks: '我喜欢的音乐',
       recentPlayed: '最近播放',
-      myPlaylists: '我的歌单',
-      createPlBtn: '＋ 新建',
       ecoPlaylists: 'StevsMedia 云端歌单',
       ecoSynced: '已同步',
       back: '‹ 返回',
       toChat: '↓ 发到聊天',
       settings: '⚙ 设置',
       statTracks: '首歌曲',
-      statPlaylists: '个歌单',
       statPlays: '次播放',
       statLikes: '个喜欢',
       accountSyncTitle: 'StevsMedia 账号',
-      accountSyncDesc: '使用邮箱密码或 Gmail 登录，自动同步歌单、下载和头像',
+      accountSyncDesc: '使用邮箱密码或 Gmail 登录，自动同步下载和头像',
       signIn: '登录 ›',
       connected: '已连接 ›',
       notSignedIn: '○ 未登录 · 点击登录',
       signedInPrefix: '● 已连接：',
       tileDownloads: '下载',
-      tilePlaylists: '歌单',
-      tileQr: '扫一扫',
-      tileQrSub: '登录电脑端',
       tileLang: '语言',
       statsTitle: '听歌统计',
       last30d: '近 30 天',
       statsSub: '听歌时长 · 个人活跃度',
-      yourGenres: '你的音乐偏好',
-      tapToPick: '点击选择',
       tabSearch: '搜索',
       tabLibrary: '音乐库',
       tabProfile: '我的',
@@ -300,7 +247,8 @@
       settingsTitle: '设置与个人资料',
       profileData: '个人资料',
       save: '保存',
-      pickAvatar: '📷 更换头像',
+      pickAvatar: '📷 自定义头像',
+      resetTgAvatar: '↺ 使用 Telegram 头像',
       authPassTab: '邮箱密码',
       authGmailTab: 'Gmail 验证码',
       signInBtn: '登录',
@@ -311,14 +259,7 @@
       logout: '退出登录',
       themeTitle: '主题外观',
       langSection: '界面与机器人语言',
-      qrScanTitle: '扫码登录电脑 / 网页端',
-      confirm: '确认',
-      newPlaylist: '新建歌单',
-      create: '创建',
       offlineAccess: '离线可用',
-      emptyPlTitle: '这里会显示你的歌单',
-      emptyPlDesc: '创建你的第一个歌单来收藏喜欢的歌曲',
-      emptyPlBtn: '＋ 新建歌单',
     },
     de: {
       searchPlaceholder: 'Track, Artist oder Link…',
@@ -329,26 +270,21 @@
       recentSearches: 'Letzte Suchen',
       clear: 'Leeren',
       genres: 'Genres',
-      recsForYou: 'Mixes für dich',
       tgDownloads: 'Telegram-Downloads',
       all: 'Alle ›',
       libraryTitle: 'Mediathek',
-      librarySub: 'Deine Musik, Playlists und Downloads an einem Ort',
+      librarySub: 'Deine Musik & Telegram-Downloads an einem Ort',
       pillLibrary: 'Mediathek',
       pillDownloads: '↓ Downloads',
       pillFavorites: '♡ Favoriten',
-      pillPlaylists: '♫ Playlists',
       favTracks: 'Lieblingssongs',
       recentPlayed: 'Zuletzt gehört',
-      myPlaylists: 'Meine Playlists',
-      createPlBtn: '＋ Neu',
       ecoPlaylists: 'StevsMedia Ökosystem',
       ecoSynced: 'Synchronisiert',
       back: '‹ Zurück',
       toChat: '↓ In Chat',
       settings: '⚙ Einstellungen',
       statTracks: 'Tracks',
-      statPlaylists: 'Playlists',
       statPlays: 'Wiedergaben',
       statLikes: 'Likes',
       accountSyncTitle: 'StevsMedia-Konto',
@@ -358,15 +294,10 @@
       notSignedIn: '○ Nicht angemeldet · tippen zum Login',
       signedInPrefix: '● Verbunden: ',
       tileDownloads: 'Downloads',
-      tilePlaylists: 'Playlists',
-      tileQr: 'QR-Scanner',
-      tileQrSub: 'PC-Login',
       tileLang: 'Sprache',
       statsTitle: 'Hörstatistik',
       last30d: 'Letzte 30 Tage',
       statsSub: 'Hörzeit · deine Aktivität',
-      yourGenres: 'Deine Genres',
-      tapToPick: 'Tippen zum Auswählen',
       tabSearch: 'Suche',
       tabLibrary: 'Mediathek',
       tabProfile: 'Profil',
@@ -377,7 +308,8 @@
       settingsTitle: 'Einstellungen & Profil',
       profileData: 'Profildaten',
       save: 'Speichern',
-      pickAvatar: '📷 Neues Profilbild',
+      pickAvatar: '📷 Eigenes Bild',
+      resetTgAvatar: '↺ Telegram-Foto',
       authPassTab: 'E-Mail & Passwort',
       authGmailTab: 'Gmail-Code',
       signInBtn: 'Anmelden',
@@ -388,14 +320,7 @@
       logout: 'Abmelden',
       themeTitle: 'Design',
       langSection: 'App- & Bot-Sprache',
-      qrScanTitle: 'QR-Code für PC / Web scannen',
-      confirm: 'Bestätigen',
-      newPlaylist: 'Neue Playlist',
-      create: 'Erstellen',
       offlineAccess: 'Offline-Zugriff',
-      emptyPlTitle: 'Hier erscheinen deine Playlists',
-      emptyPlDesc: 'Erstelle deine erste Playlist für deine Lieblingstracks',
-      emptyPlBtn: '＋ Playlist erstellen',
     },
     es: {
       searchPlaceholder: 'Canción, artista o enlace…',
@@ -406,26 +331,21 @@
       recentSearches: 'Búsquedas recientes',
       clear: 'Limpiar',
       genres: 'Géneros',
-      recsForYou: 'Mezclas para ti',
       tgDownloads: 'Descargas en Telegram',
       all: 'Todo ›',
       libraryTitle: 'Biblioteca',
-      librarySub: 'Tu música, playlists y descargas en un solo lugar',
+      librarySub: 'Tu música y descargas en Telegram en un solo lugar',
       pillLibrary: 'Biblioteca',
       pillDownloads: '↓ Descargas',
       pillFavorites: '♡ Favoritos',
-      pillPlaylists: '♫ Playlists',
       favTracks: 'Canciones favoritas',
       recentPlayed: 'Recientes',
-      myPlaylists: 'Mis playlists',
-      createPlBtn: '＋ Crear',
       ecoPlaylists: 'Ecosistema StevsMedia',
       ecoSynced: 'Sincronizado',
       back: '‹ Volver',
       toChat: '↓ Al chat',
       settings: '⚙ Ajustes',
       statTracks: 'pistas',
-      statPlaylists: 'playlists',
       statPlays: 'reprod.',
       statLikes: 'me gusta',
       accountSyncTitle: 'Cuenta StevsMedia',
@@ -435,15 +355,10 @@
       notSignedIn: '○ Sin sesión · toca para entrar',
       signedInPrefix: '● Conectado: ',
       tileDownloads: 'Descargas',
-      tilePlaylists: 'Playlists',
-      tileQr: 'Escáner QR',
-      tileQrSub: 'Entrar en PC',
       tileLang: 'Idioma',
       statsTitle: 'Estadísticas',
       last30d: 'Últimos 30 días',
       statsSub: 'tiempo escuchando',
-      yourGenres: 'Tus géneros',
-      tapToPick: 'Toca para elegir',
       tabSearch: 'Buscar',
       tabLibrary: 'Biblioteca',
       tabProfile: 'Perfil',
@@ -454,7 +369,8 @@
       settingsTitle: 'Ajustes y perfil',
       profileData: 'Datos del perfil',
       save: 'Guardar',
-      pickAvatar: '📷 Cambiar avatar',
+      pickAvatar: '📷 Tu foto',
+      resetTgAvatar: '↺ Foto Telegram',
       authPassTab: 'Correo y clave',
       authGmailTab: 'Código Gmail',
       signInBtn: 'Iniciar sesión',
@@ -465,14 +381,7 @@
       logout: 'Salir',
       themeTitle: 'Tema',
       langSection: 'Idioma de la app y del bot',
-      qrScanTitle: 'Escanear QR para PC / Web',
-      confirm: 'Confirmar',
-      newPlaylist: 'Nueva playlist',
-      create: 'Crear',
       offlineAccess: 'acceso sin conexión',
-      emptyPlTitle: 'Aquí aparecerán tus playlists',
-      emptyPlDesc: 'Crea tu primera playlist con tus temas favoritos',
-      emptyPlBtn: '＋ Crear playlist',
     },
     fr: {
       searchPlaceholder: 'Titre, artiste ou lien…',
@@ -483,26 +392,21 @@
       recentSearches: 'Recherches récentes',
       clear: 'Effacer',
       genres: 'Genres',
-      recsForYou: 'Mix pour vous',
       tgDownloads: 'Téléchargements Telegram',
       all: 'Tout ›',
       libraryTitle: 'Bibliothèque',
-      librarySub: 'Votre musique, playlists et téléchargements au même endroit',
+      librarySub: 'Votre musique et vos téléchargements au même endroit',
       pillLibrary: 'Bibliothèque',
       pillDownloads: '↓ Téléch.',
       pillFavorites: '♡ Favoris',
-      pillPlaylists: '♫ Playlists',
       favTracks: 'Titres aimés',
       recentPlayed: 'Écoutés récemment',
-      myPlaylists: 'Mes playlists',
-      createPlBtn: '＋ Créer',
       ecoPlaylists: 'Écosystème StevsMedia',
       ecoSynced: 'Synchronisé',
       back: '‹ Retour',
       toChat: '↓ Au chat',
       settings: '⚙ Réglages',
       statTracks: 'titres',
-      statPlaylists: 'playlists',
       statPlays: 'écoutes',
       statLikes: 'likes',
       accountSyncTitle: 'Compte StevsMedia',
@@ -512,15 +416,10 @@
       notSignedIn: '○ Déconnecté · toucher pour entrer',
       signedInPrefix: '● Connecté : ',
       tileDownloads: 'Téléch.',
-      tilePlaylists: 'Playlists',
-      tileQr: 'Scanner QR',
-      tileQrSub: 'Connexion PC',
       tileLang: 'Langue',
       statsTitle: 'Statistiques',
       last30d: '30 derniers jours',
       statsSub: 'temps d’écoute',
-      yourGenres: 'Vos genres',
-      tapToPick: 'Toucher pour choisir',
       tabSearch: 'Recherche',
       tabLibrary: 'Bibliothèque',
       tabProfile: 'Profil',
@@ -531,7 +430,8 @@
       settingsTitle: 'Réglages et profil',
       profileData: 'Profil',
       save: 'Enregistrer',
-      pickAvatar: '📷 Changer d’avatar',
+      pickAvatar: '📷 Photo perso',
+      resetTgAvatar: '↺ Photo Telegram',
       authPassTab: 'E-mail & mot de passe',
       authGmailTab: 'Code Gmail',
       signInBtn: 'Connexion',
@@ -542,14 +442,7 @@
       logout: 'Déconnexion',
       themeTitle: 'Thème',
       langSection: 'Langue de l’app et du bot',
-      qrScanTitle: 'Scanner QR pour PC / Web',
-      confirm: 'Valider',
-      newPlaylist: 'Nouvelle playlist',
-      create: 'Créer',
       offlineAccess: 'hors ligne',
-      emptyPlTitle: 'Vos playlists apparaîtront ici',
-      emptyPlDesc: 'Créez votre première playlist pour rassembler vos titres préférés',
-      emptyPlBtn: '＋ Créer une playlist',
     },
   };
 
@@ -570,7 +463,7 @@
   }
 
   // -------------------------------------------------------------------------
-  // Catalog Normalization (only used when searching StevsMedia catalog or resolving IDs!)
+  // Catalog Normalization
   // -------------------------------------------------------------------------
   const RAW_CATALOG = Array.isArray(window.IMPORTED_BONES_TRACKS) ? window.IMPORTED_BONES_TRACKS : [];
   function resolveAssetUrl(relPath) {
@@ -607,6 +500,7 @@
   // -------------------------------------------------------------------------
   const state = {
     apiLive: false,
+    shazamActive: false,
     activeTab: 'search',
     searchSource: 'all',
     activeGenre: 'Phonk',
@@ -617,14 +511,13 @@
     displayName: loadJson(k('displayName'), TG_USER?.first_name || TG_USER?.username || 'StevsMedia'),
     username: TG_USER?.username || '',
     avatarDataUrl: loadJson(k('avatar'), ''),
+    tgPhotoUrl: TG_USER?.photo_url || '',
     themePreset: loadJson(k('themePreset'), 'crimson'),
     accentColor: loadJson(k('accentColor'), '#e11d48'),
-    interests: loadJson(k('interests'), ['Phonk', 'Slowed', 'Remix', 'Drift']),
     searchHistory: loadJson(k('searchHistory'), []),
     miniFavorites: loadJson(k('miniFavorites'), []),
     recentPlayed: loadJson(k('recentPlayed'), []),
     telegramDownloads: loadJson(k('tgDownloads'), []),
-    playlists: loadJson(k('playlists'), []),
     cloudEmail: loadJson(k('cloudEmail'), null),
     cloudFavorites: [],
     cloudPlaylists: [],
@@ -706,16 +599,16 @@
   applyLanguage();
 
   // -------------------------------------------------------------------------
-  // API Client
+  // API Client & Smart Live Endpoint Discovery
   // -------------------------------------------------------------------------
-  async function apiFetch(endpoint, { method = 'GET', body = null, timeoutMs = 28000 } = {}) {
-    if (!API_BASE) throw new Error('API offline');
+  async function apiFetch(endpoint, { method = 'GET', body = null, timeoutMs = 28000, base = API_BASE } = {}) {
+    if (!base) throw new Error('API offline');
     const headers = { 'Content-Type': 'application/json' };
     if (INIT_DATA) headers['X-Telegram-Init-Data'] = INIT_DATA;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
-      const res = await fetch(`${API_BASE}${endpoint}`, {
+      const res = await fetch(`${base}${endpoint}`, {
         method,
         headers,
         body: body ? JSON.stringify(body) : undefined,
@@ -751,9 +644,9 @@
     if (!track) return '';
     if (track.src) return track.src;
     if (track.catalogId && CATALOG_BY_ID.has(track.catalogId)) return CATALOG_BY_ID.get(track.catalogId).src;
+    if (track.audioId && API_BASE) return `${API_BASE}/api/audio/${track.audioId}`;
     if (track.streamUrl) return track.streamUrl;
     if (track.streamPath && API_BASE) return `${API_BASE}${track.streamPath}`;
-    if (track.audioId && API_BASE) return `${API_BASE}/api/audio/${track.audioId}`;
     return '';
   }
 
@@ -959,7 +852,7 @@
   });
 
   // -------------------------------------------------------------------------
-  // Download & Favorites (Per-User inside Mini App + Synced to «Скачанное в Telegram»)
+  // Downloads & Favorites
   // -------------------------------------------------------------------------
   function isMiniFavorite(tid) {
     return state.miniFavorites.some((x) => (x.catalogId || x.id) === tid);
@@ -1105,7 +998,7 @@
   }
 
   // -------------------------------------------------------------------------
-  // TAB 1: ПОИСК (Photo 1 Clean: NO Trending, Conditional Personal Recs!)
+  // TAB 1: ПОИСК
   // -------------------------------------------------------------------------
   function renderGenres() {
     const grid = $('#tgGenreGrid');
@@ -1123,59 +1016,6 @@
         $('#tgOmniInput').value = g.query;
         void runOmniQuery(g.query);
       });
-    });
-  }
-
-  function renderConditionalRecommendations() {
-    const block = $('#tgRecsBlock');
-    const rail = $('#tgRecRail');
-    // Photo 1 request: ONLY show Recommendations once user has created playlists or saved/downloaded tracks!
-    const hasPersonalCollections =
-      state.playlists.length > 0 ||
-      state.cloudPlaylists.length > 0 ||
-      state.telegramDownloads.length >= 2 ||
-      state.miniFavorites.length >= 2;
-    if (!hasPersonalCollections) {
-      block.hidden = true;
-      return;
-    }
-    block.hidden = false;
-    const cards = [];
-    if (state.telegramDownloads.length) {
-      cards.push({
-        id: 'dl',
-        title: t('tgDownloads'),
-        cover: state.telegramDownloads.find((x) => x.thumbUrl || x.cover)?.thumbUrl || './assets/start-banner.png',
-        action: () => { switchTab('library'); openLibCollection('downloads'); },
-      });
-    }
-    if (state.miniFavorites.length) {
-      cards.push({
-        id: 'fav',
-        title: t('favTracks'),
-        cover: state.miniFavorites.find((x) => x.thumbUrl || x.cover)?.thumbUrl || '../assets/favorites-cover.jpg',
-        action: () => { switchTab('library'); openLibCollection('favorites'); },
-      });
-    }
-    for (const pl of state.playlists.slice(0, 4)) {
-      cards.push({
-        id: `pl-${pl.id}`,
-        title: pl.name,
-        cover: pl.tracks?.find((x) => x.thumbUrl || x.cover)?.thumbUrl || './assets/start-banner.png',
-        action: () => { switchTab('library'); openLibCollection('playlist', { ...pl, isEco: false }); },
-      });
-    }
-    rail.innerHTML = cards
-      .map(
-        (c, i) => `<button type="button" class="tg-rec-card" data-rec-idx="${i}">
-          <span class="tg-rec-bg" style="background-image:url('${esc(c.cover)}')"></span>
-          <span class="tg-rec-sm">SM</span>
-          <b class="tg-rec-title">${esc(c.title)}</b>
-        </button>`
-      )
-      .join('');
-    $$('[data-rec-idx]', rail).forEach((btn) => {
-      btn.addEventListener('click', () => cards[Number(btn.dataset.recIdx)]?.action());
     });
   }
 
@@ -1283,27 +1123,21 @@
         <div class="tg-inspect-top">
           <div class="tg-inspect-cover">☰</div>
           <div class="tg-inspect-meta">
-            <span class="tg-platform-badge">${esc(info.platform?.label || 'Playlist')}</span>
-            <b>${esc(info.title || 'Playlist')}</b>
+            <span class="tg-platform-badge">${esc(info.platform?.label || 'Collection')}</span>
+            <b>${esc(info.title || 'Collection')}</b>
             <small>${pluralTracks(count)}</small>
           </div>
         </div>
-        <div class="tg-inspect-actions">
-          <button type="button" class="tg-primary-btn" id="tgInspDlPl">↓ В чат (${Math.min(10, count)})</button>
-          <button type="button" class="tg-chrome-btn" id="tgInspSavePl">＋ В плейлист</button>
-        </div>`;
+        <button type="button" class="tg-primary-btn tg-full-btn" id="tgInspDlPl">↓ Скачать в чат (${Math.min(10, count)})</button>`;
       $('#tgInspDlPl')?.addEventListener('click', async () => {
         if (state.apiLive && INIT_DATA) {
           try {
             const res = await apiFetch('/api/download-batch', { method: 'POST', body: { title: info.title, tracks: (info.tracks || []).slice(0, 10) } });
-            toast(res.message || 'Скачиваю плейлист…');
+            toast(res.message || 'Скачиваю треки…');
             return;
           } catch (e) { toast(e.message); return; }
         }
         openBotDeepLink(`u_${encodeBase64Url(fallbackUrl || info.url || '')}`);
-      });
-      $('#tgInspSavePl')?.addEventListener('click', async () => {
-        await createPlaylistWithTracks(info.title || 'Playlist', (info.tracks || []).slice(0, 60));
       });
       return;
     }
@@ -1396,7 +1230,7 @@
       if (!smMatches.length) {
         $('#tgSearchList').innerHTML = `
           <div class="tg-empty-card">
-            <p style="margin:0 0 10px">Сервер поиска перезагружается — можно скачать мгновенно через чат бота:</p>
+            <p style="margin:0 0 10px">Сервер поиска подключается — можно скачать мгновенно через чат бота:</p>
             <button type="button" class="tg-primary-btn" id="tgSearchBotFallback">🔎 Искать «${esc(query)}» в @${esc(BOT_USERNAME)}</button>
           </div>`;
         $('#tgSearchBotFallback')?.addEventListener('click', () => openBotDeepLink(`s_${encodeBase64Url(query.slice(0, 40))}`));
@@ -1463,7 +1297,7 @@
   });
 
   // -------------------------------------------------------------------------
-  // WORKING SHAZAM ENGINE (Mic + Audio/Video Upload + Direct Chat Fallback)
+  // SHAZAM ENGINE
   // -------------------------------------------------------------------------
   let shazamRecorder = null;
   let shazamStream = null;
@@ -1605,7 +1439,7 @@
   });
 
   // -------------------------------------------------------------------------
-  // TAB 2: МЕДИАТЕКА (Photo 2 & Photo 3 — Live Synced Downloads)
+  // TAB 2: МЕДИАТЕКА (Downloads, Favorites, Recent + Synced Ecosystem Playlists)
   // -------------------------------------------------------------------------
   function getCombinedMiniFavorites() {
     const map = new Map();
@@ -1634,22 +1468,10 @@
       titleEl.textContent = t('recentPlayed');
       renderTrackRows(listEl, state.recentPlayed, 'История прослушиваний появится здесь.');
     } else if (kind === 'playlist' && plObj) {
-      titleEl.textContent = plObj.name || 'Playlist';
-      const tracks = plObj.isEco
-        ? (plObj.trackIds || []).map((id) => CATALOG_BY_ID.get(id)).filter(Boolean)
-        : (plObj.tracks || []);
+      titleEl.textContent = plObj.name || 'StevsMedia';
+      const tracks = (plObj.trackIds || []).map((id) => CATALOG_BY_ID.get(id)).filter(Boolean);
       renderTrackRows(listEl, tracks, 'В этом плейлисте пока нет треков.');
-      if (!plObj.isEco && tracks.length && state.apiLive && INIT_DATA) {
-        sendBtn.hidden = false;
-        sendBtn.onclick = async () => {
-          try {
-            const res = await apiFetch('/api/playlists/send', { method: 'POST', body: { playlistId: plObj.id } });
-            toast(res.message || 'Отправляю плейлист в чат!');
-          } catch (e) { toast(e.message); }
-        };
-      }
     }
-    // Auto-scroll highlighted track into view (Photo 9 deep-link!)
     if (state.highlightTrackId) {
       setTimeout(() => {
         const hiEl = listEl.querySelector('.is-highlighted');
@@ -1680,62 +1502,10 @@
     });
   });
 
-  async function createPlaylistWithTracks(name, tracks = []) {
-    const clean = String(name || '').trim().slice(0, 60);
-    if (!clean) return;
-    if (state.apiLive && INIT_DATA) {
-      try {
-        const res = await apiFetch('/api/playlists', { method: 'POST', body: { name: clean, tracks } });
-        if (res.playlist) {
-          state.playlists = [res.playlist, ...state.playlists.filter((p) => p.id !== res.playlist.id)];
-          saveJson(k('playlists'), state.playlists);
-          refreshAllViews();
-          toast(`Плейлист «${clean}» создан`);
-          return;
-        }
-      } catch {}
-    }
-    const localPl = { id: `pl-${Date.now().toString(36)}`, name: clean, createdAt: Date.now(), tracks };
-    state.playlists = [localPl, ...state.playlists];
-    saveJson(k('playlists'), state.playlists);
-    refreshAllViews();
-    toast(`Плейлист «${clean}» создан`);
-  }
-
   function renderLibraryTab() {
     $('#tgDownloadsPlCount').textContent = `${pluralTracks(state.telegramDownloads.length)} · ${t('offlineAccess')}`;
     $('#tgFavoritesPlCount').textContent = pluralTracks(getCombinedMiniFavorites().length);
     $('#tgRecentPlCount').textContent = pluralTracks(state.recentPlayed.length);
-
-    const plBox = $('#tgCustomPlList');
-    if (!state.playlists.length) {
-      plBox.innerHTML = `
-        <div class="tg-empty-dashed">
-          <span class="tg-lib-ico-box" aria-hidden="true">♫</span>
-          <b>${esc(t('emptyPlTitle'))}</b>
-          <p>${esc(t('emptyPlDesc'))}</p>
-          <button type="button" class="tg-crimson-outline-btn" id="tgEmptyCreatePlBtn">${esc(t('emptyPlBtn'))}</button>
-        </div>`;
-      $('#tgEmptyCreatePlBtn')?.addEventListener('click', openCreatePlModal);
-    } else {
-      plBox.innerHTML = state.playlists
-        .map(
-          (pl) => `<div class="tg-pl-card">
-            <button type="button" class="tg-pl-card-main" data-open-local-pl>
-              <span class="tg-pl-thumb">♫</span>
-              <span class="tg-pl-meta">
-                <b>${esc(pl.name)}</b>
-                <small>${pluralTracks((pl.tracks || []).length)} · Mini App</small>
-              </span>
-              <span class="tg-chevron">›</span>
-            </button>
-          </div>`
-        )
-        .join('');
-      $$('[data-open-local-pl]', plBox).forEach((btn, idx) => {
-        btn.addEventListener('click', () => openLibCollection('playlist', { ...state.playlists[idx], isEco: false }));
-      });
-    }
 
     const ecoSec = $('#tgEcoPlaylistsSection');
     const ecoBox = $('#tgEcoPlList');
@@ -1767,35 +1537,41 @@
     }
   }
 
-  function openCreatePlModal() {
-    $('#tgCreatePlSheet').hidden = false;
-    $('#tgCreatePlInput').value = '';
-    setTimeout(() => $('#tgCreatePlInput').focus(), 80);
+  // -------------------------------------------------------------------------
+  // TAB 3: ПРОФИЛЬ (Auto Telegram Avatar + Custom Override, NO Playlists/QR/Genres!)
+  // -------------------------------------------------------------------------
+  function resolveProfileAvatarUrl() {
+    if (state.avatarDataUrl) return state.avatarDataUrl;
+    if (state.tgPhotoUrl && /^https?:\/\//i.test(state.tgPhotoUrl)) return state.tgPhotoUrl;
+    if (state.apiLive && API_BASE && TG_USER?.id) return `${API_BASE}/api/tg-avatar/${TG_USER.id}`;
+    return '';
   }
-  $('#tgCreatePlBtn').addEventListener('click', openCreatePlModal);
-  $('#tgCreatePlClose').addEventListener('click', () => { $('#tgCreatePlSheet').hidden = true; });
-  $('#tgCreatePlSheet').addEventListener('click', (e) => { if (e.target === $('#tgCreatePlSheet')) $('#tgCreatePlSheet').hidden = true; });
-  $('#tgCreatePlForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const name = $('#tgCreatePlInput').value.trim();
-    if (!name) return;
-    $('#tgCreatePlSheet').hidden = true;
-    await createPlaylistWithTracks(name, []);
-  });
 
-  // -------------------------------------------------------------------------
-  // TAB 3: ПРОФИЛЬ (Photo 4 Simplified — 1 Settings Button + 4 Distinct Tiles)
-  // -------------------------------------------------------------------------
   function renderProfileTab() {
     $('#tgProfileName').textContent = state.displayName || 'StevsMedia';
     $('#tgProfileHandle').textContent = state.username ? `@${state.username}` : 'StevsMedia ID';
+
     const avEl = $('#tgProfileAvatar');
-    if (state.avatarDataUrl) {
-      avEl.style.backgroundImage = `url('${state.avatarDataUrl}')`;
-      avEl.textContent = '';
+    const initial = String(state.displayName || 'S').slice(0, 1).toUpperCase();
+    const avatarSrc = resolveProfileAvatarUrl();
+    if (avatarSrc) {
+      avEl.style.backgroundImage = '';
+      avEl.innerHTML = `<img src="${esc(avatarSrc)}" alt="">`;
+      const img = avEl.querySelector('img');
+      if (img) {
+        img.onerror = () => {
+          // If tgPhotoUrl expired, fall back to live bot /api/tg-avatar proxy, else initial letter!
+          if (!state.avatarDataUrl && state.apiLive && API_BASE && TG_USER?.id && !img.dataset.triedProxy) {
+            img.dataset.triedProxy = '1';
+            img.src = `${API_BASE}/api/tg-avatar/${TG_USER.id}`;
+          } else {
+            avEl.textContent = initial;
+          }
+        };
+      }
     } else {
       avEl.style.backgroundImage = '';
-      avEl.textContent = String(state.displayName || 'S').slice(0, 1).toUpperCase();
+      avEl.textContent = initial;
     }
 
     const synced = Boolean(state.cloudEmail);
@@ -1805,10 +1581,8 @@
     stLine.classList.toggle('is-on', synced);
     $('#tgConnectDevicePill').textContent = synced ? t('connected') : t('signIn');
     $('#tgTileDlCount').textContent = pluralTracks(state.telegramDownloads.length);
-    $('#tgTilePlCount').textContent = `${state.playlists.length + state.cloudPlaylists.length}`;
 
     $('#tgStatTracks').textContent = String(state.telegramDownloads.length + getCombinedMiniFavorites().length);
-    $('#tgStatPlaylists').textContent = String(state.playlists.length + state.cloudPlaylists.length);
     $('#tgStatPlays').textContent = String(state.stats30d.totalPlays || state.recentPlayed.length);
     $('#tgStatLikes').textContent = String(getCombinedMiniFavorites().length);
 
@@ -1823,26 +1597,6 @@
         return `<span class="tg-eq-bar" style="height:${pct}%"></span>`;
       })
       .join('');
-
-    const intRail = $('#tgInterestsRail');
-    intRail.innerHTML = GENRES.map((g) => {
-      const active = state.interests.includes(g.id);
-      return `<button type="button" class="tg-interest-card ${active ? 'selected' : ''}" data-int="${esc(g.id)}">
-        <span>${g.icon}</span><b>${esc(g.label)}</b>
-      </button>`;
-    }).join('');
-    $$('[data-int]', intRail).forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const id = btn.dataset.int;
-        if (state.interests.includes(id)) state.interests = state.interests.filter((x) => x !== id);
-        else state.interests = [...state.interests, id].slice(0, 8);
-        saveJson(k('interests'), state.interests);
-        renderProfileTab();
-        if (state.apiLive && INIT_DATA) {
-          apiFetch('/api/profile', { method: 'POST', body: { interests: state.interests } }).catch(() => {});
-        }
-      });
-    });
 
     const recapCard = $('#tgRecapCard');
     if (state.recapSeasonActive && state.wrapped) {
@@ -1862,10 +1616,20 @@
     $('#tgNameInput').value = state.displayName || '';
   }
 
-  // Avatar Upload & Cross-Platform Sync (256x256 JPEG)
+  // Avatar Upload & Reset Back to Telegram Profile Photo
   function triggerAvatarPick() { $('#tgAvatarInput').click(); }
   $('#tgAvatarChangeBtn').addEventListener('click', triggerAvatarPick);
   $('#tgPickAvatarFromSheet').addEventListener('click', triggerAvatarPick);
+  $('#tgResetTgAvatarBtn').addEventListener('click', async () => {
+    state.avatarDataUrl = '';
+    saveJson(k('avatar'), '');
+    renderProfileTab();
+    toast('Аватар синхронизирован с фото Telegram');
+    if (state.apiLive && INIT_DATA) {
+      apiFetch('/api/profile', { method: 'POST', body: { avatarDataUrl: '' } }).catch(() => {});
+    }
+  });
+
   $('#tgAvatarInput').addEventListener('change', (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -1900,16 +1664,13 @@
     img.src = objUrl;
   });
 
-  // 1 Unified Settings Sheet + 4 Distinct Profile Tiles (Photo 4 Fixed!)
+  // Settings Sheet + 2 Clean Quick Tiles
   function openSettingsSheet(scrollToSection = '') {
     $('#tgSettingsSheet').hidden = false;
     $('#tgNameInput').value = state.displayName || '';
     $('#tgCloudAuthMsg').textContent = '';
     if (scrollToSection) {
-      setTimeout(() => {
-        const target = $(scrollToSection);
-        target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }, 80);
+      setTimeout(() => $(scrollToSection)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
     }
   }
   function closeSettingsSheet() { $('#tgSettingsSheet').hidden = true; }
@@ -1921,9 +1682,7 @@
   $('#tgSettingsSheet').addEventListener('click', (e) => { if (e.target === $('#tgSettingsSheet')) closeSettingsSheet(); });
 
   $('#tgTileDownloads').addEventListener('click', () => { switchTab('library'); openLibCollection('downloads'); });
-  $('#tgTilePlaylists').addEventListener('click', () => { switchTab('library'); closeLibCollection(); });
   $('#tgTileLang').addEventListener('click', () => openSettingsSheet('#tgLangGrid'));
-  $('#tgTileQrScan').addEventListener('click', openQrScanner);
 
   $('#tgProfileNameForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1958,7 +1717,7 @@
     });
   });
 
-  // Direct StevsMedia Account Login (Photo 5: Email + Password OR Gmail OTP!)
+  // Direct StevsMedia Account Login (Email + Password OR Gmail OTP)
   $$('.tg-auth-tab').forEach((tabBtn) => {
     tabBtn.addEventListener('click', () => {
       const mode = tabBtn.dataset.authMode;
@@ -2069,118 +1828,6 @@
   });
 
   // -------------------------------------------------------------------------
-  // REAL IN-APP QR CODE SCANNER (Approve Desktop / Web Login!)
-  // -------------------------------------------------------------------------
-  let qrStream = null;
-  let qrScanRaf = 0;
-
-  function stopQrCamera() {
-    cancelAnimationFrame(qrScanRaf);
-    qrScanRaf = 0;
-    try { qrStream?.getTracks().forEach((tr) => tr.stop()); } catch {}
-    qrStream = null;
-    const vid = $('#tgQrVideo');
-    if (vid) vid.srcObject = null;
-  }
-
-  function closeQrScanner() {
-    stopQrCamera();
-    $('#tgQrScanSheet').hidden = true;
-  }
-
-  async function approveQrToken(rawPayload) {
-    const status = $('#tgQrStatus');
-    let token = String(rawPayload || '').trim();
-    let targetApi = API_BASE;
-    try {
-      if (/^https?:\/\//i.test(token)) {
-        const u = new URL(token);
-        token = u.searchParams.get('qr_login') || u.searchParams.get('token') || token;
-        const apiParam = u.searchParams.get('api');
-        if (apiParam && /^https?:\/\//i.test(apiParam)) targetApi = apiParam.replace(/\/+$/, '');
-      }
-    } catch {}
-    if (!token) { status.textContent = '❌ Некорректный QR-код.'; return; }
-    if (!state.cloudEmail) {
-      status.textContent = '⚠️ Сначала войди в аккаунт StevsMedia в Профиле, чтобы подтвердить вход на ПК.';
-      return;
-    }
-    status.textContent = '⏳ Подтверждаю вход на ПК…';
-    try {
-      const headers = { 'Content-Type': 'application/json' };
-      if (INIT_DATA) headers['X-Telegram-Init-Data'] = INIT_DATA;
-      const res = await fetch(`${targetApi || API_BASE}/api/qr-login/approve`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ token }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
-      toast(`✅ Вход на ${data.deviceLabel || 'ПК'} подтверждён!`);
-      closeQrScanner();
-    } catch (err) {
-      status.textContent = `❌ ${err.message}`;
-    }
-  }
-
-  async function openQrScanner() {
-    if (typeof tg?.showScanQrPopup === 'function' && tg.isVersionAtLeast?.('6.4')) {
-      try {
-        tg.showScanQrPopup({ text: 'Наведи камеру на QR-код входа StevsMedia' }, (qrText) => {
-          if (qrText) {
-            tg.closeScanQrPopup?.();
-            $('#tgQrScanSheet').hidden = false;
-            void approveQrToken(qrText);
-            return true;
-          }
-          return false;
-        });
-        return;
-      } catch {}
-    }
-    $('#tgQrScanSheet').hidden = false;
-    const status = $('#tgQrStatus');
-    const video = $('#tgQrVideo');
-    if (!navigator.mediaDevices?.getUserMedia) {
-      status.textContent = 'Введи 8-значный код под QR-кодом на экране StevsMedia:';
-      return;
-    }
-    try {
-      qrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-      video.srcObject = qrStream;
-      await video.play();
-      if (typeof window.BarcodeDetector === 'function') {
-        const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
-        const scanTick = async () => {
-          if (!qrStream) return;
-          try {
-            const codes = await detector.detect(video);
-            if (codes?.length && codes[0].rawValue) {
-              stopQrCamera();
-              await approveQrToken(codes[0].rawValue);
-              return;
-            }
-          } catch {}
-          qrScanRaf = requestAnimationFrame(scanTick);
-        };
-        qrScanRaf = requestAnimationFrame(scanTick);
-      } else {
-        status.textContent = 'Наведи камеру или введи 8-значный код под QR ниже:';
-      }
-    } catch {
-      status.textContent = 'Нет доступа к камере — введи 8-значный код под QR ниже:';
-    }
-  }
-
-  $('#tgQrScanClose').addEventListener('click', closeQrScanner);
-  $('#tgQrScanSheet').addEventListener('click', (e) => { if (e.target === $('#tgQrScanSheet')) closeQrScanner(); });
-  $('#tgQrManualForm').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const val = $('#tgQrManualInput').value.trim();
-    if (val) void approveQrToken(val);
-  });
-
-  // -------------------------------------------------------------------------
   // Tab Navigation
   // -------------------------------------------------------------------------
   function switchTab(tab) {
@@ -2189,7 +1836,7 @@
     $$('.tg-view').forEach((v) => v.classList.toggle('active', v.id === `view-${clean}`));
     $$('.tg-tabbar .tg-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === clean));
     if (clean === 'library' && state.apiLive && INIT_DATA) {
-      void loadServerProfile(); // Always refresh latest Telegram chat downloads (Photo 3!)
+      void loadServerProfile();
     }
   }
   $$('.tg-tabbar .tg-tab').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
@@ -2197,7 +1844,6 @@
   function refreshAllViews() {
     renderGenres();
     renderSearchHistory();
-    renderConditionalRecommendations();
     renderQuickDownloadsOnSearch();
     renderLibraryTab();
     renderProfileTab();
@@ -2205,7 +1851,7 @@
   }
 
   // -------------------------------------------------------------------------
-  // Live Server Sync (/api/health + /api/me)
+  // Live Server Discovery & Sync
   // -------------------------------------------------------------------------
   async function loadServerProfile() {
     if (!state.apiLive || !INIT_DATA) return;
@@ -2215,20 +1861,18 @@
       if (me.user) {
         if (me.user.displayName) { state.displayName = me.user.displayName; saveJson(k('displayName'), state.displayName); }
         if (me.user.username) state.username = me.user.username;
-        if (me.user.avatarDataUrl) { state.avatarDataUrl = me.user.avatarDataUrl; saveJson(k('avatar'), state.avatarDataUrl); }
+        if (typeof me.user.avatarDataUrl === 'string') {
+          state.avatarDataUrl = me.user.avatarDataUrl;
+          saveJson(k('avatar'), state.avatarDataUrl);
+        }
         if (me.user.themePreset) applyTheme(me.user.themePreset, me.user.accentColor);
         if (me.user.lang && I18N[me.user.lang]) setLanguage(me.user.lang, false);
-        if (Array.isArray(me.user.interests) && me.user.interests.length) {
-          state.interests = me.user.interests;
-          saveJson(k('interests'), state.interests);
-        }
       }
       if (Array.isArray(me.accountKeys) && me.accountKeys.length) state.accountKeys = me.accountKeys;
       if (Array.isArray(me.searchHistory)) { state.searchHistory = me.searchHistory; saveJson(k('searchHistory'), state.searchHistory); }
       if (Array.isArray(me.miniFavorites)) { state.miniFavorites = me.miniFavorites; saveJson(k('miniFavorites'), state.miniFavorites); }
       if (Array.isArray(me.recentPlayed)) { state.recentPlayed = me.recentPlayed; saveJson(k('recentPlayed'), state.recentPlayed); }
       if (Array.isArray(me.telegramDownloads)) { state.telegramDownloads = me.telegramDownloads; saveJson(k('tgDownloads'), state.telegramDownloads); }
-      if (Array.isArray(me.playlists)) { state.playlists = me.playlists; saveJson(k('playlists'), state.playlists); }
       state.cloudEmail = me.linkedEmail || null;
       saveJson(k('cloudEmail'), state.cloudEmail);
       state.cloudFavorites = Array.isArray(me.cloudFavorites) ? me.cloudFavorites : [];
@@ -2241,39 +1885,43 @@
     } catch {}
   }
 
+  async function probeLiveApi() {
+    // Try URL ?api -> cached localStorage URL -> localhost fallback (MacBook Telegram Desktop!)
+    const candidates = [...new Set([paramApi, cachedApi, 'http://127.0.0.1:4380'].filter((u) => u && /^https?:\/\//i.test(u)))];
+    for (const candidate of candidates) {
+      try {
+        const health = await apiFetch('/api/health', { timeoutMs: 3200, base: candidate });
+        if (health?.ok) {
+          // If localhost returned a live public HTTPS tunnel URL, save it too
+          API_BASE = candidate;
+          const bestToSave = (health.apiUrl && /^https:\/\//i.test(health.apiUrl)) ? health.apiUrl.replace(/\/+$/, '') : candidate;
+          try { localStorage.setItem(API_STORAGE_KEY, bestToSave); } catch {}
+          return true;
+        }
+      } catch {}
+    }
+    return false;
+  }
+
   async function boot() {
     refreshAllViews();
     const pill = $('#tgConnPill');
 
-    if (API_BASE) {
-      try {
-        const health = await apiFetch('/api/health', { timeoutMs: 4500 });
-        if (health?.ok) {
-          state.apiLive = true;
-          if (health.apiUrl && /^https?:\/\//i.test(health.apiUrl) && !/^(127\.0\.0\.1|localhost)$/i.test(location.hostname || '')) {
-            API_BASE = health.apiUrl.replace(/\/+$/, '');
-            try { localStorage.setItem(API_STORAGE_KEY, API_BASE); } catch {}
-          }
-          pill.textContent = '● Live + Shazam';
-          pill.classList.add('is-live');
-          await loadServerProfile();
-        }
-      } catch {
-        state.apiLive = false;
-      }
-    }
-
-    if (!state.apiLive) {
+    state.apiLive = await probeLiveApi();
+    if (state.apiLive) {
+      pill.textContent = '● Live + Shazam';
+      pill.classList.add('is-live');
+      renderProfileTab(); // Immediately load real Telegram avatar via /api/tg-avatar/:id if needed!
+      await loadServerProfile();
+    } else {
       pill.textContent = '● Telegram Ready';
       pill.classList.remove('is-live');
     }
 
-    // Refresh when returning to Mini App window (so new bot downloads show up immediately!)
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && state.apiLive && INIT_DATA) void loadServerProfile();
     });
 
-    // Handle deep-link URL params (?tab=library&view=downloads&highlight=... or ?tab=search&q=... or ?shazam=1)
     const initTab = qs.get('tab');
     const initView = qs.get('view');
     const initQ = qs.get('q');
