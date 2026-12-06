@@ -1,0 +1,118 @@
+import { config } from './env.js';
+
+function supabaseHeaders(accessToken = null, extra = {}) {
+  const h = {
+    apikey: config.supabaseAnonKey,
+    'Content-Type': 'application/json',
+    ...extra,
+  };
+  if (accessToken) h.Authorization = `Bearer ${accessToken}`;
+  return h;
+}
+
+export async function sendEmailOtp(email) {
+  const clean = String(email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+    return { ok: false, error: 'Некорректный адрес электронной почты.' };
+  }
+  const res = await fetch(`${config.supabaseUrl}/auth/v1/otp`, {
+    method: 'POST',
+    headers: supabaseHeaders(),
+    body: JSON.stringify({ email: clean, create_user: true }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    return { ok: false, error: data.msg || data.error_description || data.message || `HTTP ${res.status}` };
+  }
+  return { ok: true, email: clean };
+}
+
+export async function verifyEmailOtp(email, code) {
+  const clean = String(email || '').trim().toLowerCase();
+  const token = String(code || '').replace(/\s+/g, '');
+  if (!/^\d{6,8}$/.test(token)) {
+    return { ok: false, error: 'Введи 6-значный код из письма.' };
+  }
+  for (const type of ['email', 'magiclink', 'signup']) {
+    const res = await fetch(`${config.supabaseUrl}/auth/v1/verify`, {
+      method: 'POST',
+      headers: supabaseHeaders(),
+      body: JSON.stringify({ email: clean, token, type }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.access_token && data.user?.id) {
+      return {
+        ok: true,
+        session: {
+          email: data.user.email || clean,
+          userId: data.user.id,
+          accessToken: data.access_token,
+          refreshToken: data.refresh_token || '',
+          expiresAt: Number(data.expires_at) || Math.floor(Date.now() / 1000) + 3500,
+        },
+      };
+    }
+  }
+  return { ok: false, error: 'Код неверный или устарел. Запроси новый через /login.' };
+}
+
+export async function refreshCloudSession(cloud) {
+  if (!cloud?.refreshToken) return null;
+  const res = await fetch(`${config.supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
+    method: 'POST',
+    headers: supabaseHeaders(),
+    body: JSON.stringify({ refresh_token: cloud.refreshToken }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.access_token || !data.user?.id) return null;
+  return {
+    email: data.user.email || cloud.email,
+    userId: data.user.id,
+    accessToken: data.access_token,
+    refreshToken: data.refresh_token || cloud.refreshToken,
+    expiresAt: Number(data.expires_at) || Math.floor(Date.now() / 1000) + 3500,
+  };
+}
+
+async function ensureFreshCloud(cloud) {
+  if (!cloud?.accessToken || !cloud?.userId) return null;
+  if (Number(cloud.expiresAt || 0) < Math.floor(Date.now() / 1000) + 90) {
+    const refreshed = await refreshCloudSession(cloud);
+    return refreshed || cloud;
+  }
+  return cloud;
+}
+
+export async function fetchCloudLibrary(cloud) {
+  const session = await ensureFreshCloud(cloud);
+  if (!session) return { ok: false, error: 'Не выполнен вход в StevsMedia.' };
+  const url = `${config.supabaseUrl}/rest/v1/user_library?select=favorites,playlists&user_id=eq.${encodeURIComponent(session.userId)}`;
+  const res = await fetch(url, { headers: supabaseHeaders(session.accessToken) });
+  if (!res.ok) return { ok: false, session, error: `Supabase HTTP ${res.status}` };
+  const rows = await res.json().catch(() => []);
+  const row = Array.isArray(rows) ? rows[0] : null;
+  return {
+    ok: true,
+    session,
+    favorites: Array.isArray(row?.favorites) ? row.favorites : [],
+    playlists: Array.isArray(row?.playlists) ? row.playlists : [],
+  };
+}
+
+export async function pushCloudLibrary(cloud, favorites, playlists) {
+  const session = await ensureFreshCloud(cloud);
+  if (!session) return { ok: false, error: 'Не выполнен вход в StevsMedia.' };
+  const res = await fetch(`${config.supabaseUrl}/rest/v1/user_library?on_conflict=user_id`, {
+    method: 'POST',
+    headers: supabaseHeaders(session.accessToken, {
+      Prefer: 'resolution=merge-duplicates,return=minimal',
+    }),
+    body: JSON.stringify({
+      user_id: session.userId,
+      favorites: Array.isArray(favorites) ? favorites : [],
+      playlists: Array.isArray(playlists) ? playlists : [],
+      updated_at: new Date().toISOString(),
+    }),
+  });
+  return { ok: res.ok, session, status: res.status };
+}

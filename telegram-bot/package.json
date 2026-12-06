@@ -1,0 +1,14 @@
+{
+  "name": "stevsmedia-telegram-bot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "StevsMedia Telegram Bot & Mini App Downloader (YouTube, YouTube Music, SoundCloud, 1000+ sites + StevsMedia Cloud Sync)",
+  "scripts": {
+    "start": "node index.js",
+    "check": "node --check index.js lib/env.js lib/catalog.js lib/store.js lib/supabase.js lib/downloader.js lib/tg.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

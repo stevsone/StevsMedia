@@ -22,3 +22,8 @@ web/backend-config.js
 web/icon.svg
 web/manifest.webmanifest
 web/service-worker.js
+web/tg/
+telegram-bot/.env
+telegram-bot/node_modules/
+telegram-bot/data/
+telegram-bot/tmp/

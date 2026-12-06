@@ -9,6 +9,7 @@
     "start": "electron .",
     "web:sync": "node web/sync-web.mjs",
     "web": "node web/sync-web.mjs && python3 web/server.py",
+    "tg:bot": "node telegram-bot/index.js",
     "icons:mac": "node electron/create-icons.js",
     "build": "npm run icons:mac",
     "build:mac": "npm run icons:mac && electron-builder --mac dmg zip --universal",

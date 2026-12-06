@@ -89,6 +89,9 @@ fs.writeFileSync(path.join(webDir, 'index.html'), html, 'utf8');
 // 3. Sync full assets/ (audio, covers, artists, SVG logos) via APFS clone
 syncDirRecursive(path.join(rootDir, 'assets'), path.join(webDir, 'assets'));
 
+// 3b. Sync Telegram Mini App (telegram-webapp/) into web/tg/
+syncDirRecursive(path.join(rootDir, 'telegram-webapp'), path.join(webDir, 'tg'));
+
 // 4. Mirror latest built macOS .dmg and Windows .exe (if present in dist/) into web/downloads/
 const dlDir = path.join(webDir, 'downloads');
 fs.mkdirSync(dlDir, { recursive: true });

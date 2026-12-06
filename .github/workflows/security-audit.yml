@@ -29,7 +29,7 @@ jobs:
 
       - name: Scan for leaked secrets & private keys
         run: |
-          if grep -rnE "GOCSPX-|service_role|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}" \
+          if grep -rnE "GOCSPX-|service_role|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|[0-9]{8,10}:AA[A-Za-z0-9_-]{33}" \
             --exclude-dir=node_modules --exclude-dir=dist --exclude-dir=.git --exclude=security-audit.yml .; then
             echo "ERROR: Potential secret or private key detected in repository!"
             exit 1
@@ -56,10 +56,10 @@ jobs:
           grep -q "script-src 'self'" electron/menubar.html
           echo "✓ Strict CSP & StevsMedia Shield verified in index.html, security-shield.js and electron/menubar.html."
 
-      - name: Verify Desktop & Web JS syntax
+      - name: Verify Desktop, Web & Telegram Bot JS syntax
         run: |
-          node --check backend-config.js security-shield.js bones-catalog.js app.js playback-sync.js features.js redesign.js account-settings.js service-worker.js electron/main.js electron/preload.js electron/menubar.js electron/menubar-preload.js web/web-platform.js web/sync-web.mjs
-          echo "✓ All Desktop/Web JS syntax checks passed."
+          node --check backend-config.js security-shield.js bones-catalog.js app.js playback-sync.js features.js redesign.js account-settings.js service-worker.js electron/main.js electron/preload.js electron/menubar.js electron/menubar-preload.js web/web-platform.js web/sync-web.mjs telegram-webapp/tg-app.js telegram-bot/index.js telegram-bot/lib/env.js telegram-bot/lib/catalog.js telegram-bot/lib/store.js telegram-bot/lib/supabase.js telegram-bot/lib/downloader.js telegram-bot/lib/tg.js
+          echo "✓ All Desktop/Web/Telegram JS syntax checks passed."
 
       - name: Audit root dependencies (fail on high/critical)
         run: |
