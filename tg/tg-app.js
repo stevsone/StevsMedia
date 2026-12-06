@@ -12,13 +12,10 @@
   const tg = window.Telegram?.WebApp || null;
   const qs = new URLSearchParams(location.search);
 
-  // Fullscreen & native Telegram chrome setup
+  // Normal launch (let user toggle fullscreen manually; wide responsive CSS still adapts smoothly!)
   try {
     tg?.ready();
     tg?.expand();
-    if (typeof tg?.requestFullscreen === 'function' && (!tg.isVersionAtLeast || tg.isVersionAtLeast('8.0'))) {
-      try { tg.requestFullscreen(); } catch {}
-    }
     tg?.setHeaderColor?.('#070709');
     tg?.setBackgroundColor?.('#070709');
     const syncSafeTop = () => {
