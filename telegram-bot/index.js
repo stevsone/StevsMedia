@@ -12,26 +12,35 @@ import {
 } from './lib/catalog.js';
 import {
   addTrackToUserPlaylist,
+  computeYearWrapped,
+  consumeLinkCode,
+  createLinkCode,
   createUserPlaylist,
   deleteUserPlaylist,
+  findUserByCloudUserId,
   flushDbNow,
   getCachedFileId,
   getCallbackPayload,
+  getPlayableAudioPath,
   getUser,
+  isNewYearRecapSeason,
   putCallbackPayload,
   recordDownload,
   scheduleSave,
   setCachedFileId,
   setPending,
+  setUserAccentColor,
+  storePlayableAudioCopy,
 } from './lib/store.js';
 import {
   detectPlatform,
   downloadAudioMp3,
   extractFirstUrl,
   inspectUrl,
+  normalizeSourceKey,
   searchExternal,
 } from './lib/downloader.js';
-import { fetchCloudLibrary, sendEmailOtp, verifyEmailOtp } from './lib/supabase.js';
+import { fetchCloudLibrary, pushCloudLibrary, sendEmailOtp, verifyEmailOtp } from './lib/supabase.js';
 import {
   answerCallbackQuery,
   callApi,
@@ -185,6 +194,122 @@ function startQuickTunnel() {
 }
 
 // ---------------------------------------------------------------------------
+// Real-Time SSE Bus (Exclusive Playback + Instant Sync across Mini App / PC)
+// ---------------------------------------------------------------------------
+const sseClients = new Map(); // accountKey -> Set<{ res, sessionId, deviceId }>
+const latestPlaybackClaims = new Map(); // accountKey -> last claim payload
+
+function registerSseClient(accountKey, client) {
+  const key = String(accountKey || 'default').trim().toLowerCase();
+  if (!sseClients.has(key)) sseClients.set(key, new Set());
+  sseClients.get(key).add(client);
+  return () => {
+    const set = sseClients.get(key);
+    if (!set) return;
+    set.delete(client);
+    if (set.size === 0) sseClients.delete(key);
+  };
+}
+
+function broadcastEvent(accountKey, eventName, payload, excludeSessionId = '') {
+  const key = String(accountKey || 'default').trim().toLowerCase();
+  const set = sseClients.get(key);
+  if (!set || set.size === 0) return;
+  const msg = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
+  for (const client of set) {
+    if (excludeSessionId && client.sessionId === excludeSessionId) continue;
+    try {
+      client.res.write(msg);
+    } catch {}
+  }
+}
+
+setInterval(() => {
+  for (const set of sseClients.values()) {
+    for (const client of set) {
+      try {
+        client.res.write(': ping\n\n');
+      } catch {}
+    }
+  }
+}, 25000).unref();
+
+function getAccountKeysForUser(user) {
+  const keys = [];
+  if (user?.id) keys.push(`tg:${user.id}`);
+  if (user?.cloud?.userId) keys.push(`sb:${user.cloud.userId}`);
+  return keys;
+}
+
+function decorateDownloadItem(item, baseUrl = '') {
+  if (!item) return null;
+  const hasAudio = item.audioId && Boolean(getPlayableAudioPath(item.audioId));
+  return {
+    ...item,
+    streamPath: hasAudio ? `/api/audio/${item.audioId}` : '',
+    streamUrl: hasAudio && baseUrl ? `${baseUrl.replace(/\/+$/, '')}/api/audio/${item.audioId}` : '',
+  };
+}
+
+async function syncTelegramDownloadsToCloud(tgId) {
+  const user = getUser(tgId);
+  if (!user.cloud?.accessToken || !user.cloud?.userId) return false;
+  try {
+    const remote = await fetchCloudLibrary(user.cloud);
+    if (remote.session) user.cloud = remote.session;
+    if (!remote.ok) return false;
+    user.cloudFavorites = remote.favorites || [];
+    user.cloudPlaylists = remote.playlists || [];
+    const existingMeta = remote.syncMeta && typeof remote.syncMeta === 'object' ? { ...remote.syncMeta } : {};
+    delete existingMeta.id;
+    delete existingMeta.kind;
+    delete existingMeta.name;
+    delete existingMeta.trackIds;
+
+    const compactDownloads = (user.telegramDownloads || []).slice(0, 150).map((d) => ({
+      id: d.id,
+      title: d.title,
+      artist: d.artist,
+      album: d.album || '',
+      source: d.source || 'web',
+      duration: d.duration || 0,
+      url: d.url || '',
+      catalogId: d.catalogId || '',
+      thumbUrl: d.thumbUrl || '',
+      audioId: d.audioId || '',
+      ts: d.ts || Date.now(),
+    }));
+
+    const mergedMeta = {
+      ...existingMeta,
+      telegramUser: {
+        id: user.id,
+        username: user.username || '',
+        firstName: user.firstName || '',
+      },
+      telegramDownloads: compactDownloads,
+      telegramBotPlaylists: (user.playlists || []).slice(0, 30),
+      accentColor: user.accentColor || existingMeta.accentColor || '#e4e4e7',
+    };
+
+    const pushed = await pushCloudLibrary(user.cloud, remote.favorites, remote.playlists, mergedMeta);
+    if (pushed.session) user.cloud = pushed.session;
+    scheduleSave();
+
+    for (const k of getAccountKeysForUser(user)) {
+      broadcastEvent(k, 'library_updated', {
+        telegramDownloadsCount: compactDownloads.length,
+        ts: Date.now(),
+      });
+    }
+    return pushed.ok;
+  } catch (err) {
+    console.warn('[bot] syncTelegramDownloadsToCloud failed:', err.message);
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Audio Delivery Helpers
 // ---------------------------------------------------------------------------
 function trackCaption(title, artist, sourceLabel) {
@@ -197,7 +322,7 @@ function buildTrackAudioMarkup(trackPayload) {
     inline_keyboard: [
       [
         { text: '➕ В плейлист', callback_data: `ap:${tok}` },
-        webAppButton('⬇️ Загрузчик', { q: trackPayload.title }),
+        webAppButton('🎧 Открыть Mini App', { tab: 'library' }),
       ],
     ],
   };
@@ -222,6 +347,7 @@ async function deliverCatalogTrack(chatId, tgId, track) {
       source: 'stevsmedia',
       catalogId: track.id,
       url: '',
+      sourceKey: cacheKey,
     };
 
     await sendChatAction(chatId, 'upload_voice');
@@ -237,7 +363,8 @@ async function deliverCatalogTrack(chatId, tgId, track) {
     });
     const newFileId = sent?.audio?.file_id;
     if (newFileId) setCachedFileId(cacheKey, newFileId);
-    recordDownload(tgId, trackPayload);
+    recordDownload(tgId, { ...trackPayload, fileId: newFileId || cachedId || '' });
+    void syncTelegramDownloadsToCloud(tgId);
     return true;
   } catch (err) {
     await sendMessage(chatId, `⚠️ Не удалось отправить «${escHtml(track.title)}»: ${escHtml(err.message)}`);
@@ -247,25 +374,34 @@ async function deliverCatalogTrack(chatId, tgId, track) {
   }
 }
 
-async function deliverExternalUrl(chatId, tgId, url, fallbackMeta = {}, statusMsgId = null) {
-  const normKey = `url:${crypto.createHash('sha1').update(String(url).trim()).digest('hex')}`;
-  const deliveryKey = `${chatId}:${normKey}`;
+async function deliverExternalUrl(chatId, tgId, urlOrSearch, fallbackMeta = {}, statusMsgId = null) {
+  const canonicalUrl = fallbackMeta.originalUrl || urlOrSearch;
+  const sourceKey = fallbackMeta.sourceKey || normalizeSourceKey(canonicalUrl);
+  const deliveryKey = `${chatId}:${sourceKey}`;
   if (activeTrackDelivery.has(deliveryKey)) return false;
   activeTrackDelivery.add(deliveryKey);
 
   let dl = null;
   try {
-    const cachedId = getCachedFileId(normKey);
-    const platform = detectPlatform(url);
+    const cachedId = getCachedFileId(sourceKey);
+    const platform = fallbackMeta.platformLabel
+      ? { id: fallbackMeta.source || 'web', label: fallbackMeta.platformLabel }
+      : detectPlatform(canonicalUrl);
 
     if (cachedId) {
+      const possibleAudioId = crypto.createHash('sha1').update(String(sourceKey)).digest('hex').slice(0, 16);
+      const audioId = getPlayableAudioPath(possibleAudioId) ? possibleAudioId : '';
       const trackPayload = {
-        title: fallbackMeta.title || 'Трек',
-        artist: fallbackMeta.artist || platform.label,
+        title: fallbackMeta.overrideTitle || fallbackMeta.title || 'Трек',
+        artist: fallbackMeta.overrideArtist || fallbackMeta.artist || platform.label,
+        album: fallbackMeta.album || '',
         duration: fallbackMeta.duration || 0,
         source: platform.id,
-        url,
+        url: canonicalUrl,
+        thumbUrl: fallbackMeta.thumb || fallbackMeta.thumbUrl || '',
         fileId: cachedId,
+        audioId,
+        sourceKey,
       };
       await sendChatAction(chatId, 'upload_voice');
       await sendAudioFile(chatId, {
@@ -277,12 +413,15 @@ async function deliverExternalUrl(chatId, tgId, url, fallbackMeta = {}, statusMs
         reply_markup: buildTrackAudioMarkup(trackPayload),
       });
       recordDownload(tgId, trackPayload);
+      void syncTelegramDownloadsToCloud(tgId);
       if (statusMsgId) await deleteMessage(chatId, statusMsgId);
       return true;
     }
 
     let msgId = statusMsgId;
-    const dlNotice = `⏳ Скачиваю аудио с <b>${escHtml(platform.label)}</b>…\n<i>Конвертирую в MP3 + обложка</i>`;
+    const dlNotice = fallbackMeta.overrideTitle
+      ? `⏳ Скачиваю <b>${escHtml(fallbackMeta.overrideTitle)}</b> — ${escHtml(fallbackMeta.overrideArtist || platform.label)}…\n<i>Вшиваю обложку и ID3-теги (MP3)</i>`
+      : `⏳ Скачиваю аудио с <b>${escHtml(platform.label)}</b>…\n<i>Конвертирую в MP3 + обложка и ID3</i>`;
     if (!msgId) {
       const m = await sendMessage(chatId, dlNotice);
       msgId = m?.message_id || null;
@@ -291,7 +430,7 @@ async function deliverExternalUrl(chatId, tgId, url, fallbackMeta = {}, statusMs
     }
 
     await sendChatAction(chatId, 'upload_voice');
-    dl = await downloadAudioMp3(url, fallbackMeta);
+    dl = await downloadAudioMp3(urlOrSearch, fallbackMeta);
     if (msgId) {
       await editMessageText(
         chatId,
@@ -299,12 +438,20 @@ async function deliverExternalUrl(chatId, tgId, url, fallbackMeta = {}, statusMs
         `📤 Отправляю MP3: <b>${escHtml(dl.title)}</b> — ${escHtml(dl.artist)}…`
       );
     }
+
+    const finalKey = dl.sourceKey || sourceKey;
+    const audioId = storePlayableAudioCopy(finalKey, dl.mp3Path);
+
     const trackPayload = {
       title: dl.title,
       artist: dl.artist,
+      album: dl.album || '',
       duration: dl.duration,
       source: dl.source,
       url: dl.url,
+      thumbUrl: dl.thumbUrl || '',
+      audioId,
+      sourceKey: finalKey,
     };
     const sent = await sendAudioFile(chatId, {
       filePath: dl.mp3Path,
@@ -316,8 +463,12 @@ async function deliverExternalUrl(chatId, tgId, url, fallbackMeta = {}, statusMs
       reply_markup: buildTrackAudioMarkup(trackPayload),
     });
     const fileId = sent?.audio?.file_id;
-    if (fileId) setCachedFileId(normKey, fileId);
-    recordDownload(tgId, trackPayload);
+    if (fileId) {
+      setCachedFileId(finalKey, fileId);
+      if (sourceKey !== finalKey) setCachedFileId(sourceKey, fileId);
+    }
+    recordDownload(tgId, { ...trackPayload, fileId: fileId || '' });
+    void syncTelegramDownloadsToCloud(tgId);
     if (msgId) await deleteMessage(chatId, msgId);
     return true;
   } catch (err) {
@@ -447,6 +598,53 @@ async function handleIncomingUrl(chatId, tgId, rawUrl, addToPlaylistId = null) {
   try {
     const info = await inspectUrl(rawUrl);
 
+    if (info.kind === 'resolved_stream' && info.track) {
+      if (addToPlaylistId) {
+        const res = addTrackToUserPlaylist(tgId, addToPlaylistId, {
+          title: info.track.title,
+          artist: info.track.artist,
+          duration: info.track.duration,
+          source: info.track.source || info.platform.id,
+          url: info.track.url,
+          thumbUrl: info.track.thumb || '',
+        });
+        setPending(tgId, null);
+        if (res.ok) {
+          await editMessageText(
+            chatId,
+            msgId,
+            `✅ Трек <b>${escHtml(info.track.title)}</b> — ${escHtml(info.track.artist)} добавлен в плейлист «<b>${escHtml(res.playlist.name)}</b>»!`
+          );
+        }
+        return;
+      }
+
+      await editMessageText(
+        chatId,
+        msgId,
+        `🎧 Распознал трек из <b>${escHtml(info.platform.label)}</b>:\n<b>${escHtml(info.track.title)}</b> — ${escHtml(info.track.artist)}\n<i>Ищу лучшее аудио, вшиваю оригинальную обложку и ID3…</i>`
+      );
+      await deliverExternalUrl(
+        chatId,
+        tgId,
+        `ytsearch1:${info.track.searchQuery || `${info.track.artist} - ${info.track.title} audio`}`,
+        {
+          overrideTitle: info.track.title,
+          overrideArtist: info.track.artist,
+          album: info.track.album || '',
+          duration: info.track.duration || 0,
+          thumb: info.track.thumb || '',
+          preferOriginalThumb: true,
+          originalUrl: info.track.url,
+          source: info.track.source || info.platform.id,
+          platformLabel: info.platform.label,
+          sourceKey: normalizeSourceKey(info.track.url),
+        },
+        msgId
+      );
+      return;
+    }
+
     if (info.kind === 'spotify_fallback') {
       if (info.spotifyInfo?.query) {
         const q = info.spotifyInfo.query;
@@ -454,13 +652,13 @@ async function handleIncomingUrl(chatId, tgId, rawUrl, addToPlaylistId = null) {
         await editMessageText(
           chatId,
           msgId,
-          `🎧 Ссылки <b>Spotify</b> защищены DRM, но я распознал трек:\n<b>${escHtml(q)}</b>\n\nВыбери, откуда скачать MP3:`,
+          `🎧 Нашёл трек из <b>Spotify</b>:\n<b>${escHtml(q)}</b>\n\nВыбери, откуда скачать MP3:`,
           {
             reply_markup: {
               inline_keyboard: [
                 [
-                  { text: '🔴 Скачать с YouTube', callback_data: `ss:yt:${qTok}` },
-                  { text: '🟠 SoundCloud', callback_data: `ss:sc:${qTok}` },
+                  { text: '▶️ Скачать с YouTube', callback_data: `ss:yt:${qTok}` },
+                  { text: '☁️ SoundCloud', callback_data: `ss:sc:${qTok}` },
                 ],
                 [{ text: '💎 Искать в StevsMedia', callback_data: `ss:sm:${qTok}` }],
               ],
@@ -471,7 +669,7 @@ async function handleIncomingUrl(chatId, tgId, rawUrl, addToPlaylistId = null) {
         await editMessageText(
           chatId,
           msgId,
-          '🎧 Spotify не отдаёт аудио напрямую по ссылке. Просто напиши название трека в чат — я сразу найду и скачаю его с YouTube или SoundCloud!'
+          '🎧 Не удалось извлечь метаданные Spotify (возможно, приватный плейлист). Просто напиши название трека в чат — я сразу найду и скачаю MP3!'
         );
       }
       return;
@@ -552,23 +750,23 @@ async function sendStartMenu(chatId, tgId, tgUser, editMsgId = null) {
   getUser(tgId, tgUser);
 
   const text = [
-    `🎧 <b>StevsMedia Music Downloader</b>`,
+    `🎧 <b>StevsMedia · Музыкальная экосистема</b>`,
     '',
-    `• <b>Скачать по ссылке</b> — просто скинь ссылку с <b>YouTube</b>, <b>YouTube Music</b>, <b>SoundCloud</b> (трек или целый плейлист), TikTok, Bandcamp и др. → MP3 с обложкой сразу прилетит в чат.`,
-    `• <b>Поиск музыки</b> — напиши название трека или артиста (например, <code>Phonk 2026</code>, <code>Gta QMIIR</code>, <code>BONES HDMI</code>) → найду на YouTube, SoundCloud и в каталоге.`,
-    `• <b>Плейлисты</b> — собирай свои подборки прямо в боте и скачивай их целиком в Telegram.`,
+    `• <b>Скачать по ссылке</b> — скинь ссылку с <b>YouTube</b>, <b>YouTube Music</b>, <b>SoundCloud</b>, <b>Spotify</b>, <b>Apple Music</b>, <b>TikTok</b>, <b>Instagram Reels</b>, Bandcamp и др. → MP3 с обложкой и ID3-тегами прилетит в чат и автоматически попадёт в «Скачанное в Telegram».`,
+    `• <b>Поиск по названию</b> — напиши трек или артиста (<code>Kordhell</code>, <code>Gta QMIIR</code>, <code>BONES HDMI</code>) → выбери из списка и получи MP3.`,
+    `• <b>Единый аккаунт с ПК</b> — команда /code выдаст одноразовый 6-значный код для мгновенной привязки десктопного и веб-плеера StevsMedia.`,
   ].join('\n');
 
   const markup = {
     inline_keyboard: [
-      [webAppButton('⬇️ Открыть Загрузчик & Поиск', { tab: 'download' })],
+      [webAppButton('🎧 Открыть StevsMedia Mini App', { tab: 'download' })],
       [
-        { text: '📂 Мои плейлисты', callback_data: 'menu:playlists' },
-        { text: '➕ Создать плейлист', callback_data: 'menu:newpl' },
+        { text: '📂 Медиатека и плейлисты', callback_data: 'menu:playlists' },
+        { text: '🔗 Код для ПК (/code)', callback_data: 'menu:code' },
       ],
       [
-        { text: '🌐 Сайт StevsMedia', url: config.platformWebUrl },
-        { text: '📱 Mobile PWA', url: config.platformMobileUrl },
+        { text: '➕ Создать плейлист', callback_data: 'menu:newpl' },
+        { text: '🌐 Веб-версия StevsMedia', url: config.platformWebUrl },
       ],
     ],
   };
@@ -577,10 +775,34 @@ async function sendStartMenu(chatId, tgId, tgUser, editMsgId = null) {
   else await sendMessage(chatId, text, { reply_markup: markup });
 }
 
+async function sendLinkCodeMessage(chatId, tgId, tgUser) {
+  const { code } = createLinkCode(tgId, tgUser);
+  await sendMessage(
+    chatId,
+    [
+      `🔗 <b>Код привязки StevsMedia:</b> <code>${code}</code>`,
+      '',
+      `1. Открой <b>StevsMedia</b> на ПК или в браузере`,
+      `2. Перейди в <b>Настройки → Привязать Telegram</b>`,
+      `3. Введи код <code>${code}</code>`,
+      '',
+      `<i>Код одноразовый и действует 10 минут. После привязки «Скачанное в Telegram», избранное и плейлисты будут автоматически синхронизироваться.</i>`,
+    ].join('\n')
+  );
+}
+
 async function sendPlaylistsView(chatId, tgId, editMsgId = null) {
   const user = getUser(tgId);
   const keyboard = [];
 
+  if ((user.telegramDownloads || []).length > 0) {
+    keyboard.push([
+      {
+        text: `⬇️ Скачанное в Telegram (${user.telegramDownloads.length})`,
+        callback_data: 'cpl:tgdownloads',
+      },
+    ]);
+  }
   if (user.cloud?.email && user.cloudFavorites.length > 0) {
     keyboard.push([
       {
@@ -610,18 +832,23 @@ async function sendPlaylistsView(chatId, tgId, editMsgId = null) {
 
   keyboard.push([
     { text: '➕ Создать плейлист', callback_data: 'menu:newpl' },
-    webAppButton('📱 В Mini App', { tab: 'playlists' }),
+    webAppButton('📱 В Mini App', { tab: 'library' }),
   ]);
   keyboard.push([{ text: '← Главное меню', callback_data: 'menu:start' }]);
 
-  const lines = ['📂 <b>Мои плейлисты</b>'];
+  const lines = ['📂 <b>Моя медиатека и плейлисты</b>'];
   if (user.cloud?.email) {
-    lines.push(`☁️ Синхронизировано: <b>${escHtml(user.cloud.email)}</b>`);
+    lines.push(`● Синхронизировано с ПК: <b>${escHtml(user.cloud.email)}</b>`);
   }
-  if (!user.playlists.length && !user.cloudPlaylists.length && !user.cloudFavorites.length) {
-    lines.push('\nПлейлистов пока нет. Нажми «➕ Создать плейлист» или просто скинь ссылку на плейлист YouTube / SoundCloud!');
+  if (
+    !(user.telegramDownloads || []).length &&
+    !user.playlists.length &&
+    !user.cloudPlaylists.length &&
+    !user.cloudFavorites.length
+  ) {
+    lines.push('\nПока пусто. Скинь ссылку на трек или плейлист с YouTube, SoundCloud, Spotify или Apple Music!');
   } else {
-    lines.push('\nВыбери плейлист, чтобы добавить треки или скачать всё в чат:');
+    lines.push('\nВыбери раздел, чтобы открыть треки или скачать в чат:');
   }
 
   const text = lines.join('\n');
@@ -832,6 +1059,19 @@ async function handleMessage(msg) {
             return;
           } catch {}
         }
+        if (arg.startsWith('u_')) {
+          try {
+            const rawTargetUrl = Buffer.from(arg.slice(2), 'base64url').toString('utf8');
+            if (/^https?:\/\//i.test(rawTargetUrl)) {
+              await handleIncomingUrl(chatId, tgId, rawTargetUrl);
+              return;
+            }
+          } catch {}
+        }
+        if (arg === 'code') {
+          await sendLinkCodeMessage(chatId, tgId, msg.from);
+          return;
+        }
         if (arg === 'playlists') {
           await sendPlaylistsView(chatId, tgId);
           return;
@@ -841,6 +1081,11 @@ async function handleMessage(msg) {
           return;
         }
         await sendStartMenu(chatId, tgId, msg.from);
+        return;
+      }
+
+      if (cmd === '/code' || cmd === '/link') {
+        await sendLinkCodeMessage(chatId, tgId, msg.from);
         return;
       }
 
@@ -890,18 +1135,19 @@ async function handleMessage(msg) {
         await sendMessage(
           chatId,
           [
-            '📖 <b>Как пользоваться StevsMedia Downloader</b>',
+            '📖 <b>Как пользоваться StevsMedia Bot</b>',
             '',
             '1️⃣ <b>Скачать по ссылке</b> — просто скинь ссылку в чат:',
-            '• YouTube и YouTube Music (трек, видео или целый плейлист)',
-            '• SoundCloud (трек или плейлист / set)',
-            '• TikTok, Bandcamp, Mixcloud, Audiomack, Instagram Reels и др.',
+            '• YouTube, YouTube Music и Shorts (трек или плейлист)',
+            '• SoundCloud (трек или сет/плейлист)',
+            '• Spotify и Apple Music (автоматический поиск лучшего аудио + оригинальная обложка и ID3)',
+            '• TikTok, Instagram Reels, Bandcamp, Mixcloud, Vimeo, Twitch, VK, RuTube',
             '',
-            '2️⃣ <b>Поиск по названию</b> — просто напиши трек или исполнителя (<code>Kordhell</code>, <code>Gta QMIIR</code>, <code>BONES</code>) → выбери результат и получи MP3.',
+            '2️⃣ <b>Поиск по названию</b> — напиши трек или артиста (<code>Kordhell</code>, <code>Gta QMIIR</code>, <code>BONES</code>) → выбери результат и получи MP3.',
             '',
-            '3️⃣ <b>Mini App</b> — нажми синюю кнопку <b>StevsMedia</b> внизу слева, чтобы искать и качать прямо в интерфейсе приложения.',
+            '3️⃣ <b>Синхронизация с ПК и сайтом</b> — команда /code создаёт одноразовый 6-значный код. Введи его в Настройках StevsMedia, чтобы синхронизировать «Скачанное в Telegram», избранное и плейлисты.',
             '',
-            '4️⃣ <b>Плейлисты</b> — /playlists и /newplaylist · синхронизация аккаунта: /login.',
+            '4️⃣ <b>Команды</b> — /playlists, /newplaylist, /code, /login, /sync.',
           ].join('\n')
         );
         return;
@@ -993,6 +1239,11 @@ async function handleCallback(cb) {
       await answerCallbackQuery(cb.id);
       setPending(tgId, { action: 'new_playlist_name' });
       await sendMessage(chatId, '✏️ Напиши название для нового плейлиста:');
+      return;
+    }
+    if (data === 'menu:code') {
+      await answerCallbackQuery(cb.id, 'Код создан!');
+      await sendLinkCodeMessage(chatId, tgId, cb.from);
       return;
     }
     if (data === 'auth:start_email') {
@@ -1141,6 +1392,30 @@ async function handleCallback(cb) {
     if (data.startsWith('cpl:')) {
       const key = data.slice(4);
       await answerCallbackQuery(cb.id);
+      if (key === 'tgdownloads') {
+        const list = (user.telegramDownloads || []).slice(0, 14);
+        if (!list.length) {
+          await sendMessage(chatId, '⬇️ В разделе «Скачанное в Telegram» пока нет треков.');
+          return;
+        }
+        const keyboard = list.map((t) => {
+          const tok = putCallbackPayload({
+            type: 'dl_item',
+            item: t.catalogId
+              ? { kind: 'catalog', id: t.catalogId, title: t.title, artist: t.artist, duration: t.duration }
+              : { kind: 'url', url: t.url, title: t.title, artist: t.artist, duration: t.duration },
+          });
+          return [{ text: `⬇️ ${t.title} — ${t.artist}`.slice(0, 58), callback_data: `tr:${tok}` }];
+        });
+        keyboard.push([{ text: '← Назад к медиатеке', callback_data: 'menu:playlists' }]);
+        await editMessageText(
+          chatId,
+          msgId,
+          `⬇️ <b>Скачанное в Telegram</b> (${user.telegramDownloads.length} тр.)\nНажми на трек, чтобы снова получить MP3:`,
+          { reply_markup: { inline_keyboard: keyboard } }
+        );
+        return;
+      }
       if (key === 'favorites') {
         const tracks = user.cloudFavorites.map(getCatalogTrackById).filter(Boolean);
         if (!tracks.length) {
@@ -1215,6 +1490,45 @@ function sendJson(res, status, obj) {
   res.end(JSON.stringify(obj));
 }
 
+function serveAudioFile(req, res, audioId) {
+  const filePath = getPlayableAudioPath(audioId);
+  if (!filePath) {
+    return sendJson(res, 404, { ok: false, error: 'Аудиофайл не найден в локальном кэше.' });
+  }
+  const stat = fs.statSync(filePath);
+  const total = stat.size;
+  const range = req.headers.range;
+  const commonHeaders = {
+    'Content-Type': 'audio/mpeg',
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': 'public, max-age=86400',
+    'Access-Control-Allow-Origin': '*',
+  };
+
+  if (range) {
+    const m = /^bytes=(\d*)-(\d*)$/i.exec(String(range).trim());
+    if (m) {
+      const start = m[1] ? Math.min(total - 1, Number(m[1])) : 0;
+      const end = m[2] ? Math.min(total - 1, Number(m[2])) : total - 1;
+      if (start <= end) {
+        res.writeHead(206, {
+          ...commonHeaders,
+          'Content-Range': `bytes ${start}-${end}/${total}`,
+          'Content-Length': end - start + 1,
+        });
+        fs.createReadStream(filePath, { start, end }).pipe(res);
+        return;
+      }
+    }
+  }
+
+  res.writeHead(200, {
+    ...commonHeaders,
+    'Content-Length': total,
+  });
+  fs.createReadStream(filePath).pipe(res);
+}
+
 function startApiServer() {
   const server = http.createServer(async (req, res) => {
     if (req.method === 'OPTIONS') {
@@ -1228,6 +1542,8 @@ function startApiServer() {
     }
 
     const u = new URL(req.url || '/', `http://127.0.0.1:${config.port}`);
+    const reqOrigin = req.headers.host ? `${req.headers['x-forwarded-proto'] || 'http'}://${req.headers.host}` : `http://127.0.0.1:${config.port}`;
+    const publicBase = liveApiUrl || reqOrigin;
 
     if (u.pathname === '/api/health') {
       return sendJson(res, 200, {
@@ -1235,6 +1551,136 @@ function startApiServer() {
         bot: config.botUsername,
         apiUrl: liveApiUrl,
         catalogCount: getCatalogTracks().length,
+        recapSeasonActive: isNewYearRecapSeason(),
+        features: ['spotify', 'apple_music', 'sse', 'code_link', 'audio_stream'],
+      });
+    }
+
+    // Playable MP3 streaming for Mini App & Desktop («Скачанное в Telegram»)
+    if (u.pathname.startsWith('/api/audio/') && req.method === 'GET') {
+      const audioId = u.pathname.slice('/api/audio/'.length).replace(/\.mp3$/i, '');
+      return serveAudioFile(req, res, audioId);
+    }
+
+    // Real-time SSE channel for exclusive single-device playback & sync notifications
+    if (u.pathname === '/api/events' && req.method === 'GET') {
+      const accountKey = u.searchParams.get('account') || 'default';
+      const sessionId = u.searchParams.get('sessionId') || '';
+      const deviceId = u.searchParams.get('deviceId') || '';
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'Access-Control-Allow-Origin': '*',
+      });
+      res.write(`event: ready\ndata: ${JSON.stringify({ ok: true, accountKey, ts: Date.now() })}\n\n`);
+      const lastClaim = latestPlaybackClaims.get(String(accountKey).trim().toLowerCase());
+      if (lastClaim && lastClaim.sessionId !== sessionId && Date.now() - lastClaim.ts < 60 * 60 * 1000) {
+        res.write(`event: playback_claim\ndata: ${JSON.stringify(lastClaim)}\n\n`);
+      }
+      const unregister = registerSseClient(accountKey, { res, sessionId, deviceId });
+      req.on('close', unregister);
+      return;
+    }
+
+    // Broadcast exclusive playback claim to every other device/tab on the same account
+    if (u.pathname === '/api/playback-claim' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const accountKeys = Array.isArray(body.accountKeys)
+          ? body.accountKeys.filter(Boolean)
+          : [body.accountKey || 'default'];
+        const claim = {
+          sessionId: String(body.sessionId || ''),
+          deviceId: String(body.deviceId || ''),
+          deviceLabel: String(body.deviceLabel || 'Другое устройство').slice(0, 60),
+          trackId: String(body.trackId || ''),
+          title: String(body.title || '').slice(0, 120),
+          artist: String(body.artist || '').slice(0, 120),
+          ts: Number(body.ts) || Date.now(),
+        };
+        for (const key of accountKeys) {
+          const norm = String(key).trim().toLowerCase();
+          latestPlaybackClaims.set(norm, claim);
+          broadcastEvent(norm, 'playback_claim', claim, claim.sessionId);
+        }
+        return sendJson(res, 200, { ok: true });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
+    // Confirm 6-digit /code from Desktop or Web StevsMedia to link Telegram <-> PC account!
+    if (u.pathname === '/api/link-confirm' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const rec = consumeLinkCode(body.code);
+        if (!rec) {
+          return sendJson(res, 400, { ok: false, error: 'Код неверный или устарел. Запроси новый через /code в боте.' });
+        }
+        const user = getUser(rec.tgId);
+        if (body.supabaseSession && body.supabaseSession.accessToken && body.supabaseSession.userId) {
+          user.cloud = {
+            email: String(body.supabaseSession.email || body.email || ''),
+            userId: String(body.supabaseSession.userId),
+            accessToken: String(body.supabaseSession.accessToken),
+            refreshToken: String(body.supabaseSession.refreshToken || ''),
+            expiresAt: Number(body.supabaseSession.expiresAt) || Math.floor(Date.now() / 1000) + 3500,
+          };
+          scheduleSave();
+          await syncTelegramDownloadsToCloud(rec.tgId);
+        } else if (body.userId) {
+          user.cloud = {
+            ...(user.cloud || {}),
+            userId: String(body.userId),
+            email: String(body.email || user.cloud?.email || ''),
+          };
+          scheduleSave();
+        }
+
+        const decoratedDownloads = (user.telegramDownloads || []).map((d) => decorateDownloadItem(d, publicBase));
+        for (const k of getAccountKeysForUser(user)) {
+          broadcastEvent(k, 'library_updated', { linked: true, ts: Date.now() });
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          telegramUser: {
+            id: user.id,
+            username: user.username || '',
+            firstName: user.firstName || '',
+          },
+          accountKey: `tg:${user.id}`,
+          accentColor: user.accentColor || '#e4e4e7',
+          telegramDownloads: decoratedDownloads,
+          playlists: user.playlists || [],
+          wrapped: computeYearWrapped(user.id),
+        });
+      } catch (err) {
+        return sendJson(res, 500, { ok: false, error: err.message });
+      }
+    }
+
+    // Desktop/Web local helper: fetch fresh Telegram downloads for an already linked Supabase userId or tgId
+    if (u.pathname === '/api/linked-downloads' && req.method === 'GET') {
+      const userId = u.searchParams.get('userId') || '';
+      const tgIdParam = u.searchParams.get('tgId') || '';
+      const user = userId ? findUserByCloudUserId(userId) : tgIdParam ? getUser(tgIdParam) : null;
+      if (!user) {
+        return sendJson(res, 200, { ok: true, linked: false, telegramDownloads: [], playlists: [] });
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        linked: true,
+        telegramUser: {
+          id: user.id,
+          username: user.username || '',
+          firstName: user.firstName || '',
+        },
+        accountKey: `tg:${user.id}`,
+        accentColor: user.accentColor || '#e4e4e7',
+        telegramDownloads: (user.telegramDownloads || []).map((d) => decorateDownloadItem(d, publicBase)),
+        playlists: user.playlists || [],
+        wrapped: computeYearWrapped(user.id),
       });
     }
 
@@ -1253,7 +1699,7 @@ function startApiServer() {
       }
     }
 
-    // Inspect any YouTube / SoundCloud URL right inside Mini App!
+    // Inspect any YouTube / SoundCloud / Spotify / Apple Music / TikTok / Reels URL right inside Mini App!
     if (u.pathname === '/api/inspect-url' && req.method === 'POST') {
       try {
         const body = await readJsonBody(req);
@@ -1266,7 +1712,7 @@ function startApiServer() {
       }
     }
 
-    // Authenticated Mini App actions -> deliver MP3 directly to user's Telegram chat!
+    // Authenticated Mini App actions -> verified by Telegram initData HMAC-SHA256
     const initData = req.headers['x-telegram-init-data'] || '';
     const verified = verifyTelegramInitData(initData, config.botToken);
     if (!verified) {
@@ -1276,6 +1722,96 @@ function startApiServer() {
     const tgId = tgUser.id;
 
     try {
+      if ((u.pathname === '/api/me' || u.pathname === '/api/downloads') && req.method === 'GET') {
+        const user = getUser(tgId, tgUser);
+        if (user.cloud?.accessToken) {
+          void syncUserCloud(tgId, tgId, true).catch(() => {});
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          user: {
+            id: user.id,
+            firstName: user.firstName || tgUser.first_name || '',
+            username: user.username || tgUser.username || '',
+            accentColor: user.accentColor || '#e4e4e7',
+          },
+          accountKeys: getAccountKeysForUser(user),
+          linkedEmail: user.cloud?.email || null,
+          linkedUserId: user.cloud?.userId || null,
+          telegramDownloads: (user.telegramDownloads || []).map((d) => decorateDownloadItem(d, publicBase)),
+          playlists: user.playlists || [],
+          cloudFavorites: user.cloudFavorites || [],
+          cloudPlaylists: user.cloudPlaylists || [],
+          wrapped: computeYearWrapped(tgId),
+          recapSeasonActive: isNewYearRecapSeason(),
+        });
+      }
+
+      if (u.pathname === '/api/wrapped' && req.method === 'GET') {
+        return sendJson(res, 200, { ok: true, wrapped: computeYearWrapped(tgId) });
+      }
+
+      if (u.pathname === '/api/link-code' && req.method === 'POST') {
+        const { code, expiresAt } = createLinkCode(tgId, tgUser);
+        return sendJson(res, 200, { ok: true, code, expiresAt });
+      }
+
+      if (u.pathname === '/api/accent' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        setUserAccentColor(tgId, body.accentColor);
+        void syncTelegramDownloadsToCloud(tgId);
+        return sendJson(res, 200, { ok: true, accentColor: getUser(tgId).accentColor });
+      }
+
+      if (u.pathname === '/api/library-add' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const track = body.track && typeof body.track === 'object' ? body.track : body;
+        const item = recordDownload(tgId, {
+          title: track.title || 'Трек',
+          artist: track.artist || 'StevsMedia',
+          album: track.album || '',
+          source: track.source || 'web',
+          duration: track.duration || 0,
+          url: track.url || '',
+          catalogId: track.catalogId || '',
+          thumbUrl: track.thumb || track.thumbUrl || '',
+        });
+        void syncTelegramDownloadsToCloud(tgId);
+        return sendJson(res, 200, { ok: true, item: decorateDownloadItem(item, publicBase) });
+      }
+
+      if (u.pathname === '/api/auth/send-otp' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const resOtp = await sendEmailOtp(body.email);
+        return sendJson(res, resOtp.ok ? 200 : 400, resOtp);
+      }
+
+      if (u.pathname === '/api/auth/verify-otp' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const resVer = await verifyEmailOtp(body.email, body.code);
+        if (!resVer.ok) return sendJson(res, 400, resVer);
+        const user = getUser(tgId, tgUser);
+        user.cloud = resVer.session;
+        scheduleSave();
+        await syncUserCloud(tgId, tgId, true);
+        await syncTelegramDownloadsToCloud(tgId);
+        return sendJson(res, 200, {
+          ok: true,
+          email: user.cloud.email,
+          cloudFavorites: user.cloudFavorites,
+          cloudPlaylists: user.cloudPlaylists,
+        });
+      }
+
+      if (u.pathname === '/api/auth/logout' && req.method === 'POST') {
+        const user = getUser(tgId, tgUser);
+        user.cloud = null;
+        user.cloudFavorites = [];
+        user.cloudPlaylists = [];
+        scheduleSave();
+        return sendJson(res, 200, { ok: true });
+      }
+
       if (u.pathname === '/api/send-catalog' && req.method === 'POST') {
         const body = await readJsonBody(req);
         const track = getCatalogTrackById(body.id);
@@ -1289,12 +1825,25 @@ function startApiServer() {
         const rawUrl = String(body.url || '').trim();
         if (!rawUrl) return sendJson(res, 400, { ok: false, error: 'Укажи ссылку.' });
         const meta = body.meta && typeof body.meta === 'object' ? body.meta : {};
-        if (body.directTrack) {
+        if (meta.searchQuery && (meta.source === 'spotify' || meta.source === 'apple_music')) {
+          void deliverExternalUrl(tgId, tgId, `ytsearch1:${meta.searchQuery}`, {
+            overrideTitle: meta.title,
+            overrideArtist: meta.artist,
+            album: meta.album || '',
+            duration: meta.duration || 0,
+            thumb: meta.thumb || '',
+            preferOriginalThumb: true,
+            originalUrl: rawUrl,
+            source: meta.source,
+            platformLabel: meta.source === 'spotify' ? 'Spotify' : 'Apple Music',
+            sourceKey: normalizeSourceKey(rawUrl),
+          });
+        } else if (body.directTrack) {
           void deliverExternalUrl(tgId, tgId, rawUrl, meta);
         } else {
           void handleIncomingUrl(tgId, tgId, rawUrl);
         }
-        return sendJson(res, 200, { ok: true, message: 'Скачиваю MP3 — трек скоро прилетит в чат!' });
+        return sendJson(res, 200, { ok: true, message: 'Скачиваю MP3 — трек скоро прилетит в чат и появится в медиатеке!' });
       }
 
       if (u.pathname === '/api/download-batch' && req.method === 'POST') {
@@ -1310,6 +1859,7 @@ function startApiServer() {
         return sendJson(res, 200, {
           ok: true,
           playlists: user.playlists || [],
+          telegramDownloads: (user.telegramDownloads || []).map((d) => decorateDownloadItem(d, publicBase)),
           cloudEmail: user.cloud?.email || null,
           cloudFavorites: user.cloudFavorites || [],
           cloudPlaylists: user.cloudPlaylists || [],
@@ -1320,6 +1870,7 @@ function startApiServer() {
         const body = await readJsonBody(req);
         const pl = createUserPlaylist(tgId, body.name, body.tracks || []);
         if (!pl) return sendJson(res, 400, { ok: false, error: 'Укажи название плейлиста.' });
+        void syncTelegramDownloadsToCloud(tgId);
         return sendJson(res, 200, { ok: true, playlist: pl });
       }
 
@@ -1327,6 +1878,7 @@ function startApiServer() {
         const body = await readJsonBody(req);
         const resAdd = addTrackToUserPlaylist(tgId, body.playlistId, body.track || {});
         if (!resAdd.ok) return sendJson(res, 404, { ok: false, error: 'Плейлист не найден.' });
+        void syncTelegramDownloadsToCloud(tgId);
         return sendJson(res, 200, resAdd);
       }
 
@@ -1342,6 +1894,7 @@ function startApiServer() {
       if (u.pathname === '/api/playlists' && req.method === 'DELETE') {
         const plId = u.searchParams.get('id') || '';
         const deleted = deleteUserPlaylist(tgId, plId);
+        void syncTelegramDownloadsToCloud(tgId);
         return sendJson(res, 200, { ok: deleted });
       }
 
@@ -1352,7 +1905,7 @@ function startApiServer() {
   });
 
   server.listen(config.port, '127.0.0.1', () => {
-    console.log(`🌐 Mini App API listening on http://127.0.0.1:${config.port}`);
+    console.log(`🌐 Mini App & Ecosystem API listening on http://127.0.0.1:${config.port}`);
   });
   return server;
 }

@@ -160,7 +160,8 @@ export async function setupBotProfile(menuWebAppUrl = config.webappUrl) {
     commands: [
       { command: 'start', description: 'Главное меню и загрузчик музыки' },
       { command: 'search', description: 'Поиск музыки (YouTube / SoundCloud / StevsMedia)' },
-      { command: 'playlists', description: 'Мои плейлисты' },
+      { command: 'playlists', description: 'Мои плейлисты и скачанное' },
+      { command: 'code', description: 'Код для привязки ПК / веб-версии StevsMedia' },
       { command: 'newplaylist', description: 'Создать новый плейлист' },
       { command: 'login', description: 'Связать аккаунт StevsMedia (Gmail)' },
       { command: 'sync', description: 'Синхронизировать с StevsMedia' },

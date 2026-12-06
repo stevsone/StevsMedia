@@ -106,9 +106,27 @@ export async function fetchCloudLibrary(cloud) {
   };
 }
 
-export async function pushCloudLibrary(cloud, favorites, playlists) {
+export async function pushCloudLibrary(cloud, favorites, playlists, extraMeta = null) {
   const session = await ensureFreshCloud(cloud);
   if (!session) return { ok: false, error: 'Не выполнен вход в StevsMedia.' };
+  const cleanPl = (Array.isArray(playlists) ? playlists : []).filter(
+    (p) => p && p.id !== CLOUD_SYNC_META_ID && p.kind !== '__sync_meta__'
+  );
+  let payloadPl = cleanPl;
+  if (extraMeta && typeof extraMeta === 'object') {
+    payloadPl = [
+      ...cleanPl,
+      {
+        id: CLOUD_SYNC_META_ID,
+        kind: '__sync_meta__',
+        name: '__sync_meta__',
+        trackIds: [],
+        v: 2,
+        ...extraMeta,
+        updatedAt: Date.now(),
+      },
+    ];
+  }
   const res = await fetch(`${config.supabaseUrl}/rest/v1/user_library?on_conflict=user_id`, {
     method: 'POST',
     headers: supabaseHeaders(session.accessToken, {
@@ -117,7 +135,7 @@ export async function pushCloudLibrary(cloud, favorites, playlists) {
     body: JSON.stringify({
       user_id: session.userId,
       favorites: Array.isArray(favorites) ? favorites : [],
-      playlists: Array.isArray(playlists) ? playlists : [],
+      playlists: payloadPl,
       updated_at: new Date().toISOString(),
     }),
   });

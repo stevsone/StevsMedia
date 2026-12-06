@@ -82,15 +82,12 @@ export const WEEKLY_DISCOVERIES_ID = 'weekly-discoveries';
 export const RELEASE_RADAR_ID = 'release-radar';
 
 export function isYearRecapSeasonActive(now = new Date()): boolean {
-  const m = now.getMonth();
-  const d = now.getDate();
-  return m === 11 || (m === 0 && d === 1);
+  // Strictly December 1 (00:00) through December 31 (23:59:59)
+  return now.getMonth() === 11;
 }
 
 export function getYearRecapTargetYear(now = new Date()): number {
-  const m = now.getMonth();
-  const d = now.getDate();
-  return m === 0 && d === 1 ? now.getFullYear() - 1 : now.getFullYear();
+  return now.getFullYear();
 }
 
 export const ARTIST_PROFILES: Record<string, ArtistProfile> = {

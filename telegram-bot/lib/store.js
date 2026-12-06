@@ -4,11 +4,16 @@ import path from 'node:path';
 import { config } from './env.js';
 
 const DB_PATH = path.join(config.dataDir, 'db.json');
+const AUDIO_STORE_DIR = path.join(config.dataDir, 'audio');
+const MAX_AUDIO_STORE_BYTES = 350 * 1024 * 1024; // 350 MB LRU cap for playable Telegram downloads
+
+fs.mkdirSync(AUDIO_STORE_DIR, { recursive: true });
 
 const defaultDb = () => ({
   users: {},
   fileCache: {},
   callbacks: {},
+  linkCodes: {},
 });
 
 let db = loadDb();
@@ -22,6 +27,7 @@ function loadDb() {
         users: parsed.users && typeof parsed.users === 'object' ? parsed.users : {},
         fileCache: parsed.fileCache && typeof parsed.fileCache === 'object' ? parsed.fileCache : {},
         callbacks: parsed.callbacks && typeof parsed.callbacks === 'object' ? parsed.callbacks : {},
+        linkCodes: parsed.linkCodes && typeof parsed.linkCodes === 'object' ? parsed.linkCodes : {},
       };
     }
   } catch (err) {
@@ -33,6 +39,7 @@ function loadDb() {
 export function flushDbNow() {
   try {
     pruneOldCallbacks();
+    pruneExpiredLinkCodes();
     const tmp = `${DB_PATH}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(db, null, 2), 'utf8');
     fs.renameSync(tmp, DB_PATH);
@@ -56,6 +63,13 @@ function pruneOldCallbacks() {
   db.callbacks = Object.fromEntries(entries.slice(0, 1800));
 }
 
+function pruneExpiredLinkCodes() {
+  const now = Date.now();
+  for (const [code, rec] of Object.entries(db.linkCodes || {})) {
+    if (!rec || Number(rec.expiresAt || 0) < now) delete db.linkCodes[code];
+  }
+}
+
 export function getUser(tgId, tgUser = null) {
   const key = String(tgId);
   if (!db.users[key]) {
@@ -64,17 +78,26 @@ export function getUser(tgId, tgUser = null) {
       firstName: tgUser?.first_name || '',
       username: tgUser?.username || '',
       createdAt: Date.now(),
+      accentColor: '#e4e4e7',
       cloud: null, // { email, userId, accessToken, refreshToken, expiresAt }
       cloudFavorites: [],
       cloudPlaylists: [],
+      followedArtists: [],
       playlists: [], // bot playlists: [{ id, name, createdAt, tracks: [...] }]
-      downloads: [], // [{ title, artist, source, duration, ts, url, catalogId }]
-      pending: null, // { action, payload }
+      telegramDownloads: [], // auto-playlist «Скачанное в Telegram»
+      downloads: [], // full history for Year Recap
+      pending: null,
     };
     scheduleSave();
-  } else if (tgUser) {
-    if (tgUser.first_name) db.users[key].firstName = tgUser.first_name;
-    if (tgUser.username) db.users[key].username = tgUser.username;
+  } else {
+    const u = db.users[key];
+    if (!Array.isArray(u.telegramDownloads)) u.telegramDownloads = [];
+    if (!Array.isArray(u.followedArtists)) u.followedArtists = [];
+    if (!u.accentColor) u.accentColor = '#e4e4e7';
+    if (tgUser) {
+      if (tgUser.first_name) u.firstName = tgUser.first_name;
+      if (tgUser.username) u.username = tgUser.username;
+    }
   }
   return db.users[key];
 }
@@ -85,21 +108,149 @@ export function setPending(tgId, pending) {
   scheduleSave();
 }
 
+export function setUserAccentColor(tgId, hex) {
+  if (!/^#[0-9a-f]{6}$/i.test(String(hex || ''))) return;
+  const user = getUser(tgId);
+  user.accentColor = String(hex).toLowerCase();
+  scheduleSave();
+}
+
+export function findUserByCloudUserId(cloudUserId) {
+  const target = String(cloudUserId || '').trim();
+  if (!target) return null;
+  for (const user of Object.values(db.users || {})) {
+    if (user?.cloud?.userId && String(user.cloud.userId) === target) {
+      return user;
+    }
+  }
+  return null;
+}
+
+// Persist an MP3 copy in data/audio/ with LRU pruning so Mini App & Desktop can stream it!
+export function storePlayableAudioCopy(sourceKey, mp3Path) {
+  if (!sourceKey || !mp3Path || !fs.existsSync(mp3Path)) return '';
+  try {
+    const safeId = crypto.createHash('sha1').update(String(sourceKey)).digest('hex').slice(0, 16);
+    const dest = path.join(AUDIO_STORE_DIR, `${safeId}.mp3`);
+    if (!fs.existsSync(dest)) {
+      fs.copyFileSync(mp3Path, dest);
+      pruneAudioStoreLru();
+    } else {
+      const now = new Date();
+      try { fs.utimesSync(dest, now, now); } catch {}
+    }
+    return safeId;
+  } catch {
+    return '';
+  }
+}
+
+export function getPlayableAudioPath(audioId) {
+  const clean = String(audioId || '').replace(/[^a-f0-9]/gi, '');
+  if (!clean || clean.length < 8) return '';
+  const p = path.join(AUDIO_STORE_DIR, `${clean}.mp3`);
+  return fs.existsSync(p) ? p : '';
+}
+
+function pruneAudioStoreLru() {
+  try {
+    const files = fs
+      .readdirSync(AUDIO_STORE_DIR)
+      .filter((f) => f.endsWith('.mp3'))
+      .map((f) => {
+        const full = path.join(AUDIO_STORE_DIR, f);
+        const st = fs.statSync(full);
+        return { full, size: st.size, mtime: st.mtimeMs };
+      })
+      .sort((a, b) => a.mtime - b.mtime);
+
+    let total = files.reduce((s, f) => s + f.size, 0);
+    for (const f of files) {
+      if (total <= MAX_AUDIO_STORE_BYTES) break;
+      try {
+        fs.unlinkSync(f.full);
+        total -= f.size;
+      } catch {}
+    }
+  } catch {}
+}
+
 export function recordDownload(tgId, entry) {
   const user = getUser(tgId);
-  user.downloads.unshift({
+  const now = Date.now();
+  const trackId =
+    entry.catalogId ||
+    `tg-${crypto.createHash('sha1').update(String(entry.sourceKey || entry.url || `${entry.title}:${entry.artist}`)).digest('hex').slice(0, 12)}`;
+
+  const item = {
+    id: trackId,
     title: String(entry.title || 'Трек'),
     artist: String(entry.artist || 'StevsMedia'),
+    album: String(entry.album || ''),
     source: String(entry.source || 'catalog'),
     duration: Math.round(Number(entry.duration) || 0),
     url: entry.url || '',
     catalogId: entry.catalogId || '',
-    ts: Date.now(),
-  });
-  if (user.downloads.length > 1200) {
-    user.downloads = user.downloads.slice(0, 1200);
+    thumbUrl: entry.thumbUrl || '',
+    fileId: entry.fileId || '',
+    audioId: entry.audioId || '',
+    ts: now,
+  };
+
+  user.downloads.unshift(item);
+  if (user.downloads.length > 1500) {
+    user.downloads = user.downloads.slice(0, 1500);
   }
+
+  // Upsert into auto-playlist «Скачанное в Telegram» (newest first, zero duplicates)
+  user.telegramDownloads = [
+    item,
+    ...(user.telegramDownloads || []).filter((x) => x.id !== item.id && (!item.url || x.url !== item.url)),
+  ].slice(0, 200);
+
   scheduleSave();
+  return item;
+}
+
+// 1-time 6-digit link code (/code) for linking Telegram <-> Desktop/Web StevsMedia
+export function createLinkCode(tgId, tgUser = null) {
+  const user = getUser(tgId, tgUser);
+  pruneExpiredLinkCodes();
+  // Remove any previous unused code for this user
+  for (const [k, v] of Object.entries(db.linkCodes)) {
+    if (String(v?.tgId) === String(user.id)) delete db.linkCodes[k];
+  }
+  let code = '';
+  for (let i = 0; i < 20; i++) {
+    const candidate = String(crypto.randomInt(100000, 999999));
+    if (!db.linkCodes[candidate]) {
+      code = candidate;
+      break;
+    }
+  }
+  const expiresAt = Date.now() + 10 * 60 * 1000;
+  db.linkCodes[code] = {
+    tgId: user.id,
+    username: user.username || '',
+    firstName: user.firstName || '',
+    expiresAt,
+  };
+  scheduleSave();
+  return { code, expiresAt };
+}
+
+export function consumeLinkCode(rawCode) {
+  pruneExpiredLinkCodes();
+  const clean = String(rawCode || '').replace(/\D+/g, '');
+  if (clean.length !== 6) return null;
+  const rec = db.linkCodes[clean];
+  if (!rec || Number(rec.expiresAt || 0) < Date.now()) {
+    delete db.linkCodes[clean];
+    return null;
+  }
+  delete db.linkCodes[clean];
+  scheduleSave();
+  return rec;
 }
 
 export function createUserPlaylist(tgId, name, initialTracks = []) {
@@ -132,7 +283,9 @@ export function addTrackToUserPlaylist(tgId, playlistId, track) {
     source: String(track.source || 'url'),
     url: track.url || '',
     catalogId: track.catalogId || '',
+    thumbUrl: track.thumbUrl || '',
     fileId: track.fileId || '',
+    audioId: track.audioId || '',
   });
   scheduleSave();
   return { ok: true, duplicate: false, playlist: pl };
@@ -170,10 +323,15 @@ export function getCallbackPayload(token) {
   return db.callbacks[String(token)] || null;
 }
 
+export function isNewYearRecapSeason(now = new Date()) {
+  // Strictly December 1 (00:00) through December 31 (23:59:59)
+  return now.getMonth() === 11;
+}
+
 export function computeYearWrapped(tgId) {
   const user = getUser(tgId);
   const now = new Date();
-  const year = now.getMonth() === 0 && now.getDate() === 1 ? now.getFullYear() - 1 : now.getFullYear();
+  const year = now.getFullYear();
   const startOfYear = new Date(year, 0, 1).getTime();
   const list = (user.downloads || []).filter((d) => Number(d.ts) >= startOfYear);
   const artistCounts = new Map();
@@ -192,13 +350,21 @@ export function computeYearWrapped(tgId) {
 
   const topArtists = [...artistCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
   const topTracks = [...trackCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const vibe = topArtists[0]?.[0]?.toLowerCase().includes('qmiir')
+    ? 'Ночной Phonk & Funk'
+    : topArtists[0]?.[0]?.toLowerCase().includes('bones')
+      ? 'TeamSESH Underground'
+      : 'Ночной ритм';
+
   return {
     year,
+    seasonActive: isNewYearRecapSeason(now),
     totalDownloads: list.length,
     totalMinutes: totalSec > 0 ? Math.max(1, Math.round(totalSec / 60)) : 0,
     topArtists,
     topTracks,
     sources: Object.fromEntries(sourceCounts.entries()),
+    vibe,
     playlistsCount: (user.playlists?.length || 0) + (user.cloudPlaylists?.length || 0),
     cloudFavoritesCount: user.cloudFavorites?.length || 0,
   };

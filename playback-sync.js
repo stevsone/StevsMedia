@@ -8,6 +8,10 @@
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const DEVICE_ID_KEY = 'stevsmedia-connect-device-id-v2';
+  const EXCLUSIVE_CHANNEL = 'stevsmedia-exclusive-playback-v1';
+  const EXCLUSIVE_STORAGE_KEY = 'stevsmedia-exclusive-playback-claim-v1';
+  const BOT_API_URL_KEY = 'stevsmedia-tg-api-url-v1';
+  const LINKED_TG_KEY = 'stevsmedia-linked-tg-v1';
 
   function genId(prefix = 'cmd') {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -64,12 +68,14 @@
         try { localStorage.setItem(DEVICE_ID_KEY, stored); } catch {}
       }
       this.deviceId = stored;
+      this.sessionId = genId('tab'); // Unique per tab/window — prevents same-browser double audio!
       const info = detectDeviceInfo();
       this.kind = info.kind;
       this.label = info.label;
 
       this.activeDeviceId = this.deviceId;
       this.remoteState = null;
+      this.foreignSession = null; // Non-null when paused by another tab or SSE device
       this.onlineDevices = [];
       this.lastHandledCommandId = '';
       this.lastSentCommandId = '';
@@ -77,6 +83,12 @@
       this.lastPushAt = 0;
       this.lastLocalClaimAt = 0;
       this.lastAuth = null;
+
+      this.bc = null;
+      this.sse = null;
+      this.sseAccountKey = '';
+      this.botApiReachable = false;
+      this.botApiCheckedAt = 0;
 
       this.ws = null;
       this.wsHeartbeat = null;
@@ -87,7 +99,14 @@
       this.remoteTickTimer = null;
       this.runningForUserId = null;
 
-      window.addEventListener('stevsmedia:auth-changed', () => this.reconcileAuth());
+      this.initExclusiveChannel();
+      window.addEventListener('stevsmedia:auth-changed', () => {
+        this.reconcileAuth();
+        void this.reconcileBotSse();
+      });
+      window.addEventListener('stevsmedia:telegram-linked', () => {
+        void this.reconcileBotSse(true);
+      });
       document.addEventListener('visibilitychange', () => {
         if (!document.hidden && this.runningForUserId) {
           void this.sendPresence();
@@ -99,7 +118,176 @@
       setTimeout(() => {
         this.bindUI();
         this.reconcileAuth();
+        void this.reconcileBotSse();
       }, 150);
+    }
+
+    getBotApiUrl() {
+      try {
+        const saved = localStorage.getItem(BOT_API_URL_KEY) || '';
+        if (saved && /^https?:\/\//i.test(saved)) return saved.replace(/\/+$/, '');
+      } catch {}
+      // Auto-probe localhost bot only in Electron Desktop or localhost web dev
+      const isLocalOrigin = Boolean(window.stevsmediaDesktop) || /^(127\.0\.0\.1|localhost)$/i.test(location.hostname || '');
+      return isLocalOrigin ? 'http://127.0.0.1:4380' : '';
+    }
+
+    getAccountKeys() {
+      const keys = [];
+      const auth = this.getAuth();
+      if (auth?.userId) keys.push(`sb:${auth.userId}`);
+      try {
+        const linked = JSON.parse(localStorage.getItem(LINKED_TG_KEY) || 'null');
+        if (linked?.id) keys.push(`tg:${linked.id}`);
+      } catch {}
+      if (!keys.length) keys.push('default');
+      return keys;
+    }
+
+    initExclusiveChannel() {
+      try {
+        if (typeof BroadcastChannel !== 'undefined') {
+          this.bc = new BroadcastChannel(EXCLUSIVE_CHANNEL);
+          this.bc.onmessage = (ev) => {
+            if (ev?.data?.type === 'playback_claim') {
+              this.handleForeignClaim(ev.data);
+            }
+          };
+        }
+      } catch {}
+      window.addEventListener('storage', (ev) => {
+        if (ev.key !== EXCLUSIVE_STORAGE_KEY || !ev.newValue) return;
+        try {
+          const payload = JSON.parse(ev.newValue);
+          if (payload?.type === 'playback_claim') {
+            this.handleForeignClaim(payload);
+          }
+        } catch {}
+      });
+    }
+
+    async reconcileBotSse(force = false) {
+      const apiUrl = this.getBotApiUrl();
+      if (!apiUrl) {
+        if (this.sse) {
+          try { this.sse.close(); } catch {}
+          this.sse = null;
+        }
+        return;
+      }
+      const primaryKey = this.getAccountKeys()[0] || 'default';
+      if (!force && this.sse && this.sseAccountKey === primaryKey) return;
+
+      // Probe health silently first so we don't spam EventSource errors if local bot isn't running
+      if (!this.botApiReachable || force || Date.now() - this.botApiCheckedAt > 60000) {
+        this.botApiCheckedAt = Date.now();
+        try {
+          const ctrl = new AbortController();
+          const t = setTimeout(() => ctrl.abort(), 1600);
+          const res = await fetch(`${apiUrl}/api/health`, { signal: ctrl.signal });
+          clearTimeout(t);
+          this.botApiReachable = res.ok;
+        } catch {
+          this.botApiReachable = false;
+          return;
+        }
+      }
+      if (!this.botApiReachable) return;
+
+      if (this.sse) {
+        try { this.sse.close(); } catch {}
+        this.sse = null;
+      }
+      try {
+        this.sseAccountKey = primaryKey;
+        const url = `${apiUrl}/api/events?account=${encodeURIComponent(primaryKey)}&sessionId=${encodeURIComponent(this.sessionId)}&deviceId=${encodeURIComponent(this.deviceId)}`;
+        const es = new EventSource(url);
+        this.sse = es;
+        es.addEventListener('playback_claim', (ev) => {
+          try {
+            const payload = JSON.parse(ev.data);
+            this.handleForeignClaim(payload);
+          } catch {}
+        });
+        es.addEventListener('library_updated', () => {
+          window.dispatchEvent(new CustomEvent('stevsmedia:telegram-library-updated'));
+        });
+        es.onerror = () => {
+          try { es.close(); } catch {}
+          if (this.sse === es) this.sse = null;
+          this.botApiReachable = false;
+        };
+      } catch {}
+    }
+
+    forceSilenceAllLocalAudio() {
+      try {
+        window.stevsPlayerApi?.pauseLocal?.();
+      } catch {}
+      try {
+        document.querySelectorAll('audio').forEach((el) => {
+          if (!el.paused) el.pause();
+        });
+      } catch {}
+    }
+
+    handleForeignClaim(claim) {
+      if (!claim || !claim.sessionId || claim.sessionId === this.sessionId) return;
+      const claimTs = Number(claim.ts) || Date.now();
+      if (claimTs < this.lastLocalClaimAt - 80) return;
+
+      const wasPlaying = Array.from(document.querySelectorAll('audio')).some((el) => !el.paused);
+      this.forceSilenceAllLocalAudio();
+      this.foreignSession = {
+        sessionId: claim.sessionId,
+        deviceId: claim.deviceId || '',
+        deviceLabel: claim.deviceLabel || 'Другое устройство',
+        title: claim.title || '',
+        ts: claimTs
+      };
+      this.renderConnectUI();
+      if (wasPlaying && typeof toast === 'function') {
+        toast('Воспроизведение на другом устройстве');
+      }
+    }
+
+    broadcastExclusiveClaim(meta = {}) {
+      const now = Date.now();
+      this.lastLocalClaimAt = now;
+      this.foreignSession = null;
+      const snap = window.stevsPlayerApi?.getSnapshot?.() || {};
+      const payload = {
+        type: 'playback_claim',
+        sessionId: this.sessionId,
+        deviceId: this.deviceId,
+        deviceLabel: this.label,
+        trackId: meta.trackId || snap.track?.id || '',
+        title: meta.title || snap.track?.title || '',
+        artist: meta.artist || snap.track?.artist || '',
+        ts: now
+      };
+      try { this.bc?.postMessage(payload); } catch {}
+      try { localStorage.setItem(EXCLUSIVE_STORAGE_KEY, JSON.stringify(payload)); } catch {}
+
+      const apiUrl = this.getBotApiUrl();
+      if (apiUrl && this.botApiReachable) {
+        fetch(`${apiUrl}/api/playback-claim`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...payload, accountKeys: this.getAccountKeys() })
+        }).catch(() => {});
+      }
+      this.renderConnectUI();
+    }
+
+    takeOverLocalSession() {
+      this.foreignSession = null;
+      this.claimLocalPlayback();
+      const api = window.stevsPlayerApi;
+      if (api) {
+        api.resumeLocal();
+      }
+      this.renderConnectUI();
     }
 
     getAuth() {
@@ -335,6 +523,7 @@
     claimLocalPlayback() {
       this.activeDeviceId = this.deviceId;
       this.lastLocalClaimAt = Date.now();
+      this.foreignSession = null;
       if (this.remoteState) {
         this.remoteState = {
           ...this.remoteState,
@@ -343,6 +532,7 @@
           active_device_kind: this.kind
         };
       }
+      this.broadcastExclusiveClaim();
       this.renderConnectUI();
     }
 
@@ -439,10 +629,13 @@
         return;
       }
 
-      // CASE 2: ANOTHER device (e.g. iPhone!) is the active player -> stop local audio & mirror UI!
-      const snap = api.getSnapshot();
-      if (snap.isPlaying) {
-        api.pauseLocal();
+      // CASE 2: ANOTHER device (e.g. iPhone / Mini App / another PC!) is the active player -> stop local audio & mirror UI!
+      const wasLocalPlaying = Array.from(document.querySelectorAll('audio')).some((el) => !el.paused);
+      if (row.is_playing || wasLocalPlaying) {
+        this.forceSilenceAllLocalAudio();
+        if (wasLocalPlaying && row.is_playing && typeof toast === 'function') {
+          toast('Воспроизведение на другом устройстве');
+        }
       }
       api.mirrorRemote({
         ...row,
@@ -709,25 +902,33 @@
       const statusPill = $('#connectStatusPill');
 
       const remote = this.isRemoteControlling();
-      const activeLabel = this.remoteState?.active_device_label || 'Другое устройство';
+      const hasForeign = Boolean(this.foreignSession && !remote);
+      const showNotice = remote || hasForeign;
+      const activeLabel = remote
+        ? (this.remoteState?.active_device_label || 'Другое устройство')
+        : (this.foreignSession?.deviceLabel || 'Другая вкладка');
 
       if (btn) {
-        btn.classList.toggle('connect-remote-active', remote);
-        btn.classList.toggle('selected', remote);
+        btn.classList.toggle('connect-remote-active', showNotice);
+        btn.classList.toggle('selected', showNotice);
       }
 
       if (strip) {
-        strip.hidden = !remote;
-        if (remote && stripText) {
-          stripText.textContent = this.remoteState?.is_playing
-            ? `Воспроизводится на: ${activeLabel}`
-            : `Подключено к: ${activeLabel} (пауза)`;
+        strip.hidden = !showNotice;
+        if (showNotice && stripText) {
+          if (hasForeign || this.remoteState?.is_playing) {
+            stripText.textContent = `Воспроизведение на другом устройстве · ${activeLabel}`;
+          } else {
+            stripText.textContent = `Подключено к: ${activeLabel} (пауза)`;
+          }
         }
       }
 
       if (banner) {
-        banner.hidden = !remote;
-        if (remote) banner.textContent = `Connect · ${activeLabel}`;
+        banner.hidden = !showNotice;
+        if (showNotice) {
+          banner.textContent = hasForeign ? 'Воспроизведение на другом устройстве' : `Connect · ${activeLabel}`;
+        }
       }
 
       if (statusPill) {
@@ -819,7 +1020,20 @@
       }
 
       $('#connectTakeOverBtn')?.addEventListener('click', () => {
-        void this.transferTo(this.deviceId, { forcePlay: true });
+        if (this.isRemoteControlling()) {
+          void this.transferTo(this.deviceId, { forcePlay: true });
+        } else {
+          this.takeOverLocalSession();
+        }
+      });
+
+      // Hook native <audio> play events directly so EVERY local play enforces single-device exclusivity
+      document.querySelectorAll('audio').forEach((el) => {
+        if (el.dataset.exclusiveHooked === '1') return;
+        el.dataset.exclusiveHooked = '1';
+        el.addEventListener('play', () => {
+          this.broadcastExclusiveClaim();
+        });
       });
 
       this.renderConnectUI();

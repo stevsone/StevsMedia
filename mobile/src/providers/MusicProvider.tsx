@@ -430,6 +430,8 @@ export function MusicProvider({ children }: PropsWithChildren) {
 
   // Persistent mobile device identity for real StevsMedia Connect
   const [localDeviceId, setLocalDeviceId] = useState<string>(() => genId('mob'));
+  const tabSessionIdRef = useRef<string>(genId('mobtab'));
+  const exclusiveChannelRef = useRef<BroadcastChannel | null>(null);
   const localDeviceLabel = useMemo(() => detectMobileLabel(), []);
   const [onlineDeviceRows, setOnlineDeviceRows] = useState<UserDeviceRow[]>([]);
   const [remoteState, setRemoteState] = useState<RemotePlaybackRow | null>(null);
@@ -938,8 +940,78 @@ export function MusicProvider({ children }: PropsWithChildren) {
   }, [favorites, playlists, followedArtists, savedReleaseKeys, hiddenTracks, userId, cloudReady, allTracks]);
 
   // =========================================================================
-  // REAL CROSS-DEVICE STEVSMEDIA CONNECT (Supabase Realtime + REST fallback)
+  // REAL CROSS-DEVICE STEVSMEDIA CONNECT (Supabase Realtime + BroadcastChannel)
   // =========================================================================
+  const broadcastExclusiveWebClaim = useCallback(
+    (trackMeta?: { id?: string; title?: string; artist?: string }) => {
+      if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+      const payload = {
+        type: 'playback_claim',
+        sessionId: tabSessionIdRef.current,
+        deviceId: localDeviceIdRef.current,
+        deviceLabel: localDeviceLabel,
+        trackId: trackMeta?.id || currentRef.current?.id || '',
+        title: trackMeta?.title || currentRef.current?.title || '',
+        artist: trackMeta?.artist || currentRef.current?.artist || '',
+        ts: Date.now(),
+      };
+      try {
+        exclusiveChannelRef.current?.postMessage(payload);
+      } catch {}
+      try {
+        window.localStorage?.setItem('stevsmedia-exclusive-playback-claim-v1', JSON.stringify(payload));
+      } catch {}
+    },
+    [localDeviceLabel]
+  );
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const handleForeignClaim = (claim: { sessionId?: string; ts?: number }) => {
+      if (!claim || !claim.sessionId || claim.sessionId === tabSessionIdRef.current) return;
+      if ((Number(claim.ts) || Date.now()) < lastLocalClaimAtRef.current - 80) return;
+      const wasPlaying = Boolean(statusRef.current.playing);
+      try {
+        player.pause();
+      } catch {}
+      try {
+        document.querySelectorAll('audio').forEach((el) => {
+          if (!el.paused) el.pause();
+        });
+      } catch {}
+      if (wasPlaying) {
+        showToast('Воспроизведение на другом устройстве');
+      }
+    };
+
+    let bc: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        bc = new BroadcastChannel('stevsmedia-exclusive-playback-v1');
+        exclusiveChannelRef.current = bc;
+        bc.onmessage = (ev) => {
+          if (ev?.data?.type === 'playback_claim') handleForeignClaim(ev.data);
+        };
+      }
+    } catch {}
+
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key !== 'stevsmedia-exclusive-playback-claim-v1' || !ev.newValue) return;
+      try {
+        const parsed = JSON.parse(ev.newValue);
+        if (parsed?.type === 'playback_claim') handleForeignClaim(parsed);
+      } catch {}
+    };
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      try {
+        bc?.close();
+      } catch {}
+      if (exclusiveChannelRef.current === bc) exclusiveChannelRef.current = null;
+    };
+  }, [player, showToast]);
+
   const claimLocalPlayback = useCallback(() => {
     const devId = localDeviceIdRef.current;
     lastLocalClaimAtRef.current = Date.now();
@@ -954,7 +1026,8 @@ export function MusicProvider({ children }: PropsWithChildren) {
           }
         : prev
     );
-  }, [localDeviceLabel]);
+    broadcastExclusiveWebClaim();
+  }, [localDeviceLabel, broadcastExclusiveWebClaim]);
 
   const pushLocalPlayback = useCallback(
     async (
@@ -1888,10 +1961,14 @@ export function MusicProvider({ children }: PropsWithChildren) {
       }
 
       // CASE 2: ANOTHER device (MacBook / Web / other phone) is active -> stop local audio & mirror!
-      if (statusRef.current.playing) {
+      const wasPlayingLocally = Boolean(statusRef.current.playing);
+      if (row.is_playing || wasPlayingLocally) {
         try {
           player.pause();
         } catch {}
+        if (wasPlayingLocally && row.is_playing) {
+          showToast('Воспроизведение на другом устройстве');
+        }
       }
       if (row.track_id) {
         setCurrentId(row.track_id);
