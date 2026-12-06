@@ -857,6 +857,14 @@ html, body {
   color: #ffffff;
 }
 
+.tg-profile-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  display: block;
+}
+
 .tg-avatar-cam {
   position: absolute;
   right: -2px;
@@ -930,10 +938,10 @@ html, body {
   flex-shrink: 0;
 }
 
-/* 4-Column Stats Bar (Photo 4) */
+/* 3-Column Stats Bar */
 .tg-stats-strip {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
   padding: 12px 8px;
   border-radius: 18px;
@@ -992,11 +1000,11 @@ html, body {
   font-weight: 700;
 }
 
-/* 4 Quick Action Tiles (Photo 4) */
+/* 2 Clean Quick Action Tiles (Загрузки + Язык) */
 .tg-quick-tiles {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 
 .tg-qtile {

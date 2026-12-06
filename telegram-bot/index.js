@@ -149,7 +149,11 @@ let liveApiUrl = config.apiPublicUrl || '';
 let tunnelChild = null;
 let tunnelRenewTimer = null;
 let tunnelRestartTimer = null;
+let tunnelWatchdogTimer = null;
+let tunnelBusy = false;
 let shuttingDown = false;
+const AVATAR_CACHE_DIR = path.join(config.dataDir, 'avatars');
+fs.mkdirSync(AVATAR_CACHE_DIR, { recursive: true });
 
 function buildWebAppUrl(params = {}) {
   const u = new URL(config.webappUrl);
@@ -243,7 +247,7 @@ function spawnPinggyTunnel() {
         }
         finish('');
       });
-      setTimeout(() => finish(liveApiUrl), 10000);
+      setTimeout(() => finish(liveApiUrl), 20000);
     } catch {
       finish('');
     }
@@ -304,27 +308,56 @@ async function startQuickTunnel() {
     return liveApiUrl;
   }
   if (!config.autoTunnel) return liveApiUrl;
-  try { tunnelChild?.kill('SIGTERM'); } catch {}
-  tunnelChild = null;
-  liveApiUrl = '';
+  ensureTunnelWatchdog();
+  if (tunnelBusy) return liveApiUrl;
+  tunnelBusy = true;
+  try {
+    try { tunnelChild?.kill('SIGTERM'); } catch {}
+    tunnelChild = null;
+    liveApiUrl = '';
 
-  // Primary: Pinggy over port 443 (connects in ~2s even when UDP/7844 is blocked!)
-  const pinggyUrl = await spawnPinggyTunnel();
-  if (pinggyUrl) {
-    // Free Pinggy sessions last 60m -> gracefully rotate at 52m to guarantee 0s downtime
-    clearTimeout(tunnelRenewTimer);
-    tunnelRenewTimer = setTimeout(() => {
-      if (!shuttingDown && !config.apiPublicUrl) {
-        console.log('🔄 Rotating Pinggy HTTPS tunnel before 60m session expiry…');
-        void startQuickTunnel().catch(() => {});
-      }
-    }, 52 * 60 * 1000);
-    tunnelRenewTimer.unref?.();
-    return pinggyUrl;
+    // Primary: Pinggy over port 443 (connects in ~2-6s even when UDP/7844 is blocked!)
+    const pinggyUrl = await spawnPinggyTunnel();
+    if (pinggyUrl) {
+      clearTimeout(tunnelRenewTimer);
+      tunnelRenewTimer = setTimeout(() => {
+        if (!shuttingDown && !config.apiPublicUrl) {
+          console.log('🔄 Rotating Pinggy HTTPS tunnel before 60m session expiry…');
+          void startQuickTunnel().catch(() => {});
+        }
+      }, 52 * 60 * 1000);
+      tunnelRenewTimer.unref?.();
+      return pinggyUrl;
+    }
+
+    // Kill timed-out ssh before fallback
+    try { tunnelChild?.kill('SIGTERM'); } catch {}
+    tunnelChild = null;
+
+    // Fallback: Cloudflared quick tunnel
+    return await spawnCloudflaredTunnel();
+  } finally {
+    tunnelBusy = false;
   }
+}
 
-  // Fallback: Cloudflared quick tunnel
-  return await spawnCloudflaredTunnel();
+// Active 90-second watchdog: recovers immediately after MacBook sleep/wake or network drop!
+function ensureTunnelWatchdog() {
+  if (tunnelWatchdogTimer || config.apiPublicUrl || !config.autoTunnel) return;
+  tunnelWatchdogTimer = setInterval(async () => {
+    if (shuttingDown || tunnelBusy) return;
+    if (!liveApiUrl) {
+      console.log('🩺 Tunnel watchdog: no active URL -> reconnecting…');
+      void startQuickTunnel().catch(() => {});
+      return;
+    }
+    const ok = await verifyPublicHealth(liveApiUrl);
+    if (!ok) {
+      console.log(`🩺 Tunnel watchdog: ${liveApiUrl} unreachable -> rotating tunnel…`);
+      void startQuickTunnel().catch(() => {});
+    }
+  }, 90 * 1000);
+  tunnelWatchdogTimer.unref?.();
 }
 
 // ---------------------------------------------------------------------------
@@ -1957,6 +1990,42 @@ function startApiServer() {
       return serveAudioFile(req, res, audioId);
     }
 
+    // Real Telegram User Profile Photo Proxy (Photo 1: automatic Telegram avatar in Mini App!)
+    if (u.pathname.startsWith('/api/tg-avatar/') && req.method === 'GET') {
+      const rawId = u.pathname.slice('/api/tg-avatar/'.length).replace(/\.jpe?g$/i, '');
+      if (!/^\d{4,16}$/.test(rawId)) {
+        res.writeHead(404, { 'Access-Control-Allow-Origin': '*' });
+        res.end();
+        return;
+      }
+      const cachePath = path.join(AVATAR_CACHE_DIR, `${rawId}.jpg`);
+      try {
+        const fresh = fs.existsSync(cachePath) && Date.now() - fs.statSync(cachePath).mtimeMs < 12 * 3600 * 1000;
+        if (!fresh) {
+          const photos = await callApi('getUserProfilePhotos', { user_id: Number(rawId), limit: 1 });
+          const firstSet = Array.isArray(photos?.photos) && photos.photos[0] ? photos.photos[0] : null;
+          const best = firstSet ? firstSet[Math.min(1, firstSet.length - 1)] || firstSet[0] : null;
+          if (best?.file_id) {
+            await downloadTelegramFile(best.file_id, cachePath);
+          }
+        }
+        if (fs.existsSync(cachePath) && fs.statSync(cachePath).size > 200) {
+          const buf = fs.readFileSync(cachePath);
+          res.writeHead(200, {
+            'Content-Type': 'image/jpeg',
+            'Content-Length': buf.length,
+            'Cache-Control': 'public, max-age=3600',
+            'Access-Control-Allow-Origin': '*',
+          });
+          res.end(buf);
+          return;
+        }
+      } catch {}
+      res.writeHead(404, { 'Access-Control-Allow-Origin': '*' });
+      res.end();
+      return;
+    }
+
     // Real-time SSE channel for exclusive single-device playback & sync notifications
     if (u.pathname === '/api/events' && req.method === 'GET') {
       const accountKey = u.searchParams.get('account') || 'default';
@@ -2588,7 +2657,9 @@ async function main() {
 
   // Start automatic Cloudflare HTTPS tunnel so Telegram Mini App gets LIVE YouTube/SoundCloud search & direct chat delivery!
   const tunnelUrl = await startQuickTunnel();
-  await setupBotProfile(buildWebAppUrl({ tab: 'search' }));
+  await setupBotProfile(buildWebAppUrl({ tab: 'search' })).catch((e) =>
+    console.warn('[bot] setupBotProfile retry later:', e.message)
+  );
   console.log(`✨ Menu button configured -> ${buildWebAppUrl({ tab: 'search' })}`);
   if (!tunnelUrl) {
     console.log('ℹ️ Running without live HTTPS tunnel (Mini App uses instant Telegram deep-link fallback).');
@@ -2599,6 +2670,7 @@ async function main() {
     polling = false;
     clearTimeout(tunnelRenewTimer);
     clearTimeout(tunnelRestartTimer);
+    clearInterval(tunnelWatchdogTimer);
     flushDbNow();
     releaseSingleInstanceLock();
     try {
