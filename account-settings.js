@@ -696,14 +696,226 @@
     toast(`С возвращением, ${userProfile.name}!`);
   }
 
+  const TOTP_STORAGE_KEY = 'stevsmedia-totp-2fa-v1';
+  let pendingTotpAccount = null;
+  let activeQrSession = null;
+  let qrPollTimer = null;
+
+  function resolveBotApiBase() {
+    try {
+      const saved = localStorage.getItem('stevsmedia-tg-api-url-v1') || '';
+      if (saved && /^https?:\/\//i.test(saved)) return saved.replace(/\/+$/, '');
+    } catch {}
+    const isLocal = Boolean(window.stevsmediaDesktop) || /^(127\.0\.0\.1|localhost)$/i.test(location.hostname || '');
+    return isLocal ? 'http://127.0.0.1:4380' : '';
+  }
+
+  function getTotpConfig() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(TOTP_STORAGE_KEY) || 'null');
+      if (raw && typeof raw === 'object') return raw;
+    } catch {}
+    return { enabled: false, secret: '', email: '', backupCodes: [] };
+  }
+
+  function saveTotpConfig(cfg) {
+    try { localStorage.setItem(TOTP_STORAGE_KEY, JSON.stringify(cfg)); } catch {}
+  }
+
+  function generateRecoveryCodes(count = 6) {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const codes = [];
+    for (let i = 0; i < count; i++) {
+      const arr = new Uint8Array(8);
+      crypto.getRandomValues(arr);
+      const raw = [...arr].map(b => chars[b % chars.length]).join('');
+      codes.push(`${raw.slice(0, 4)}-${raw.slice(4)}`);
+    }
+    return codes;
+  }
+
+  function stopQrLoginPolling() {
+    if (qrPollTimer) { clearInterval(qrPollTimer); qrPollTimer = null; }
+  }
+
+  async function ensureLiveQrLoginSession() {
+    const dlg = $('#profileDialog');
+    if (activeQrSession && activeQrSession.expiresAt > Date.now() + 15000) return;
+    stopQrLoginPolling();
+    const apiBase = resolveBotApiBase();
+    if (!apiBase) {
+      activeQrSession = {
+        token: '',
+        shortCode: 'OFFLINE',
+        qrUrl: 'https://stevsone.github.io/StevsMedia/mobile/',
+        expiresAt: Date.now() + 60000,
+        statusText: 'Открой StevsMedia на телефоне или войди через Google / Gmail'
+      };
+      const st = $('#authQrStatus');
+      const sc = $('#authQrShortCode');
+      if (st) st.textContent = activeQrSession.statusText;
+      if (sc) sc.textContent = 'MOBILE';
+      return;
+    }
+    try {
+      const devLabel = window.stevsmediaDesktop
+        ? (window.stevsmediaDesktop.platform === 'win32' ? 'Windows · StevsMedia' : 'MacBook · StevsMedia')
+        : 'Веб-плеер · StevsMedia';
+      const res = await fetch(`${apiBase}/api/qr-login/create`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceLabel: devLabel })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok || !data.token) throw new Error(data.error || `HTTP ${res.status}`);
+      activeQrSession = {
+        token: data.token,
+        shortCode: data.shortCode || '',
+        qrUrl: data.qrUrl || '',
+        expiresAt: Number(data.expiresAt) || (Date.now() + 180000),
+        statusText: 'Ожидаю сканирования QR-кода (действует 3 мин)…'
+      };
+      const frame = $('#authLiveQrFrame');
+      if (frame && typeof window.stevsGenerateQrSvg === 'function') {
+        frame.innerHTML = `${window.stevsGenerateQrSvg(activeQrSession.qrUrl, 184)}<span class="auth-qr-center-badge" aria-hidden="true"><img src="./assets/sm-logo.svg" alt=""></span>`;
+      }
+      const sc = $('#authQrShortCode');
+      if (sc) sc.textContent = activeQrSession.shortCode;
+      const st = $('#authQrStatus');
+      if (st) st.textContent = activeQrSession.statusText;
+
+      qrPollTimer = setInterval(async () => {
+        if (!dlg?.open || !activeQrSession?.token) { stopQrLoginPolling(); return; }
+        try {
+          const r = await fetch(`${apiBase}/api/qr-login/status?token=${encodeURIComponent(activeQrSession.token)}`);
+          const j = await r.json().catch(() => ({}));
+          if (j.status === 'approved' && j.session?.access_token) {
+            stopQrLoginPolling();
+            activeQrSession = null;
+            window.stevsCloudAuth?.storeSession?.(j.session);
+            applySupabaseCloudUser(j.session.user || { email: j.session.user?.email || '', user_metadata: {} });
+            void window.stevsCloudAuth?.loadLibrary?.();
+            toast('✅ Вход по QR-коду выполнен!');
+          } else if (j.status === 'expired') {
+            stopQrLoginPolling();
+            activeQrSession = null;
+            const statusEl = $('#authQrStatus');
+            if (statusEl) statusEl.textContent = 'QR-код истёк — переоткрой окно для нового кода.';
+          }
+        } catch {}
+      }, 2000);
+    } catch {
+      const st = $('#authQrStatus');
+      if (st) st.textContent = 'Войди через Google, Gmail или открой мобильное приложение';
+    }
+  }
+
+  function openTotpSetupModal() {
+    const dlg = $('#profileDialog');
+    const box = $('#accountContent');
+    if (!dlg || !box) return;
+    const legacyApp = $('#appearanceSettings');
+    const legacyUpd = $('#appUpdatesPanel');
+    if (legacyApp) legacyApp.hidden = true;
+    if (legacyUpd) legacyUpd.hidden = true;
+    const eyebrow = $('#profileDialogEyebrow');
+    if (eyebrow) eyebrow.hidden = true;
+    dlg.classList.remove('auth-modal-wide', 'auth-modal-wizard');
+
+    const cur = getTotpConfig();
+    const accountEmail = userProfile.email || window.stevsCloudAuth?.getUser?.()?.email || 'user@stevsmedia.app';
+
+    if (cur.enabled && cur.secret) {
+      box.innerHTML = `
+        <div class="st-totp-modal-card">
+          <p class="eyebrow">GOOGLE AUTHENTICATOR · 2FA</p>
+          <h2 style="margin:0;">Двухфакторная защита включена</h2>
+          <p class="auth-sub" style="margin:0;">Твой аккаунт защищён одноразовыми 6-значными кодами Google Authenticator (RFC 6238).</p>
+          ${Array.isArray(cur.backupCodes) && cur.backupCodes.length ? `
+            <div>
+              <p class="auth-field-label" style="margin-bottom:8px;">Резервные коды восстановления (сохрани в надёжном месте):</p>
+              <div class="st-totp-recovery-grid">${cur.backupCodes.map(c => `<code>${esc(c)}</code>`).join('')}</div>
+            </div>` : ''}
+          <form id="stTotpDisableForm" class="auth-form" style="margin-top:8px;">
+            <label class="auth-field-label" for="stTotpDisableCode">Для отключения введи текущий 6-значный код:</label>
+            <input id="stTotpDisableCode" type="text" inputmode="numeric" maxlength="10" placeholder="000000" required>
+            <p class="auth-status-msg" id="stTotpModalMsg" hidden></p>
+            <button type="submit" class="auth-ghost-btn">Отключить 2FA</button>
+          </form>
+        </div>`;
+      box.querySelector('#stTotpDisableForm')?.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const code = ($('#stTotpDisableCode')?.value || '').trim().toUpperCase();
+        const msg = $('#stTotpModalMsg');
+        const ok = (await window.stevsTotp?.verify?.(cur.secret, code)) || (cur.backupCodes || []).includes(code);
+        if (!ok) {
+          if (msg) { msg.textContent = 'Неверный код Google Authenticator.'; msg.hidden = false; }
+          return;
+        }
+        saveTotpConfig({ enabled: false, secret: '', email: '', backupCodes: [] });
+        dlg.close();
+        toast('Google Authenticator (2FA) отключён');
+        if ($('#page-settings')?.classList.contains('active')) renderSettingsPage();
+      });
+      if (!dlg.open) dlg.showModal();
+      return;
+    }
+
+    const secret = window.stevsTotp?.generateSecret?.(20) || 'JBSWY3DPEHPK3PXP';
+    const otpauthUri = `otpauth://totp/StevsMedia:${encodeURIComponent(accountEmail)}?secret=${secret}&issuer=StevsMedia&algorithm=SHA1&digits=6&period=30`;
+    const qrHtml = typeof window.stevsGenerateQrSvg === 'function'
+      ? window.stevsGenerateQrSvg(otpauthUri, 196)
+      : '';
+
+    box.innerHTML = `
+      <div class="st-totp-modal-card">
+        <p class="eyebrow">GOOGLE AUTHENTICATOR · НАСТРОЙКА 2FA</p>
+        <h2 style="margin:0;">Подключить Google Authenticator</h2>
+        <p class="auth-sub" style="margin:0;">1. Открой <b>Google Authenticator</b> (или Apple Пароли / Authy) и отсканируй этот QR-код:</p>
+        <div class="st-totp-qr-wrap">${qrHtml}</div>
+        <div class="st-totp-secret-box">
+          <code>${esc(secret)}</code>
+          <button type="button" class="settings-pill-btn" id="stCopyTotpSecret">Копировать</button>
+        </div>
+        <form id="stTotpVerifyForm" class="auth-form">
+          <label class="auth-field-label" for="stTotpVerifyCode">2. Введи 6-значный код из приложения для подтверждения:</label>
+          <input id="stTotpVerifyCode" type="text" inputmode="numeric" maxlength="6" placeholder="000000" style="text-align:center;letter-spacing:6px;font-size:18px;font-weight:800;" required>
+          <p class="auth-status-msg" id="stTotpModalMsg" hidden></p>
+          <button type="submit" class="auth-primary-btn">Включить защиту 2FA</button>
+        </form>
+      </div>`;
+
+    box.querySelector('#stCopyTotpSecret')?.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(secret); toast('Ключ 2FA скопирован'); } catch {}
+    });
+    box.querySelector('#stTotpVerifyForm')?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const code = ($('#stTotpVerifyCode')?.value || '').replace(/\s+/g, '');
+      const msg = $('#stTotpModalMsg');
+      const valid = await window.stevsTotp?.verify?.(secret, code);
+      if (!valid) {
+        if (msg) { msg.textContent = 'Код не совпал. Убедись, что время на телефоне синхронизировано, и введи свежие 6 цифр.'; msg.hidden = false; }
+        return;
+      }
+      const backupCodes = generateRecoveryCodes(6);
+      saveTotpConfig({ enabled: true, secret, email: accountEmail, backupCodes, enabledAt: Date.now() });
+      toast('✅ Google Authenticator (2FA) включён!');
+      if ($('#page-settings')?.classList.contains('active')) renderSettingsPage();
+      openTotpSetupModal(); // Show saved recovery codes immediately!
+    });
+    if (!dlg.open) dlg.showModal();
+  }
+
   function openAuthModal(mode = 'signin') {
     authTab = mode === 'signup' ? 'signup' : 'signin';
     authStep = 0;
     authStatusMsg = '';
     authBusy = false;
+    activeQrSession = null;
     resetDraftSignup();
     const dlg = $('#profileDialog');
     if (!dlg) return;
+    dlg.addEventListener('close', stopQrLoginPolling, { once: true });
     const legacyApp = $('#appearanceSettings');
     const legacyUpd = $('#appUpdatesPanel');
     if (legacyApp) legacyApp.hidden = true;
@@ -1226,10 +1438,58 @@
       return;
     }
 
-    /* --- STEP 0: SIGNED-IN CARD OR 2-COLUMN SPOTIFY ENTRY (Photo 2 + QR) --- */
-    const qrToken = `stevsmedia://auth?device=mac&sid=${Math.random().toString(36).slice(2, 10)}&t=${Math.floor(Date.now() / 60000)}`;
+    /* --- STEP: GOOGLE AUTHENTICATOR (TOTP 2FA) CHALLENGE ON SIGN-IN --- */
+    if (authStep === 'totp-challenge' && pendingTotpAccount) {
+      box.innerHTML = `
+        <div class="auth-wizard-shell">
+          <div class="auth-wizard-nav">
+            <button type="button" class="auth-back-chevron" id="authTotpBack" aria-label="Назад">‹</button>
+            <div class="auth-wizard-title">
+              <span class="auth-step-label">Двухфакторная защита · Google Authenticator</span>
+              <h2>Подтверждение 2FA</h2>
+            </div>
+          </div>
+          <p class="auth-sub" style="margin-bottom:14px;">Введи 6-значный код из приложения <b>Google Authenticator</b> (или одноразовый резервный код) для аккаунта <b>${esc(pendingTotpAccount.email || '')}</b>:</p>
+          <form id="smTotpChallengeForm" class="auth-form">
+            <input id="smTotpChallengeInput" type="text" inputmode="numeric" maxlength="10" autocomplete="one-time-code" placeholder="000000" style="text-align:center;letter-spacing:6px;font-size:20px;font-weight:800;" required>
+            ${authStatusMsg ? `<p class="auth-status-msg">${esc(authStatusMsg)}</p>` : ''}
+            <button type="submit" class="auth-primary-btn">Подтвердить и войти</button>
+          </form>
+        </div>`;
+      box.querySelector('#authTotpBack')?.addEventListener('click', () => {
+        pendingTotpAccount = null; authStep = 0; authStatusMsg = ''; renderAuthModal();
+      });
+      box.querySelector('#smTotpChallengeForm')?.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const raw = ($('#smTotpChallengeInput')?.value || '').trim().toUpperCase();
+        const cfg = getTotpConfig();
+        let ok = false;
+        if (cfg.secret && window.stevsTotp?.verify) {
+          ok = await window.stevsTotp.verify(cfg.secret, raw);
+        }
+        if (!ok && Array.isArray(cfg.backupCodes) && cfg.backupCodes.includes(raw)) {
+          ok = true;
+          saveTotpConfig({ ...cfg, backupCodes: cfg.backupCodes.filter(c => c !== raw) });
+        }
+        if (!ok) {
+          authStatusMsg = 'Неверный 6-значный код Google Authenticator. Проверь время на телефоне и попробуй ещё раз.';
+          renderAuthModal();
+          return;
+        }
+        const acc = pendingTotpAccount;
+        pendingTotpAccount = null;
+        authStep = 0;
+        authStatusMsg = '';
+        applySignedInAccount(acc);
+      });
+      return;
+    }
+
+    /* --- STEP 0: SIGNED-IN CARD OR 2-COLUMN SPOTIFY ENTRY (Photo 2 + LIVE QR LOGIN) --- */
+    const liveQr = activeQrSession;
+    const qrPayload = liveQr?.qrUrl || `https://stevsone.github.io/StevsMedia/mobile/?qr_login=${encodeURIComponent(liveQr?.token || 'pending')}`;
     const qrSvg = typeof window.stevsGenerateQrSvg === 'function'
-      ? window.stevsGenerateQrSvg(qrToken, 176)
+      ? window.stevsGenerateQrSvg(qrPayload, 184)
       : '';
 
     const providerLabel = userProfile.provider === 'google'
@@ -1297,16 +1557,22 @@
         <div class="auth-left">${leftCol}</div>
         <div class="auth-divider" aria-hidden="true"></div>
         <div class="auth-right">
-          <div class="auth-qr-frame">
+          <div class="auth-qr-frame" id="authLiveQrFrame">
             ${qrSvg}
             <span class="auth-qr-center-badge" aria-hidden="true">
               <img src="./assets/sm-logo.svg" alt="">
             </span>
           </div>
-          <h3>Чтобы войти,<br>отсканируй код</h3>
-          <p>Используй камеру телефона или приложение StevsMedia для быстрого входа на Mac.</p>
+          <h3>Чтобы войти,<br>отсканируй QR-код</h3>
+          <p>Открой <b>StevsMedia</b> на телефоне или <b>Telegram Mini App → QR-сканер</b> и наведи камеру на код.</p>
+          <span class="auth-qr-code-pill" id="authQrShortCode">${esc(liveQr?.shortCode || '••••-••••')}</span>
+          <small class="auth-qr-status" id="authQrStatus">${esc(liveQr?.statusText || 'Создаю защищённую QR-сессию…')}</small>
         </div>
       </div>`;
+
+    if (!isSigned || authTab === 'switch') {
+      ensureLiveQrLoginSession();
+    }
 
     box.querySelectorAll('[data-auth-tab]').forEach(btn => {
       btn.onclick = () => {
@@ -1397,6 +1663,14 @@
             renderAuthModal();
             return;
           }
+        }
+        const totpCfg = getTotpConfig();
+        if (totpCfg.enabled && totpCfg.secret && (!totpCfg.email || totpCfg.email === existing.email)) {
+          pendingTotpAccount = existing;
+          authStep = 'totp-challenge';
+          authStatusMsg = '';
+          renderAuthModal();
+          return;
         }
         applySignedInAccount(existing);
         return;
@@ -2817,15 +3091,34 @@
 
           <div class="settings-row st-tg-link-row">
             <div class="st-tg-link-copy">
-              <b>Telegram-бот (@StevsMedia_bot) <span class="st-tg-status-pill" id="stTgStatusPill">${(() => { try { const l = JSON.parse(localStorage.getItem('stevsmedia-linked-tg-v1') || 'null'); return l?.id ? `● Привязано${l.username ? `: @${l.username}` : ''}` : 'Не привязано'; } catch { return 'Не привязано'; } })()}</span></b>
-              <small>Введи 6-значный одноразовый код из команды <code>/code</code> в @StevsMedia_bot (или из ⚙️ Настроек Mini App), чтобы синхронизировать «Скачанное в Telegram» и плейлисты</small>
-              <div class="st-tg-code-controls">
-                <input type="text" id="stTgLinkCodeInput" class="st-tg-code-input" inputmode="numeric" maxlength="6" placeholder="Код 000000" autocomplete="one-time-code" aria-label="6-значный код из Telegram-бота">
-                <input type="url" id="stTgApiUrlInput" class="st-tg-api-input" placeholder="http://127.0.0.1:4380" value="${esc((() => { try { return localStorage.getItem('stevsmedia-tg-api-url-v1') || 'http://127.0.0.1:4380'; } catch { return 'http://127.0.0.1:4380'; } })())}" aria-label="Адрес сервера Telegram-бота">
-                <button type="button" class="auth-primary-btn small" id="stTgLinkConfirmBtn">Привязать по коду</button>
-                <button type="button" class="settings-pill-btn" id="stTgSyncNowBtn">Синхронизировать</button>
-              </div>
-              <small class="st-tg-link-msg" id="stTgLinkMsg" aria-live="polite"></small>
+              ${(() => {
+                let linked = null;
+                try { linked = JSON.parse(localStorage.getItem('stevsmedia-linked-tg-v1') || 'null'); } catch {}
+                const isLinked = Boolean(linked?.id);
+                return `
+                  <b>Telegram-бот (@StevsMedia_bot) <span class="st-tg-status-pill ${isLinked ? 'is-linked' : ''}" id="stTgStatusPill">${isLinked ? `● Подключено${linked.username ? `: @${esc(linked.username)}` : ''}` : 'Не подключено'}</span></b>
+                  <small>Нажми кнопку — откроется @StevsMedia_bot, где в 1 клик привяжется твой аккаунт. Все скачанные треки появятся в «Только для тебя → Скачанное в Telegram».</small>
+                  <div class="st-tg-oneclick-actions">
+                    <button type="button" class="auth-primary-btn small" id="stTgOneClickConnectBtn">${isLinked ? 'Переподключить Telegram ↗' : 'Подключить Telegram ↗'}</button>
+                    <button type="button" class="settings-pill-btn" id="stTgSyncNowBtn">Синхронизировать</button>
+                    ${isLinked ? '<button type="button" class="settings-pill-btn" id="stTgUnlinkBtn">Отвязать</button>' : ''}
+                  </div>
+                  <small class="st-tg-link-msg" id="stTgLinkMsg" aria-live="polite"></small>`;
+              })()}
+            </div>
+          </div>
+
+          <div class="settings-row st-shield-row">
+            <div class="st-shield-copy">
+              ${(() => {
+                const tCfg = getTotpConfig();
+                return `
+                  <b>Google Authenticator (2FA) <span class="st-shield-pill" id="stTotpStatusPill">${tCfg.enabled ? 'ВКЛЮЧЕНО' : 'ВЫКЛЮЧЕНО'}</span></b>
+                  <small>Дополнительная защита аккаунта одноразовым 6-значным TOTP-кодом (Google Authenticator / Apple Пароли / Authy)</small>`;
+              })()}
+            </div>
+            <div class="settings-row-actions">
+              <button type="button" class="settings-pill-btn" id="stTotpSetupBtn">${getTotpConfig().enabled ? 'Управление 2FA' : 'Подключить 2FA'}</button>
             </div>
           </div>
 
@@ -3193,8 +3486,8 @@
           </div>
         </section>
 
-        <!-- 8. STORAGE & GITHUB UPDATES -->
-        <section class="settings-card" id="st-sec-storage" data-st-group="system" data-settings-section="хранилище кеш офлайн обновления github версия">
+        <!-- 8. STORAGE & OFFICIAL UPDATES -->
+        <section class="settings-card" id="st-sec-storage" data-st-group="system" data-settings-section="хранилище кеш офлайн обновления версия">
           <div class="st-card-title-group">
             <span class="st-card-icon">${stIcons.cloud}</span>
             <div>
@@ -3222,7 +3515,7 @@
           <div class="settings-update-box">
             <div class="settings-row">
               <div>
-                <b>Обновления StevsMedia (GitHub Releases)</b>
+                <b>Обновления StevsMedia</b>
                 <small id="stUpdateStatusText">Текущая версия: v1.5.1 · защищено проверкой SHA-256</small>
               </div>
               <div class="settings-row-actions">
@@ -3444,35 +3737,28 @@
       openRecapStory('year');
     });
 
-    // Telegram Bot 6-digit /code Linking & Sync
-    const tgCodeInput = root.querySelector('#stTgLinkCodeInput');
-    const tgApiInput = root.querySelector('#stTgApiUrlInput');
-    const tgConfirmBtn = root.querySelector('#stTgLinkConfirmBtn');
+    // 1-Click Telegram Deep-Link Connect (Photo 6) + Sync + Unlink
+    const tgOneClickBtn = root.querySelector('#stTgOneClickConnectBtn');
     const tgSyncBtn = root.querySelector('#stTgSyncNowBtn');
+    const tgUnlinkBtn = root.querySelector('#stTgUnlinkBtn');
     const tgMsgEl = root.querySelector('#stTgLinkMsg');
 
-    tgConfirmBtn?.addEventListener('click', async () => {
-      const code = String(tgCodeInput?.value || '').replace(/\D+/g, '');
-      const apiBase = String(tgApiInput?.value || 'http://127.0.0.1:4380').trim().replace(/\/+$/, '');
-      if (code.length !== 6) {
-        if (tgMsgEl) tgMsgEl.textContent = 'Введи ровно 6 цифр кода из команды /code в @StevsMedia_bot.';
+    tgOneClickBtn?.addEventListener('click', async () => {
+      const apiBase = resolveBotApiBase();
+      if (!apiBase) {
+        window.open('https://t.me/StevsMedia_bot?start=login', '_blank', 'noopener');
+        if (tgMsgEl) tgMsgEl.textContent = 'Открыли @StevsMedia_bot — войди в свой аккаунт StevsMedia внутри Mini App для автоматической синхронизации.';
         return;
       }
-      if (!/^https?:\/\//i.test(apiBase)) {
-        if (tgMsgEl) tgMsgEl.textContent = 'Укажи корректный URL сервера бота (например, http://127.0.0.1:4380).';
-        return;
-      }
-      try { localStorage.setItem('stevsmedia-tg-api-url-v1', apiBase); } catch {}
-      tgConfirmBtn.disabled = true;
-      if (tgMsgEl) tgMsgEl.textContent = 'Проверяю код и синхронизирую библиотеку…';
+      tgOneClickBtn.disabled = true;
+      if (tgMsgEl) tgMsgEl.textContent = 'Создаю защищённую ссылку подключения…';
       try {
         const cloud = window.stevsCloudAuth;
         const sess = cloud?.getSession?.();
         const usr = cloud?.getUser?.() || sess?.user;
         const payload = {
-          code,
           userId: usr?.id || '',
-          email: usr?.email || '',
+          email: usr?.email || userProfile.email || '',
           supabaseSession: sess?.access_token && usr?.id
             ? {
                 email: usr.email || '',
@@ -3483,41 +3769,56 @@
               }
             : null,
         };
-        const res = await fetch(`${apiBase}/api/link-confirm`, {
+        const res = await fetch(`${apiBase}/api/tg-connect/start`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
+        if (!res.ok || !data.ok || !data.botDeepLink) {
           throw new Error(data.error || `HTTP ${res.status}`);
         }
-        try {
-          localStorage.setItem('stevsmedia-linked-tg-v1', JSON.stringify(data.telegramUser || {}));
-        } catch {}
-        window.stevsMergeTelegramDownloads?.(data.telegramDownloads || [], data.telegramUser || null);
-        window.dispatchEvent(new CustomEvent('stevsmedia:telegram-linked', { detail: data }));
-        if (tgCodeInput) tgCodeInput.value = '';
-        const count = Array.isArray(data.telegramDownloads) ? data.telegramDownloads.length : 0;
-        if (tgMsgEl) {
-          tgMsgEl.textContent = `Привязано: ${data.telegramUser?.username ? `@${data.telegramUser.username}` : 'Telegram'} · треков в «Скачанное в Telegram»: ${count}`;
-        }
-        toast(`Telegram привязан! Треков загружено: ${count}`);
-        renderSettingsPage();
+        window.open(data.botDeepLink, '_blank', 'noopener');
+        if (tgMsgEl) tgMsgEl.textContent = 'Открой @StevsMedia_bot в Telegram и нажми «Запустить» — синхронизация завершится автоматически…';
+
+        // Poll status every 2s for up to 3 minutes
+        let attempts = 0;
+        const pollTimer = setInterval(async () => {
+          attempts++;
+          if (attempts > 90) { clearInterval(pollTimer); return; }
+          try {
+            const stRes = await fetch(`${apiBase}/api/tg-connect/status?token=${encodeURIComponent(data.token)}`);
+            const stData = await stRes.json().catch(() => ({}));
+            if (stData.status === 'linked' && stData.telegramUser) {
+              clearInterval(pollTimer);
+              try {
+                localStorage.setItem('stevsmedia-linked-tg-v1', JSON.stringify(stData.telegramUser));
+                if (stData.apiUrl) localStorage.setItem('stevsmedia-tg-api-url-v1', stData.apiUrl);
+              } catch {}
+              window.stevsMergeTelegramDownloads?.(stData.telegramDownloads || [], stData.telegramUser);
+              window.dispatchEvent(new CustomEvent('stevsmedia:telegram-linked', { detail: stData }));
+              toast(`✅ Telegram подключён (${stData.telegramUser.username ? `@${stData.telegramUser.username}` : 'OK'})!`);
+              renderSettingsPage();
+            } else if (stData.status === 'expired') {
+              clearInterval(pollTimer);
+            }
+          } catch {}
+        }, 2000);
       } catch (err) {
-        if (tgMsgEl) {
-          tgMsgEl.textContent = `Ошибка привязки: ${err.message}. Убедись, что локальный сервер бота запущен (${apiBase}).`;
-        }
+        if (tgMsgEl) tgMsgEl.textContent = `Не удалось связаться с ботом (${err.message}). Открываю @StevsMedia_bot напрямую…`;
+        window.open('https://t.me/StevsMedia_bot?start=login', '_blank', 'noopener');
       } finally {
-        tgConfirmBtn.disabled = false;
+        tgOneClickBtn.disabled = false;
       }
     });
 
+    tgUnlinkBtn?.addEventListener('click', () => {
+      try { localStorage.removeItem('stevsmedia-linked-tg-v1'); } catch {}
+      toast('Telegram отвязан от этого устройства');
+      renderSettingsPage();
+    });
+
     tgSyncBtn?.addEventListener('click', async () => {
-      const apiBase = String(tgApiInput?.value || 'http://127.0.0.1:4380').trim().replace(/\/+$/, '');
-      if (/^https?:\/\//i.test(apiBase)) {
-        try { localStorage.setItem('stevsmedia-tg-api-url-v1', apiBase); } catch {}
-      }
       if (tgMsgEl) tgMsgEl.textContent = 'Синхронизирую с Telegram-ботом…';
       const count = await (window.stevsPullTelegramDownloads?.() ?? Promise.resolve(-1));
       if (count >= 0) {
@@ -3527,6 +3828,9 @@
         if (tgMsgEl) tgMsgEl.textContent = 'Не удалось подключиться к серверу бота. Проверь, запущен ли бот.';
       }
     });
+
+    // Real Google Authenticator (2FA TOTP) Setup & Management Modal
+    root.querySelector('#stTotpSetupBtn')?.addEventListener('click', () => openTotpSetupModal());
 
     // Storage & Updates
     root.querySelector('#stClearOfflineBtn')?.addEventListener('click', async () => {
@@ -3556,7 +3860,7 @@
         return;
       }
       if (checkBtn) checkBtn.disabled = true;
-      statusText.textContent = 'Проверяю GitHub Releases…';
+      statusText.textContent = 'Проверяю обновления StevsMedia…';
       try {
         const res = await window.stevsmediaDesktop.checkForUpdates();
         if (res?.hasUpdate) {

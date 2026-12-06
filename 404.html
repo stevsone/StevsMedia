@@ -7,15 +7,15 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="StevsMedia">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: data: http://127.0.0.1:4380 https:; font-src 'self' data:; connect-src 'self' http://127.0.0.1:4380 https://jscitftgeeghztswzbfg.supabase.co wss://jscitftgeeghztswzbfg.supabase.co https://api.github.com https://*.trycloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: data: http://127.0.0.1:4380 https:; font-src 'self' data:; connect-src 'self' http://127.0.0.1:4380 https://jscitftgeeghztswzbfg.supabase.co wss://jscitftgeeghztswzbfg.supabase.co https://api.github.com https://*.trycloudflare.com https://*.pinggy-free.link https://*.pinggy.net https://*.pinggy.link https://*.onrender.com https://*.koyeb.app https://*.fly.dev; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="theme-color" content="#08090b">
   <meta name="description" content="StevsMedia — твоя музыка, твои открытия.">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=169">
+  <link rel="stylesheet" href="./styles.css?v=170">
   <title>StevsMedia</title>
-  <link rel="stylesheet" href="./web-platform.css?v=169">
+  <link rel="stylesheet" href="./web-platform.css?v=170">
 </head>
 <body class="sm-v2">
   <header class="topbar">
@@ -256,6 +256,58 @@
             <button class="carousel-arrow next" data-carousel="popularAlbumsRail" aria-label="Прокрутить популярные альбомы вправо">›</button>
           </div>
         </section>
+
+        <!-- Spotify-Style Ecosystem Footer with Official Social Links (Photo 10 & 11) -->
+        <footer class="site-footer" id="siteFooter" aria-label="Ссылки и соцсети StevsMedia">
+          <div class="site-footer-top">
+            <div class="site-footer-cols">
+              <div class="site-footer-col">
+                <h3>StevsMedia</h3>
+                <button type="button" data-page="home">Главная</button>
+                <button type="button" data-page="browse">Обзор жанров</button>
+                <button type="button" data-page="new">Новые релизы</button>
+                <button type="button" data-page="settings">Настройки</button>
+              </div>
+              <div class="site-footer-col">
+                <h3>Сообщество</h3>
+                <a href="https://t.me/SteVsMedia" target="_blank" rel="noopener noreferrer">Telegram-канал ↗</a>
+                <a href="https://t.me/StevsMedia_bot" target="_blank" rel="noopener noreferrer">Telegram-бот ↗</a>
+                <a href="https://www.youtube.com/@StevsMedia" target="_blank" rel="noopener noreferrer">YouTube ↗</a>
+                <a href="https://www.tiktok.com/@stevsmedia" target="_blank" rel="noopener noreferrer">TikTok ↗</a>
+              </div>
+              <div class="site-footer-col">
+                <h3>Платформы</h3>
+                <a href="./mobile/" target="_blank" rel="noopener noreferrer">Мобильное приложение</a>
+                <a href="./tg/" target="_blank" rel="noopener noreferrer">Telegram Mini App</a>
+                <button type="button" data-page="settings">StevsMedia Connect</button>
+                <button type="button" data-page="settings">Защита Shield &amp; 2FA</button>
+              </div>
+            </div>
+
+            <div class="site-footer-socials" aria-label="Социальные сети StevsMedia">
+              <a class="site-social-btn" href="https://t.me/SteVsMedia" target="_blank" rel="noopener noreferrer" title="Telegram-канал @SteVsMedia" aria-label="Telegram-канал">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M20.665 3.717 2.935 10.554c-1.21.486-1.203 1.161-.222 1.462l4.552 1.42 10.532-6.645c.498-.303.953-.14.579.192l-8.533 7.701h-.002l.002.001-.314 4.692c.46 0 .663-.211.921-.46l2.211-2.15 4.599 3.397c.848.467 1.457.227 1.668-.785l3.019-14.228c.309-1.239-.473-1.8-1.282-1.434Z"/></svg>
+              </a>
+              <a class="site-social-btn" href="https://t.me/StevsMedia_bot" target="_blank" rel="noopener noreferrer" title="Telegram-бот @StevsMedia_bot" aria-label="Telegram-бот">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="4"></rect><path d="M12 3v4M9 12.5h.01M15 12.5h.01M9.5 16h5"></path></svg>
+              </a>
+              <a class="site-social-btn" href="https://www.tiktok.com/@stevsmedia" target="_blank" rel="noopener noreferrer" title="TikTok @stevsmedia" aria-label="TikTok">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 1 1-2.88-2.88c.31 0 .61.05.9.14V9.4a6.33 6.33 0 0 0-.9-.07A6.34 6.34 0 1 0 15.83 15.6V8.73a8.24 8.24 0 0 0 4.77 1.52V6.81c-.34 0-.68-.04-1.01-.12Z"/></svg>
+              </a>
+              <a class="site-social-btn" href="https://www.youtube.com/@StevsMedia" target="_blank" rel="noopener noreferrer" title="YouTube @StevsMedia" aria-label="YouTube">
+                <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3.01 3.01 0 0 0-2.12-2.13C19.5 3.55 12 3.55 12 3.55s-7.5 0-9.38.52A3.01 3.01 0 0 0 .5 6.2 31.3 31.3 0 0 0 0 12a31.3 31.3 0 0 0 .5 5.8 3.01 3.01 0 0 0 2.12 2.13c1.88.52 9.38.52 9.38.52s7.5 0 9.38-.52a3.01 3.01 0 0 0 2.12-2.13A31.3 31.3 0 0 0 24 12a31.3 31.3 0 0 0-.5-5.8ZM9.6 15.56V8.44L15.84 12 9.6 15.56Z"/></svg>
+              </a>
+            </div>
+          </div>
+          <div class="site-footer-bottom">
+            <div class="site-footer-legal">
+              <span>Конфиденциальность</span>
+              <span>Защита Shield</span>
+              <span>StevsMedia Ecosystem</span>
+            </div>
+            <span class="site-footer-copy">© 2026 StevsMedia</span>
+          </div>
+        </footer>
       </section>
 
       <section class="page" id="page-browse">
@@ -418,10 +470,14 @@
       <audio id="audioPlayerB" crossorigin="anonymous"></audio>
     </footer>
 
-    <div class="connect-active-strip" id="connectActiveStrip" hidden>
-      <span class="connect-strip-dot" aria-hidden="true"></span>
-      <span class="connect-strip-text" id="connectStripText">Воспроизводится на другом устройстве</span>
-      <button type="button" class="connect-strip-btn" id="connectTakeOverBtn">Слушать здесь</button>
+    <div class="connect-active-strip connect-bottom-bar" id="connectActiveStrip" hidden>
+      <div class="connect-bottom-inner">
+        <span class="connect-bottom-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M11 5 6 9H3v6h3l5 4V5Z"></path><path d="M15.5 8.5a5 5 0 0 1 0 7"></path></svg>
+        </span>
+        <span class="connect-strip-text" id="connectStripText">Играет здесь: другое устройство</span>
+        <button type="button" class="connect-strip-btn" id="connectTakeOverBtn">Слушать здесь</button>
+      </div>
     </div>
 
     <div class="guest-preview-bar" id="guestPreviewBar" hidden>
@@ -740,12 +796,12 @@
         <div class="appearance-heading">
           <span class="settings-glyph" aria-hidden="true">↻</span>
           <div>
-            <b id="appUpdatesTitle">Обновления из GitHub</b>
+            <b id="appUpdatesTitle">Обновления StevsMedia</b>
             <small id="appCurrentVersionLabel">Текущая версия: v1.5.1</small>
           </div>
         </div>
         <div class="update-status-card" id="appUpdateStatusBox">
-          <p id="appUpdateStatusText">Нажми «Проверить обновления», чтобы запросить свежую сборку для macOS с GitHub.</p>
+          <p id="appUpdateStatusText">Нажми «Проверить обновления», чтобы запросить свежую сборку StevsMedia.</p>
           <pre class="update-notes-preview" id="appUpdateNotes" hidden></pre>
           <div class="update-progress-wrap" id="appUpdateProgressWrap" hidden>
             <div class="update-progress-track"><span id="appUpdateProgressFill"></span></div>
@@ -755,7 +811,7 @@
         <div class="update-actions-row">
           <button type="button" class="play-cta" id="appUpdateCheckBtn">Проверить обновления</button>
           <button type="button" class="play-cta" id="appUpdateInstallBtn" hidden>Скачать и установить (.dmg)</button>
-          <button type="button" class="soft-button" id="appUpdateGithubBtn">GitHub Releases ↗</button>
+          <button type="button" class="soft-button" id="appUpdateGithubBtn">Официальные релизы ↗</button>
         </div>
       </section>
     </div>
@@ -833,15 +889,15 @@
     </div>
   </section>
 
-  <script src="./backend-config.js?v=169"></script>
-  <script src="./security-shield.js?v=169"></script>
-  <script src="./i18n.js?v=169"></script>
-  <script src="./bones-catalog.js?v=169"></script>
-  <script src="./app.js?v=169"></script>
-  <script src="./playback-sync.js?v=169"></script>
-  <script src="./features.js?v=169"></script>
-  <script src="./redesign.js?v=169"></script>
-  <script src="./account-settings.js?v=169"></script>
-  <script src="./web-platform.js?v=169"></script>
+  <script src="./backend-config.js?v=170"></script>
+  <script src="./security-shield.js?v=170"></script>
+  <script src="./i18n.js?v=170"></script>
+  <script src="./bones-catalog.js?v=170"></script>
+  <script src="./app.js?v=170"></script>
+  <script src="./playback-sync.js?v=170"></script>
+  <script src="./features.js?v=170"></script>
+  <script src="./redesign.js?v=170"></script>
+  <script src="./account-settings.js?v=170"></script>
+  <script src="./web-platform.js?v=170"></script>
 </body>
 </html>

@@ -1302,6 +1302,11 @@ function renderQuick(){
  }
  cards.push(weekly);
  cards.push(radar);
+ const tgDls=getTelegramDownloads();
+ if(tgDls.length>0){
+  const tgPl=buildTelegramDownloadsPlaylist();
+  cards.push({...tgPl,synthetic:true});
+ }
 
  grid.innerHTML=cards.map((p,i)=>{
   if(p.favoriteCard){
@@ -1350,6 +1355,19 @@ function renderQuick(){
 function applyHomeFilter(filter){homeFilter=filter;$$('[data-home-filter]').forEach(b=>b.classList.toggle('selected',b.dataset.homeFilter===filter));const quick=$('.quick-access-section'),recommend=$('.first-rail'),release=$('#discoveryAlbums')?.closest('.content-section');if(quick)quick.hidden=filter==='music'||filter==='followed';if(recommend)recommend.hidden=filter==='followed';if(release)release.hidden=filter==='followed';if(filter==='followed'){const followed=new Set(JSON.parse(localStorage.getItem('stevsmedia-followed-artists-v1')||'[]'));const tracks=[...new Map(allTracks().filter(t=>String(t.artist||'').split(/,\s*/).some(name=>followed.has(name))).map(t=>[t.album||t.title,t])).values()];let section=$('#followedReleases');if(!section){section=document.createElement('section');section.id='followedReleases';section.className='followed-releases';$('.home-filter-pills').after(section);}section.innerHTML=`<div class="section-heading"><div><p class="eyebrow">ТВОЯ МЕДИАТЕКА</p><h2>Релизы исполнителей, на которых ты подписан</h2></div></div>${tracks.length?`<div class="followed-release-grid">${tracks.map(t=>`<article class="followed-release"><button data-open-album="${t.id}"><span class="followed-cover" style="background-image:url('${esc(t.cover||'')}');background-color:${art[(t.art||0)%art.length][0]}">${t.cover?'':art[(t.art||0)%art.length][2]}</span><b>${esc(t.album||t.title)}</b></button><small class="followed-release-artist">${artistCardLinksHtml(t.artist||'StevsMedia')}</small><button class="discovery-play-button" data-play-album="${t.id}" aria-label="Слушать ${esc(t.title)}">▶</button></article>`).join('')}</div>`:'<p class="empty-note">Здесь появятся релизы после подписки на исполнителей. Открой альбом и нажми «Подписаться».</p>'}`;}else $('#followedReleases')?.remove();$$('#followedReleases [data-open-album]').forEach(b=>b.onclick=()=>{openAlbumTrackId=b.dataset.openAlbum;setPage('album');});$$('#followedReleases [data-play-album]').forEach(b=>b.onclick=()=>{const t=trackById(b.dataset.playAlbum);if(t)playTrack(t.id,allTracks().filter(x=>(x.album||x.title)===(t.album||t.title)));});}
 const telegramDownloadsKey='stevsmedia-telegram-downloads-v1';
 const telegramDownloadsId='telegram-downloads';
+const telegramSavedKey='stevsmedia-telegram-saved-v1';
+let tgPlaylistFilter='all';
+function isTelegramSaved(){return localStorage.getItem(telegramSavedKey)==='true';}
+function toggleTelegramSaved(){
+  const next=!isTelegramSaved();
+  localStorage.setItem(telegramSavedKey,String(next));
+  scheduleCloudSave();
+  renderPlaylistNav();
+  renderQuickAccess();
+  renderQuick();
+  if($('#page-playlist')?.classList.contains('active'))renderPlaylistDetail();
+  toast(next?'«Скачанное в Telegram» добавлено в медиатеку':'«Скачанное в Telegram» убрано из медиатеки');
+}
 function getTelegramBotApiUrl(){
   try{
     const saved=localStorage.getItem('stevsmedia-tg-api-url-v1')||'';
@@ -1371,7 +1389,7 @@ function telegramDownloadToTrack(d){
     if(cat)return cat;
   }
   const apiUrl=getTelegramBotApiUrl();
-  const resolvedSrc=d.streamUrl||(d.audioId&&apiUrl?`${apiUrl}/api/audio/${d.audioId}`:'');
+  const resolvedSrc=(d.audioId&&apiUrl?`${apiUrl}/api/audio/${d.audioId}`:'')||d.streamUrl||'';
   return {
     id:d.id,
     title:d.title||'Трек из Telegram',
@@ -1408,10 +1426,11 @@ function buildTelegramDownloadsPlaylist(){
     name:'Скачанное в Telegram',
     subtitle:`Автоплейлист · ${trackCountLabel(tracks.length)}`,
     description:'Все треки, скачанные через Telegram-бота @StevsMedia_bot и Mini App, автоматически попадают сюда.',
-    cover:tracks.find(t=>t.cover)?.cover||'',
+    cover:tracks.find(t=>t.cover)?.cover||'./tg/assets/start-banner.png',
     art:0,
     trackIds:tracks.map(t=>t.id),
     trackAddedAt,
+    synthetic:true,
     systemTelegram:true,
     curated:false
   };
@@ -1711,8 +1730,8 @@ function getPinnedLibraryKeys(){return new Set(safeStoredArray(pinnedLibraryKey)
 function isLibraryItemPinned(pinKey){return Boolean(pinKey&&getPinnedLibraryKeys().has(pinKey));}
 function unpinLibraryItem(pinKey){if(!pinKey)return;const set=getPinnedLibraryKeys();if(!set.delete(pinKey))return;localStorage.setItem(pinnedLibraryKey,JSON.stringify([...set]));scheduleCloudSave();}
 function toggleLibraryItemPin(pinKey,label='Элемент'){if(!pinKey)return;const set=getPinnedLibraryKeys(),wasPinned=set.has(pinKey);if(wasPinned)set.delete(pinKey);else set.add(pinKey);localStorage.setItem(pinnedLibraryKey,JSON.stringify([...set]));scheduleCloudSave();renderPlaylistNav();toast(wasPinned?`«${label}» откреплён`:`«${label}» закреплён в медиатеке`);}
-function isPlaylistInLibrary(id){if(!id)return false;if(id===weeklyDiscoveriesId)return isWeeklySaved();if(id===releaseRadarId)return isRadarSaved();return state.playlists.some(p=>p.id===id);}
-function togglePlaylistInLibrary(playlist){if(!playlist)return;if(playlist.id===weeklyDiscoveriesId){toggleWeeklySaved();return;}if(playlist.id===releaseRadarId){toggleRadarSaved();return;}const exists=state.playlists.some(p=>p.id===playlist.id),isFolder=playlist.kind==='folder';if(exists){openPlaylistSnapshot={...playlist,trackIds:[...(playlist.trackIds||[])],trackAddedAt:{...(playlist.trackAddedAt||{})}};state.playlists=state.playlists.filter(p=>p.id!==playlist.id);markSyncDeleted('playlists',playlist.id);unpinLibraryItem(`playlist:${playlist.id}`);save();renderPlaylistNav();renderQuickAccess();renderHomeRails();if($('#page-playlist').classList.contains('active'))renderPlaylistDetail();toast(isFolder?`Папка «${playlist.name}» удалена из медиатеки`:`Плейлист «${playlist.name}» удалён из медиатеки`);}else{const restored={id:playlist.id,kind:playlist.kind||'playlist',name:playlist.name,subtitle:playlist.subtitle,art:playlist.art,trackIds:[...(playlist.trackIds||[])],trackAddedAt:{...(playlist.trackAddedAt||{})}};clearSyncDeleted('playlists',playlist.id);state.playlists.push(restored);if(openPlaylistSnapshot?.id===playlist.id)openPlaylistSnapshot=null;save();renderPlaylistNav();renderQuickAccess();renderHomeRails();if($('#page-playlist').classList.contains('active'))renderPlaylistDetail();toast(isFolder?`Папка «${playlist.name}» добавлена в медиатеку`:`Плейлист «${playlist.name}» добавлен в медиатеку`);}}
+function isPlaylistInLibrary(id){if(!id)return false;if(id===weeklyDiscoveriesId)return isWeeklySaved();if(id===releaseRadarId)return isRadarSaved();if(id===telegramDownloadsId)return isTelegramSaved();return state.playlists.some(p=>p.id===id);}
+function togglePlaylistInLibrary(playlist){if(!playlist)return;if(playlist.id===weeklyDiscoveriesId){toggleWeeklySaved();return;}if(playlist.id===releaseRadarId){toggleRadarSaved();return;}if(playlist.id===telegramDownloadsId){toggleTelegramSaved();return;}const exists=state.playlists.some(p=>p.id===playlist.id),isFolder=playlist.kind==='folder';if(exists){openPlaylistSnapshot={...playlist,trackIds:[...(playlist.trackIds||[])],trackAddedAt:{...(playlist.trackAddedAt||{})}};state.playlists=state.playlists.filter(p=>p.id!==playlist.id);markSyncDeleted('playlists',playlist.id);unpinLibraryItem(`playlist:${playlist.id}`);save();renderPlaylistNav();renderQuickAccess();renderHomeRails();if($('#page-playlist').classList.contains('active'))renderPlaylistDetail();toast(isFolder?`Папка «${playlist.name}» удалена из медиатеки`:`Плейлист «${playlist.name}» удалён из медиатеки`);}else{const restored={id:playlist.id,kind:playlist.kind||'playlist',name:playlist.name,subtitle:playlist.subtitle,art:playlist.art,trackIds:[...(playlist.trackIds||[])],trackAddedAt:{...(playlist.trackAddedAt||{})}};clearSyncDeleted('playlists',playlist.id);state.playlists.push(restored);if(openPlaylistSnapshot?.id===playlist.id)openPlaylistSnapshot=null;save();renderPlaylistNav();renderQuickAccess();renderHomeRails();if($('#page-playlist').classList.contains('active'))renderPlaylistDetail();toast(isFolder?`Папка «${playlist.name}» добавлена в медиатеку`:`Плейлист «${playlist.name}» добавлен в медиатеку`);}}
 function getHiddenTracks(){try{const value=JSON.parse(localStorage.getItem(hiddenTracksKey)||'{}');return value&&typeof value==='object'?value:{};}catch{return {};}}
 function isTrackHidden(playlistId,trackId){return Boolean(getHiddenTracks()[playlistId]?.includes(trackId));}
 function formatTotalDuration(tracks){const totalSec=tracks.reduce((sum,t)=>sum+(Number(t?.duration)||0),0),totalMin=Math.max(1,Math.round(totalSec/60)),hrs=Math.floor(totalMin/60),mins=totalMin%60;return hrs>0?`${hrs} ч. ${mins} мин.`:`${mins} мин.`;}
@@ -2157,7 +2176,7 @@ function renderPlaylistNav(){
  const weeklyItem=weeklyPl?[{type:'playlist',pinKey:`playlist:${weeklyDiscoveriesId}`,name:'Открытия недели',subtitle:`Плейлист · ${trackCountLabel(weeklyPl.trackIds.length)}`,playlist:weeklyPl,track:{cover:weeklyDiscoveriesCover}}]:[];
  const radarPl=isRadarSaved()?buildReleaseRadarPlaylist():null;
  const radarItem=radarPl?[{type:'playlist',pinKey:`playlist:${releaseRadarId}`,name:'Радар новинок',subtitle:`Плейлист · ${trackCountLabel(radarPl.trackIds.length)}`,playlist:radarPl,track:{cover:releaseRadarCover}}]:[];
- const tgPl=getTelegramDownloads().length?buildTelegramDownloadsPlaylist():null;
+ const tgPl=isTelegramSaved()&&getTelegramDownloads().length?buildTelegramDownloadsPlaylist():null;
  const tgItem=tgPl?[{type:'playlist',pinKey:`playlist:${telegramDownloadsId}`,name:'Скачанное в Telegram',subtitle:`Telegram · ${trackCountLabel(tgPl.trackIds.length)}`,playlist:tgPl,track:{cover:tgPl.cover||''}}]:[];
  const totalLibraryCount=favItems.length+tgItem.length+weeklyItem.length+radarItem.length+plItems.length+relItems.length+artistItems.length;
  if(controlsBar)controlsBar.hidden=totalLibraryCount===0;
@@ -2221,7 +2240,20 @@ function formatAddedDateLabel(iso,index=0){
 function renderPlaylistDetail(){
  const p=playlistById(openPlaylistId),box=$('#playlistDetail');if(!box)return;
  if(!p){box.innerHTML='<div class="empty-note">Выбери плейлист в медиатеке.</div>';return;}
- const allPlaylistTracks=(p.trackIds||[]).map(trackById).filter(Boolean),tracks=allPlaylistTracks.filter(t=>!isTrackHidden(p.id,t.id)),idx=p.art??1,isWeekly=p.id===weeklyDiscoveriesId,isRadar=p.id===releaseRadarId,isEditorialBanner=isWeekly||isRadar,isFolder=p.kind==='folder',inLibrary=isPlaylistInLibrary(p.id),first=allPlaylistTracks[0];
+ const allPlaylistTracks=(p.trackIds||[]).map(trackById).filter(Boolean),isTgPl=p.id===telegramDownloadsId;
+ const savedInAnyUserPl=new Set(state.playlists.flatMap(pl=>pl.trackIds||[]));
+ const filteredPlaylistTracks=isTgPl
+  ? allPlaylistTracks.filter(t=>{
+     const isFav=state.favorites.includes(t.id);
+     const isSaved=savedInAnyUserPl.has(t.id)||offlineTrackIds.has(t.id);
+     if(tgPlaylistFilter==='favorite')return isFav;
+     if(tgPlaylistFilter==='unfavorite')return !isFav;
+     if(tgPlaylistFilter==='saved')return isSaved;
+     if(tgPlaylistFilter==='unsaved')return !isSaved;
+     return true;
+    })
+  : allPlaylistTracks;
+ const tracks=filteredPlaylistTracks.filter(t=>!isTrackHidden(p.id,t.id)),idx=p.art??1,isWeekly=p.id===weeklyDiscoveriesId,isRadar=p.id===releaseRadarId,isEditorialBanner=isWeekly||isRadar,isFolder=p.kind==='folder',inLibrary=isPlaylistInLibrary(p.id),first=allPlaylistTracks[0];
  const displayCover=isWeekly?weeklyDiscoveriesCover:isRadar?releaseRadarCover:(p.cover||first?.cover||'');
  const coverStyle=displayCover?`background-image:url('${esc(displayCover)}')`:`background:radial-gradient(circle at 70% 25%,${art[idx%art.length][1]},transparent 44%),linear-gradient(145deg,${art[idx%art.length][0]},#151619)`;
  const isPlayingPl=!audio.paused&&tracks.some(t=>t.id===activeTrackId);
@@ -2240,7 +2272,17 @@ function renderPlaylistDetail(){
      ? `<div class="weekly-onboarding-empty"><h3>Ты открыл весь текущий каталог без повторов</h3><p>Все доступные треки уже побывали в твоих прошлых «Открытиях недели» (${p.seenCount||0}), а мы никогда не повторяем музыку. Как только появятся новые исполнители и релизы, они автоматически попадут сюда в понедельник 00:00 (США).</p><div class="weekly-onboarding-actions"><button type="button" class="play-cta" id="weeklyExploreBrowse">Обзор каталога</button></div></div>`
      : `<div class="weekly-onboarding-empty"><h3>Расскажи, какая музыка тебе по душе</h3><p>Послушай любой трек, добавь песню в «Любимые» или подпишись на исполнителя — мы сразу соберём персональные «Открытия недели» специально под твой вкус. Треки никогда не повторяются и обновляются каждый понедельник в 00:00 по времени США (ET).</p><div class="weekly-onboarding-actions"><button type="button" class="play-cta" id="weeklyExploreArtist">Открыть исполнителей</button><button type="button" class="soft-button" id="weeklyExploreBrowse">Обзор жанров</button></div></div>`)
   : '<div class="empty-note">В этом плейлисте пока нет треков. Добавь их через меню «＋» в строке трека.</div>';
- box.innerHTML=`${heroHtml}<div class="playlist-toolbar spotify-toolbar ${isWeekly?'weekly-toolbar':''}"><button class="large-play spotify-play-btn" id="detailPlay" aria-label="${isPlayingPl?'Пауза':'Слушать'}">${isPlayingPl?pauseIconSvg:playIconSvg}</button><button class="snippet-launch" id="detailSnippets" title="Просмотреть фрагменты треков" aria-label="Просмотреть фрагменты треков" ${tracks.length?'':'disabled'}><span style="background-image:url('${esc(displayCover||'')}')">${displayCover?'':'◌'}</span></button><button class="control-button spotify-tb-icon ${shuffled?'selected':''}" id="detailShuffle" title="Перемешать" aria-label="Перемешать" aria-pressed="${shuffled}">${shuffleIconSvg(shuffleMode===2)}</button><button type="button" class="playlist-save-circle ${inLibrary?'saved':''}" id="detailTogglePlaylist" aria-label="${toggleTitle}" title="${toggleTitle}">${inLibrary?checkCircleSvg:plusCircleSvg}</button><button type="button" class="control-button spotify-tb-icon offline-dl-btn" id="detailDownload" title="Скачать треки для офлайн" aria-label="Скачать треки для офлайн">${downloadIconSvg}</button><span class="offline-progress-label" id="playlistOfflineProgress" hidden></span><button type="button" class="control-button spotify-tb-icon" id="detailMoreBtn" title="Другие действия" aria-label="Другие действия">•••</button><div class="library-toolbar-right"><span>Свой порядок</span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg></div></div><div class="track-table-head spotify-playlist-head"><span>#</span><span>Название</span><span>Альбом</span><span>Дата добавления</span><span class="head-duration-col" aria-label="Длительность"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></span></div><div class="playlist-detail-rows spotify-playlist-rows">${allPlaylistTracks.length?allPlaylistTracks.map((t,i)=>row(t,i,{playlistId:p.id,addedAt:p.trackAddedAt?.[t.id]||null})).join(''):emptyBodyHtml}</div>`;
+ const tgFilterBarHtml=isTgPl
+  ? `<div class="tg-pl-filter-bar" role="tablist" aria-label="Фильтр треков из Telegram">
+      <button type="button" class="tg-pl-filter-chip ${tgPlaylistFilter==='all'?'selected':''}" data-tg-pl-filter="all">Все (${allPlaylistTracks.length})</button>
+      <button type="button" class="tg-pl-filter-chip ${tgPlaylistFilter==='favorite'?'selected':''}" data-tg-pl-filter="favorite">Любимые</button>
+      <button type="button" class="tg-pl-filter-chip ${tgPlaylistFilter==='unfavorite'?'selected':''}" data-tg-pl-filter="unfavorite">Нелюбимые</button>
+      <button type="button" class="tg-pl-filter-chip ${tgPlaylistFilter==='saved'?'selected':''}" data-tg-pl-filter="saved">Сохранённые</button>
+      <button type="button" class="tg-pl-filter-chip ${tgPlaylistFilter==='unsaved'?'selected':''}" data-tg-pl-filter="unsaved">Несохранённые</button>
+     </div>`
+  : '';
+ box.innerHTML=`${heroHtml}<div class="playlist-toolbar spotify-toolbar ${isWeekly?'weekly-toolbar':''}"><button class="large-play spotify-play-btn" id="detailPlay" aria-label="${isPlayingPl?'Пауза':'Слушать'}">${isPlayingPl?pauseIconSvg:playIconSvg}</button><button class="snippet-launch" id="detailSnippets" title="Просмотреть фрагменты треков" aria-label="Просмотреть фрагменты треков" ${tracks.length?'':'disabled'}><span style="background-image:url('${esc(displayCover||'')}')">${displayCover?'':'◌'}</span></button><button class="control-button spotify-tb-icon ${shuffled?'selected':''}" id="detailShuffle" title="Перемешать" aria-label="Перемешать" aria-pressed="${shuffled}">${shuffleIconSvg(shuffleMode===2)}</button><button type="button" class="playlist-save-circle ${inLibrary?'saved':''}" id="detailTogglePlaylist" aria-label="${toggleTitle}" title="${toggleTitle}">${inLibrary?checkCircleSvg:plusCircleSvg}</button><button type="button" class="control-button spotify-tb-icon offline-dl-btn" id="detailDownload" title="Скачать треки для офлайн" aria-label="Скачать треки для офлайн">${downloadIconSvg}</button><span class="offline-progress-label" id="playlistOfflineProgress" hidden></span><button type="button" class="control-button spotify-tb-icon" id="detailMoreBtn" title="Другие действия" aria-label="Другие действия">•••</button><div class="library-toolbar-right"><span>Свой порядок</span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg></div></div>${tgFilterBarHtml}<div class="track-table-head spotify-playlist-head"><span>#</span><span>Название</span><span>Альбом</span><span>Дата добавления</span><span class="head-duration-col" aria-label="Длительность"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></span></div><div class="playlist-detail-rows spotify-playlist-rows">${filteredPlaylistTracks.length?filteredPlaylistTracks.map((t,i)=>row(t,i,{playlistId:p.id,addedAt:p.trackAddedAt?.[t.id]||null})).join(''):(isTgPl&&allPlaylistTracks.length?'<div class="empty-note">По выбранному фильтру треков нет.</div>':emptyBodyHtml)}</div>`;
+ $$('#playlistDetail [data-tg-pl-filter]').forEach(btn=>btn.onclick=()=>{tgPlaylistFilter=btn.dataset.tgPlFilter||'all';renderPlaylistDetail();});
  const playVisible=()=>{if(!tracks.length){toast(isWeekly?'Сначала выбери исполнителя или послушай пару треков для подбора!':'В этом плейлисте нет доступных треков.');return;}toggleContextPlayback(tracks,{playlistId:p.id,contextKey:`playlist:${p.id}`,sourceLabel:p.name});};
  $('#detailPlay').onclick=playVisible;
  $('#detailShuffle').onclick=()=>{if(tracks.length)toggleShuffleFor(tracks,p.id);else toast('В этом плейлисте нет доступных треков.');};
@@ -2744,6 +2786,9 @@ function buildCloudSyncMeta(){
     hiddenTracks:getHiddenTracks(),
     weeklySaved:isWeeklySaved(),
     radarSaved:isRadarSaved(),
+    telegramSaved:isTelegramSaved(),
+    telegramDownloads:getTelegramDownloads().slice(0,150),
+    botApiUrl:getTelegramBotApiUrl(),
     profileAvatar:(()=>{try{const p=JSON.parse(localStorage.getItem('stevsmedia-user-profile-v1')||'{}');return typeof p.avatar==='string'?p.avatar:'';}catch{return '';}})(),
     profileDisplayName:(()=>{try{const p=JSON.parse(localStorage.getItem('stevsmedia-user-profile-v1')||'{}');return typeof p.username==='string'?p.username:'';}catch{return '';}})(),
     tombstones:getSyncTombstones(),
@@ -2851,6 +2896,13 @@ async function loadCloudLibrary(opts={}){
         if(remoteMeta.hiddenTracks&&typeof remoteMeta.hiddenTracks==='object')localStorage.setItem(hiddenTracksKey,JSON.stringify(remoteMeta.hiddenTracks));
         if(typeof remoteMeta.weeklySaved==='boolean')localStorage.setItem(weeklySavedKey,String(remoteMeta.weeklySaved));
         if(typeof remoteMeta.radarSaved==='boolean')localStorage.setItem(radarSavedKey,String(remoteMeta.radarSaved));
+        if(typeof remoteMeta.telegramSaved==='boolean')localStorage.setItem(telegramSavedKey,String(remoteMeta.telegramSaved));
+        if(remoteMeta.botApiUrl&&/^https?:\/\//i.test(remoteMeta.botApiUrl)){
+          localStorage.setItem('stevsmedia-tg-api-url-v1',remoteMeta.botApiUrl.replace(/\/+$/,''));
+        }
+        if(Array.isArray(remoteMeta.telegramDownloads)&&remoteMeta.telegramDownloads.length){
+          localStorage.setItem(telegramDownloadsKey,JSON.stringify(remoteMeta.telegramDownloads.slice(0,200)));
+        }
         if(remoteMeta.telegramUser?.id){
           localStorage.setItem('stevsmedia-linked-tg-v1',JSON.stringify(remoteMeta.telegramUser));
         }
@@ -2917,6 +2969,22 @@ async function loadCloudLibrary(opts={}){
       }
       if(typeof remoteMeta?.radarSaved==='boolean'&&localStorage.getItem(radarSavedKey)===null){
         localStorage.setItem(radarSavedKey,String(remoteMeta.radarSaved));
+      }
+      if(typeof remoteMeta?.telegramSaved==='boolean'&&localStorage.getItem(telegramSavedKey)===null){
+        localStorage.setItem(telegramSavedKey,String(remoteMeta.telegramSaved));
+      }
+      if(remoteMeta?.botApiUrl&&/^https?:\/\//i.test(remoteMeta.botApiUrl)){
+        localStorage.setItem('stevsmedia-tg-api-url-v1',remoteMeta.botApiUrl.replace(/\/+$/,''));
+      }
+      if(Array.isArray(remoteMeta?.telegramDownloads)&&remoteMeta.telegramDownloads.length){
+        const curTg=getTelegramDownloads();
+        const tgMap=new Map();
+        [...remoteMeta.telegramDownloads,...curTg].forEach(d=>{
+          if(!d||typeof d!=='object')return;
+          const key=d.catalogId||d.id;
+          if(key&&!tgMap.has(key))tgMap.set(key,d);
+        });
+        localStorage.setItem(telegramDownloadsKey,JSON.stringify([...tgMap.values()].slice(0,200)));
       }
       if(remoteMeta?.telegramUser?.id){
         localStorage.setItem('stevsmedia-linked-tg-v1',JSON.stringify(remoteMeta.telegramUser));

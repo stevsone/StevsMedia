@@ -915,11 +915,12 @@
 
       if (strip) {
         strip.hidden = !showNotice;
+        document.body.classList.toggle('has-connect-bottom-bar', showNotice);
         if (showNotice && stripText) {
           if (hasForeign || this.remoteState?.is_playing) {
-            stripText.textContent = `Воспроизведение на другом устройстве · ${activeLabel}`;
+            stripText.textContent = `Играет здесь: ${activeLabel}`;
           } else {
-            stripText.textContent = `Подключено к: ${activeLabel} (пауза)`;
+            stripText.textContent = `На паузе: ${activeLabel}`;
           }
         }
       }
@@ -1019,7 +1020,19 @@
         });
       }
 
-      $('#connectTakeOverBtn')?.addEventListener('click', () => {
+      $('#connectActiveStrip')?.addEventListener('click', (e) => {
+        if (e.target.closest('#connectTakeOverBtn')) return;
+        const p = $('#connectPopover');
+        const b = $('#connectButton');
+        if (p) {
+          p.hidden = !p.hidden;
+          b?.setAttribute('aria-expanded', String(!p.hidden));
+          if (!p.hidden) { void this.sendPresence(); void this.fetchAll(); this.renderConnectUI(); }
+        }
+      });
+
+      $('#connectTakeOverBtn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
         if (this.isRemoteControlling()) {
           void this.transferTo(this.deviceId, { forcePlay: true });
         } else {
