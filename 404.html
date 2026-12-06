@@ -7,15 +7,15 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="StevsMedia">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://lh3.googleusercontent.com https://*.googleusercontent.com https://*.supabase.co; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' https://jscitftgeeghztswzbfg.supabase.co wss://jscitftgeeghztswzbfg.supabase.co https://api.github.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: data: http://127.0.0.1:4380 https:; font-src 'self' data:; connect-src 'self' http://127.0.0.1:4380 https://jscitftgeeghztswzbfg.supabase.co wss://jscitftgeeghztswzbfg.supabase.co https://api.github.com https://*.trycloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="theme-color" content="#08090b">
   <meta name="description" content="StevsMedia — твоя музыка, твои открытия.">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=166">
+  <link rel="stylesheet" href="./styles.css?v=167">
   <title>StevsMedia</title>
-  <link rel="stylesheet" href="./web-platform.css?v=164">
+  <link rel="stylesheet" href="./web-platform.css?v=167">
 </head>
 <body class="sm-v2">
   <header class="topbar">
@@ -163,6 +163,19 @@
             <button type="button" class="home-curated-pill home-nav-pill" data-home-open="playlist:curated:classic">Классика 2014–2018</button>
             <button type="button" class="home-curated-pill home-nav-pill" data-home-open="playlist:curated:collabs">Коллаборации</button>
           </div>
+        </section>
+
+        <section class="home-newyear-banner" id="homeNewYearBanner" aria-label="Итоги Нового года" hidden>
+          <div class="ny-banner-glow" aria-hidden="true"></div>
+          <div class="ny-banner-left">
+            <span class="ny-banner-icon" aria-hidden="true">❄</span>
+            <div class="ny-banner-copy">
+              <span class="ny-banner-kicker" id="homeNyBannerKicker">1 — 31 ДЕКАБРЯ · СЕЗОННЫЙ ИТОГ</span>
+              <h2 id="homeNyBannerTitle">Итоги Нового года</h2>
+              <p id="homeNyBannerSub">Твои главные треки, любимые артисты и музыкальный вайб года</p>
+            </div>
+          </div>
+          <button type="button" class="ny-banner-cta" id="homeNyBannerBtn">Смотреть итоги</button>
         </section>
 
         <section class="home-recap-hub" id="homeYearRecapHub" aria-label="Итоги года" hidden></section>
@@ -804,14 +817,14 @@
     </div>
   </section>
 
-  <script src="./backend-config.js?v=150"></script>
-  <script src="./security-shield.js?v=162"></script>
-  <script src="./bones-catalog.js?v=164"></script>
-  <script src="./app.js?v=166"></script></script>
-  <script src="./playback-sync.js?v=150"></script>
-  <script src="./features.js?v=164"></script>
-  <script src="./redesign.js?v=164"></script>
-  <script src="./account-settings.js?v=164"></script>
-  <script src="./web-platform.js?v=164"></script>
+  <script src="./backend-config.js?v=167"></script>
+  <script src="./security-shield.js?v=167"></script>
+  <script src="./bones-catalog.js?v=167"></script>
+  <script src="./app.js?v=167"></script>
+  <script src="./playback-sync.js?v=167"></script>
+  <script src="./features.js?v=167"></script>
+  <script src="./redesign.js?v=167"></script>
+  <script src="./account-settings.js?v=167"></script>
+  <script src="./web-platform.js?v=167"></script>
 </body>
 </html>

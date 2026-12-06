@@ -1658,15 +1658,12 @@
   }
 
   function isYearRecapSeasonActive(now = new Date()) {
-    const m = now.getMonth();
-    const d = now.getDate();
-    return m === 11 || (m === 0 && d === 1);
+    // Strictly December 1 (00:00) through December 31 (23:59:59)
+    return now.getMonth() === 11;
   }
 
   function getYearRecapTargetYear(now = new Date()) {
-    const m = now.getMonth();
-    const d = now.getDate();
-    return (m === 0 && d === 1) ? now.getFullYear() - 1 : now.getFullYear();
+    return now.getFullYear();
   }
 
   function computeRecapStats() {
@@ -1674,10 +1671,10 @@
     const year = getYearRecapTargetYear(now);
     const period = 'year';
     const cutoff = new Date(year, 0, 1).getTime();
-    const periodTitle = `Итоги ${year}`;
-    const periodShort = `1 дек — 1 янв · ${year}`;
-    const periodBadge = `ИТОГИ ГОДА · ${year}`;
-    const dateRangeLabel = `Весь ${year} год (1 дек — 1 янв)`;
+    const periodTitle = `Итоги Нового года ${year}`;
+    const periodShort = `1 — 31 декабря · ${year}`;
+    const periodBadge = `ИТОГИ НОВОГО ГОДА · ${year}`;
+    const dateRangeLabel = `Весь ${year} год (1 — 31 декабря)`;
     const themeClass = 'recap-theme-year';
 
     const rawLog = (window.stevsPlayLogApi?.getLog?.() || []).filter(ev => ev && ev.id && Number(ev.ts) >= cutoff);
@@ -2291,14 +2288,14 @@
       ? 'Послушай треки — и здесь зафиксируются твои итоги года'
       : `${yearStats.totalMinutes} мин · Топ артист: ${yearStats.topArtist?.name || 'StevsMedia'}`;
     const seasonNote = seasonActive
-      ? `Сезон итогов открыт: 1 декабря — 1 января`
-      : `Доступны с 1 декабря по 1 января (сейчас доступен предпросмотр)`;
+      ? `Сезон итогов открыт: 1 — 31 декабря`
+      : `Доступны с 1 по 31 декабря (сейчас доступен предпросмотр)`;
     return `
       <section class="profile-section profile-recap-section ${enabled ? '' : 'is-disabled'}">
         <div class="profile-section-head profile-recap-head">
           <div class="profile-recap-title-wrap">
-            <span class="profile-recap-kicker">ИТОГИ ГОДА · 1 ДЕК — 1 ЯНВ</span>
-            <h2>Итоги года ${targetYear}</h2>
+            <span class="profile-recap-kicker">ИТОГИ НОВОГО ГОДА · 1 — 31 ДЕК</span>
+            <h2>Итоги Нового года ${targetYear}</h2>
             <p class="profile-recap-sub">${esc(seasonNote)}</p>
           </div>
           <label class="recap-toggle-pill" for="profileRecapToggle" title="${enabled ? 'Скрыть итоги года' : 'Включить итоги года'}">
@@ -2313,7 +2310,7 @@
                 <div class="recap-card-bg" style="${cov ? `background-image:url('${esc(cov)}')` : ''}" aria-hidden="true"></div>
                 <div class="recap-card-scrim" aria-hidden="true"></div>
                 <div class="recap-card-top">
-                  <span class="recap-card-pill">ИТОГИ ${targetYear} · 1 ДЕК — 1 ЯНВ</span>
+                  <span class="recap-card-pill">ИТОГИ ${targetYear} · 1 — 31 ДЕК</span>
                   <span class="recap-story-ring" aria-hidden="true">▶</span>
                 </div>
                 <div class="recap-card-bottom">
@@ -2323,7 +2320,7 @@
                 </div>
               </button>
             </div>`
-          : `<p class="empty-note recap-disabled-note">Блок «Итоги года» выключен. Включи тумблер справа или в Настройках, чтобы открыть итоги с 1 декабря по 1 января.</p>`}
+          : `<p class="empty-note recap-disabled-note">Блок «Итоги Нового года» выключен. Включи тумблер справа или в Настройках, чтобы открыть итоги с 1 по 31 декабря.</p>`}
       </section>`;
   }
 
@@ -2786,6 +2783,20 @@
             </div>
           </div>
 
+          <div class="settings-row st-tg-link-row">
+            <div class="st-tg-link-copy">
+              <b>Telegram-бот (@StevsMedia_bot) <span class="st-tg-status-pill" id="stTgStatusPill">${(() => { try { const l = JSON.parse(localStorage.getItem('stevsmedia-linked-tg-v1') || 'null'); return l?.id ? `● Привязано${l.username ? `: @${l.username}` : ''}` : 'Не привязано'; } catch { return 'Не привязано'; } })()}</span></b>
+              <small>Введи 6-значный одноразовый код из команды <code>/code</code> в @StevsMedia_bot (или из ⚙️ Настроек Mini App), чтобы синхронизировать «Скачанное в Telegram» и плейлисты</small>
+              <div class="st-tg-code-controls">
+                <input type="text" id="stTgLinkCodeInput" class="st-tg-code-input" inputmode="numeric" maxlength="6" placeholder="Код 000000" autocomplete="one-time-code" aria-label="6-значный код из Telegram-бота">
+                <input type="url" id="stTgApiUrlInput" class="st-tg-api-input" placeholder="http://127.0.0.1:4380" value="${esc((() => { try { return localStorage.getItem('stevsmedia-tg-api-url-v1') || 'http://127.0.0.1:4380'; } catch { return 'http://127.0.0.1:4380'; } })())}" aria-label="Адрес сервера Telegram-бота">
+                <button type="button" class="auth-primary-btn small" id="stTgLinkConfirmBtn">Привязать по коду</button>
+                <button type="button" class="settings-pill-btn" id="stTgSyncNowBtn">Синхронизировать</button>
+              </div>
+              <small class="st-tg-link-msg" id="stTgLinkMsg" aria-live="polite"></small>
+            </div>
+          </div>
+
           <div class="settings-row st-shield-row">
             <div class="st-shield-copy">
               <b>StevsMedia Shield · Активная защита v1.5.1 <span class="st-shield-pill">ЗАЩИЩЕНО</span></b>
@@ -3100,8 +3111,8 @@
 
           <label class="settings-toggle-row" for="stProfileRecap">
             <div>
-              <b>Итоги года (${getYearRecapTargetYear()} · 1 дек — 1 янв)</b>
-              <small>Фиксировать музыкальные итоги года и показывать плашку «Итоги года» с 1 декабря по 1 января</small>
+              <b>Итоги Нового года (${getYearRecapTargetYear()} · 1 — 31 декабря)</b>
+              <small>Фиксировать музыкальные итоги года и показывать баннер «Итоги Нового года» с 1 по 31 декабря</small>
             </div>
             <input type="checkbox" id="stProfileRecap" ${appPrefs.profileShowRecapStories !== false ? 'checked' : ''}>
             <span class="st-switch" aria-hidden="true"></span>
@@ -3109,8 +3120,8 @@
 
           <div class="settings-row settings-recap-launch-row">
             <div>
-              <b>Открыть «Итоги года ${getYearRecapTargetYear()}»</b>
-              <small>${isYearRecapSeasonActive() ? 'Сезон открыт (1 декабря — 1 января) · сторис 9:16 и сохранение в PNG' : 'Итоги фиксируются каждый год с 1 декабря по 1 января'}</small>
+              <b>Открыть «Итоги Нового года ${getYearRecapTargetYear()}»</b>
+              <small>${isYearRecapSeasonActive() ? 'Сезон открыт (1 — 31 декабря) · сторис 9:16 и сохранение в PNG' : 'Итоги фиксируются каждый год с 1 по 31 декабря'}</small>
             </div>
             <button type="button" class="settings-pill-btn settings-recap-btn" id="stOpenYearRecapBtn">Итоги ${getYearRecapTargetYear()} ▶</button>
           </div>
@@ -3386,10 +3397,94 @@
       appPrefs.profileShowRecapStories = e.currentTarget.checked;
       savePrefs();
       window.syncHomeRecapPillVisibility?.();
-      toast(appPrefs.profileShowRecapStories ? 'Итоги года включены (1 дек — 1 янв)' : 'Итоги года скрыты');
+      toast(appPrefs.profileShowRecapStories ? 'Итоги Нового года включены (1 — 31 декабря)' : 'Итоги Нового года скрыты');
     });
     root.querySelector('#stOpenYearRecapBtn')?.addEventListener('click', () => {
       openRecapStory('year');
+    });
+
+    // Telegram Bot 6-digit /code Linking & Sync
+    const tgCodeInput = root.querySelector('#stTgLinkCodeInput');
+    const tgApiInput = root.querySelector('#stTgApiUrlInput');
+    const tgConfirmBtn = root.querySelector('#stTgLinkConfirmBtn');
+    const tgSyncBtn = root.querySelector('#stTgSyncNowBtn');
+    const tgMsgEl = root.querySelector('#stTgLinkMsg');
+
+    tgConfirmBtn?.addEventListener('click', async () => {
+      const code = String(tgCodeInput?.value || '').replace(/\D+/g, '');
+      const apiBase = String(tgApiInput?.value || 'http://127.0.0.1:4380').trim().replace(/\/+$/, '');
+      if (code.length !== 6) {
+        if (tgMsgEl) tgMsgEl.textContent = 'Введи ровно 6 цифр кода из команды /code в @StevsMedia_bot.';
+        return;
+      }
+      if (!/^https?:\/\//i.test(apiBase)) {
+        if (tgMsgEl) tgMsgEl.textContent = 'Укажи корректный URL сервера бота (например, http://127.0.0.1:4380).';
+        return;
+      }
+      try { localStorage.setItem('stevsmedia-tg-api-url-v1', apiBase); } catch {}
+      tgConfirmBtn.disabled = true;
+      if (tgMsgEl) tgMsgEl.textContent = 'Проверяю код и синхронизирую библиотеку…';
+      try {
+        const cloud = window.stevsCloudAuth;
+        const sess = cloud?.getSession?.();
+        const usr = cloud?.getUser?.() || sess?.user;
+        const payload = {
+          code,
+          userId: usr?.id || '',
+          email: usr?.email || '',
+          supabaseSession: sess?.access_token && usr?.id
+            ? {
+                email: usr.email || '',
+                userId: usr.id,
+                accessToken: sess.access_token,
+                refreshToken: sess.refresh_token || '',
+                expiresAt: Number(sess.expires_at) || Math.floor(Date.now() / 1000) + 3500,
+              }
+            : null,
+        };
+        const res = await fetch(`${apiBase}/api/link-confirm`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          throw new Error(data.error || `HTTP ${res.status}`);
+        }
+        try {
+          localStorage.setItem('stevsmedia-linked-tg-v1', JSON.stringify(data.telegramUser || {}));
+        } catch {}
+        window.stevsMergeTelegramDownloads?.(data.telegramDownloads || [], data.telegramUser || null);
+        window.dispatchEvent(new CustomEvent('stevsmedia:telegram-linked', { detail: data }));
+        if (tgCodeInput) tgCodeInput.value = '';
+        const count = Array.isArray(data.telegramDownloads) ? data.telegramDownloads.length : 0;
+        if (tgMsgEl) {
+          tgMsgEl.textContent = `Привязано: ${data.telegramUser?.username ? `@${data.telegramUser.username}` : 'Telegram'} · треков в «Скачанное в Telegram»: ${count}`;
+        }
+        toast(`Telegram привязан! Треков загружено: ${count}`);
+        renderSettingsPage();
+      } catch (err) {
+        if (tgMsgEl) {
+          tgMsgEl.textContent = `Ошибка привязки: ${err.message}. Убедись, что локальный сервер бота запущен (${apiBase}).`;
+        }
+      } finally {
+        tgConfirmBtn.disabled = false;
+      }
+    });
+
+    tgSyncBtn?.addEventListener('click', async () => {
+      const apiBase = String(tgApiInput?.value || 'http://127.0.0.1:4380').trim().replace(/\/+$/, '');
+      if (/^https?:\/\//i.test(apiBase)) {
+        try { localStorage.setItem('stevsmedia-tg-api-url-v1', apiBase); } catch {}
+      }
+      if (tgMsgEl) tgMsgEl.textContent = 'Синхронизирую с Telegram-ботом…';
+      const count = await (window.stevsPullTelegramDownloads?.() ?? Promise.resolve(-1));
+      if (count >= 0) {
+        if (tgMsgEl) tgMsgEl.textContent = `Синхронизировано! Треков в «Скачанное в Telegram»: ${count}`;
+        toast(`Синхронизировано с Telegram (${count} тр.)`);
+      } else {
+        if (tgMsgEl) tgMsgEl.textContent = 'Не удалось подключиться к серверу бота. Проверь, запущен ли бот.';
+      }
     });
 
     // Storage & Updates

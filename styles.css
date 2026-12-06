@@ -3385,7 +3385,6 @@ body.sm-v2.sidebar-expanded .sidebar .playlist-label small {
 body.sm-v2 .first-rail {
   margin-top: 8px !important;
 }
-
 body.sm-v2 .v2-new-releases-section {
   margin-top: 20px !important;
 }
@@ -15740,3 +15739,277 @@ body.sm-v2[data-theme-mode="light"] .discog-icon-btn {
 body.sm-v2 .first-rail {
   margin-top: 8px !important;
 }
+
+/* ============================================================================
+ * Seasonal Silver-Ice Banner («Итоги Нового года» — Dec 1 to Dec 31 ONLY)
+ * ============================================================================ */
+.home-newyear-banner {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 6px 0 18px;
+  padding: 16px 20px;
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 86% 15%, rgba(226, 232, 240, 0.2), transparent 48%),
+    radial-gradient(circle at 12% 92%, rgba(148, 163, 184, 0.14), transparent 52%),
+    linear-gradient(135deg, rgba(20, 22, 29, 0.92), rgba(11, 12, 16, 0.95));
+  border: 1px solid rgba(226, 232, 240, 0.18);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.ny-banner-glow {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(112deg, transparent 28%, rgba(255, 255, 255, 0.06) 46%, transparent 64%);
+  pointer-events: none;
+}
+
+.ny-banner-left {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.ny-banner-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  flex-shrink: 0;
+  background: rgba(226, 232, 240, 0.12);
+  border: 1px solid rgba(226, 232, 240, 0.22);
+  color: #f1f5f9;
+  font-size: 20px;
+}
+
+.ny-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ny-banner-kicker {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #cbd5e1;
+}
+
+.ny-banner-copy h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+}
+
+.ny-banner-copy p {
+  margin: 0;
+  font-size: 13px;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ny-banner-cta {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(135deg, #ffffff, #cbd5e1);
+  color: #09090b;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.ny-banner-cta:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+body.sm-v2[data-theme-mode="light"] .home-newyear-banner {
+  background:
+    radial-gradient(circle at 86% 15%, rgba(148, 163, 184, 0.22), transparent 52%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(241, 245, 249, 0.96));
+  border-color: rgba(15, 23, 42, 0.12);
+}
+
+body.sm-v2[data-theme-mode="light"] .ny-banner-icon {
+  background: rgba(15, 23, 42, 0.06);
+  border-color: rgba(15, 23, 42, 0.12);
+  color: #0f172a;
+}
+
+body.sm-v2[data-theme-mode="light"] .ny-banner-kicker {
+  color: #475569;
+}
+
+body.sm-v2[data-theme-mode="light"] .ny-banner-copy h2 {
+  color: #0f172a;
+}
+
+body.sm-v2[data-theme-mode="light"] .ny-banner-copy p {
+  color: #475569;
+}
+
+body.sm-v2[data-theme-mode="light"] .ny-banner-cta {
+  background: #0f172a;
+  color: #ffffff;
+}
+
+/* ============================================================================
+ * Settings: Telegram 6-Digit /code Linking Card
+ * ============================================================================ */
+.st-tg-link-row {
+  flex-direction: column;
+  align-items: stretch !important;
+  gap: 10px;
+}
+
+.st-tg-link-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.st-tg-status-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #e4e4e7;
+}
+
+.st-tg-code-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.st-tg-code-input,
+.st-tg-api-input {
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(9, 9, 11, 0.65);
+  color: inherit;
+  font-size: 13.5px;
+  outline: none;
+}
+
+.st-tg-code-input {
+  width: 132px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-align: center;
+}
+
+.st-tg-api-input {
+  flex: 1;
+  min-width: 190px;
+}
+
+.st-tg-link-msg {
+  color: #a1a1aa;
+  min-height: 16px;
+}
+
+/* ============================================================================
+ * Adaptive Mobile Web Polish (max-width: 768px) — Zero Horizontal Scroll & >=44px Tap Targets
+ * ============================================================================ */
+@media (max-width: 768px) {
+  html,
+  body,
+  .app-shell,
+  .main-area,
+  .page {
+    overflow-x: hidden !important;
+    max-width: 100vw;
+  }
+
+  .home-newyear-banner {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 14px 16px;
+    gap: 12px;
+  }
+
+  .ny-banner-copy p {
+    white-space: normal;
+  }
+
+  .ny-banner-cta {
+    width: 100%;
+    text-align: center;
+  }
+
+  .st-tg-code-controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .st-tg-code-input,
+  .st-tg-api-input,
+  .st-tg-code-controls button {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .player-bar .control-button,
+  .player-bar .play-main,
+  .mobile-bottom-nav button,
+  .topbar .icon-button,
+  .topbar .header-icon-button,
+  .topbar .home-shortcut {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .connect-active-strip {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 12px;
+    max-width: calc(100vw - 16px);
+  }
+
+  body.sm-v2:has(.guest-preview-bar:not([hidden])) .connect-active-strip {
+    bottom: 190px !important;
+  }
+
+  .theater-view {
+    padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+body.sm-v2:has(.guest-preview-bar:not([hidden])) .connect-active-strip {
+  bottom: 112px;
+}
+
