@@ -778,6 +778,9 @@
     wireCatalogButtons(box);
   }
 
+  const CLOUD_SYNC_META_ID = '__stevsmedia_sync_meta_v1__';
+  let remoteSyncMetaCache = null;
+
   async function pullCloudLibrary() {
     if (!cloudSession?.access_token || !cloudSession?.user_id || !SUPABASE_KEY) return;
     try {
@@ -794,9 +797,13 @@
       const rows = await res.json();
       const remote = rows?.[0];
       if (remote) {
+        const rawRemotePl = Array.isArray(remote.playlists) ? remote.playlists : [];
+        const meta = rawRemotePl.find((p) => p && (p.id === CLOUD_SYNC_META_ID || p.kind === '__sync_meta__')) || null;
+        if (meta) remoteSyncMetaCache = meta;
+        const realRemotePl = rawRemotePl.filter((p) => p && p.id !== CLOUD_SYNC_META_ID && p.kind !== '__sync_meta__');
         localState.favorites = [...new Set([...localState.favorites, ...(remote.favorites || [])])];
         const map = new Map();
-        [...localState.playlists, ...(remote.playlists || [])].forEach((p) => {
+        [...localState.playlists.filter((p) => p && p.id !== CLOUD_SYNC_META_ID), ...realRemotePl].forEach((p) => {
           if (p && p.id) map.set(p.id, p);
         });
         localState.playlists = [...map.values()];
@@ -811,6 +818,8 @@
   async function pushCloudIfSignedIn() {
     if (!cloudSession?.access_token || !cloudSession?.user_id || !SUPABASE_KEY) return;
     try {
+      const cleanPl = localState.playlists.filter((p) => p && p.id !== CLOUD_SYNC_META_ID && p.kind !== '__sync_meta__');
+      const payloadPl = remoteSyncMetaCache ? [...cleanPl, remoteSyncMetaCache] : cleanPl;
       await fetch(`${SUPABASE_URL}/rest/v1/user_library?on_conflict=user_id`, {
         method: 'POST',
         headers: {
@@ -822,7 +831,7 @@
         body: JSON.stringify({
           user_id: cloudSession.user_id,
           favorites: localState.favorites,
-          playlists: localState.playlists,
+          playlists: payloadPl,
           updated_at: new Date().toISOString(),
         }),
       });
