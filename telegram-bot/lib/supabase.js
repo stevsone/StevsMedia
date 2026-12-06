@@ -27,6 +27,81 @@ export async function sendEmailOtp(email) {
   return { ok: true, email: clean };
 }
 
+export async function signInWithPassword(email, password) {
+  const clean = String(email || '').trim().toLowerCase();
+  const pass = String(password || '');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+    return { ok: false, error: 'Некорректный адрес электронной почты.' };
+  }
+  if (pass.length < 6) {
+    return { ok: false, error: 'Пароль должен содержать минимум 6 символов.' };
+  }
+  const res = await fetch(`${config.supabaseUrl}/auth/v1/token?grant_type=password`, {
+    method: 'POST',
+    headers: supabaseHeaders(),
+    body: JSON.stringify({ email: clean, password: pass }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.access_token || !data.user?.id) {
+    const rawMsg = String(data.error_description || data.msg || data.message || '');
+    if (/invalid login credentials/i.test(rawMsg)) {
+      return { ok: false, error: 'Неверный e-mail или пароль. Если ты входил через Google, используй вход по коду Gmail.' };
+    }
+    if (/email not confirmed/i.test(rawMsg)) {
+      return { ok: false, error: 'Почта ещё не подтверждена. Проверь входящие или войди по коду Gmail.' };
+    }
+    return { ok: false, error: rawMsg || `HTTP ${res.status}` };
+  }
+  return {
+    ok: true,
+    session: {
+      email: data.user.email || clean,
+      userId: data.user.id,
+      accessToken: data.access_token,
+      refreshToken: data.refresh_token || '',
+      expiresAt: Number(data.expires_at) || Math.floor(Date.now() / 1000) + 3500,
+    },
+  };
+}
+
+export async function signUpWithPassword(email, password, displayName = '') {
+  const clean = String(email || '').trim().toLowerCase();
+  const pass = String(password || '');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+    return { ok: false, error: 'Некорректный адрес электронной почты.' };
+  }
+  if (pass.length < 6) {
+    return { ok: false, error: 'Пароль должен содержать минимум 6 символов.' };
+  }
+  const res = await fetch(`${config.supabaseUrl}/auth/v1/signup`, {
+    method: 'POST',
+    headers: supabaseHeaders(),
+    body: JSON.stringify({
+      email: clean,
+      password: pass,
+      data: { full_name: String(displayName || clean.split('@')[0]).slice(0, 48) },
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    return { ok: false, error: data.msg || data.error_description || data.message || `HTTP ${res.status}` };
+  }
+  if (data.access_token && data.user?.id) {
+    return {
+      ok: true,
+      needsConfirm: false,
+      session: {
+        email: data.user.email || clean,
+        userId: data.user.id,
+        accessToken: data.access_token,
+        refreshToken: data.refresh_token || '',
+        expiresAt: Number(data.expires_at) || Math.floor(Date.now() / 1000) + 3500,
+      },
+    };
+  }
+  return { ok: true, needsConfirm: true, email: clean };
+}
+
 export async function verifyEmailOtp(email, code) {
   const clean = String(email || '').trim().toLowerCase();
   const token = String(code || '').replace(/\s+/g, '');

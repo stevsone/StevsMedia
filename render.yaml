@@ -1,0 +1,26 @@
+# 1-Click Free 24/7 Cloud Deploy for @StevsMedia_bot (Render / Koyeb / Docker)
+services:
+  - type: web
+    name: stevsmedia-telegram-bot
+    runtime: docker
+    dockerfilePath: ./telegram-bot/Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_BOT_USERNAME
+        value: StevsMedia_bot
+      - key: WEBAPP_URL
+        value: https://stevsone.github.io/StevsMedia/tg/
+      - key: PLATFORM_WEB_URL
+        value: https://stevsone.github.io/StevsMedia/
+      - key: PLATFORM_MOBILE_URL
+        value: https://stevsone.github.io/StevsMedia/mobile/
+      - key: API_PUBLIC_URL
+        sync: false
+      - key: AUTO_TUNNEL
+        value: "false"
+      - key: HOST
+        value: 0.0.0.0

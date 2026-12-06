@@ -14,6 +14,8 @@ const defaultDb = () => ({
   fileCache: {},
   callbacks: {},
   linkCodes: {},
+  connectTokens: {},
+  qrLogins: {},
 });
 
 let db = loadDb();
@@ -28,6 +30,8 @@ function loadDb() {
         fileCache: parsed.fileCache && typeof parsed.fileCache === 'object' ? parsed.fileCache : {},
         callbacks: parsed.callbacks && typeof parsed.callbacks === 'object' ? parsed.callbacks : {},
         linkCodes: parsed.linkCodes && typeof parsed.linkCodes === 'object' ? parsed.linkCodes : {},
+        connectTokens: parsed.connectTokens && typeof parsed.connectTokens === 'object' ? parsed.connectTokens : {},
+        qrLogins: parsed.qrLogins && typeof parsed.qrLogins === 'object' ? parsed.qrLogins : {},
       };
     }
   } catch (err) {
@@ -68,6 +72,12 @@ function pruneExpiredLinkCodes() {
   for (const [code, rec] of Object.entries(db.linkCodes || {})) {
     if (!rec || Number(rec.expiresAt || 0) < now) delete db.linkCodes[code];
   }
+  for (const [tok, rec] of Object.entries(db.connectTokens || {})) {
+    if (!rec || Number(rec.expiresAt || 0) < now) delete db.connectTokens[tok];
+  }
+  for (const [tok, rec] of Object.entries(db.qrLogins || {})) {
+    if (!rec || Number(rec.expiresAt || 0) < now) delete db.qrLogins[tok];
+  }
 }
 
 export function getUser(tgId, tgUser = null) {
@@ -80,6 +90,7 @@ export function getUser(tgId, tgUser = null) {
       displayName: tgUser?.first_name || tgUser?.username || 'StevsMedia User',
       avatarDataUrl: '',
       themePreset: 'crimson',
+      lang: 'ru',
       createdAt: Date.now(),
       accentColor: '#e11d48',
       interests: ['Phonk', 'Slowed', 'Remix', 'Drift'],
@@ -107,6 +118,7 @@ export function getUser(tgId, tgUser = null) {
     if (!Array.isArray(u.recentPlayed)) u.recentPlayed = [];
     if (!Array.isArray(u.playHistory)) u.playHistory = [];
     if (!u.themePreset) u.themePreset = 'crimson';
+    if (!u.lang) u.lang = 'ru';
     if (!u.accentColor) u.accentColor = '#e11d48';
     if (typeof u.avatarDataUrl !== 'string') u.avatarDataUrl = '';
     if (!u.displayName) u.displayName = u.firstName || u.username || 'StevsMedia User';
@@ -151,8 +163,116 @@ export function updateUserProfile(tgId, patch = {}) {
   if (typeof patch.accentColor === 'string' && /^#[0-9a-f]{6}$/i.test(patch.accentColor)) {
     user.accentColor = patch.accentColor.toLowerCase();
   }
+  if (typeof patch.lang === 'string' && ['ru', 'en', 'zh', 'de', 'es', 'fr'].includes(patch.lang.toLowerCase())) {
+    user.lang = patch.lang.toLowerCase();
+  }
   scheduleSave();
   return user;
+}
+
+export function setUserLang(tgId, lang) {
+  const clean = String(lang || 'ru').toLowerCase().slice(0, 2);
+  if (!['ru', 'en', 'zh', 'de', 'es', 'fr'].includes(clean)) return 'ru';
+  const user = getUser(tgId);
+  user.lang = clean;
+  scheduleSave();
+  return clean;
+}
+
+// 1-Click Deep-Link Connect Tokens (Desktop/Web -> t.me/StevsMedia_bot?start=connect_<token>)
+export function createConnectToken(payload = {}) {
+  pruneExpiredLinkCodes();
+  const token = crypto.randomBytes(16).toString('hex');
+  const expiresAt = Date.now() + 10 * 60 * 1000;
+  db.connectTokens[token] = {
+    token,
+    userId: String(payload.userId || ''),
+    email: String(payload.email || ''),
+    supabaseSession: payload.supabaseSession || null,
+    status: 'pending',
+    tgUser: null,
+    createdAt: Date.now(),
+    expiresAt,
+  };
+  scheduleSave();
+  return { token, expiresAt };
+}
+
+export function getConnectToken(token) {
+  pruneExpiredLinkCodes();
+  const clean = String(token || '').replace(/[^a-f0-9]/gi, '');
+  if (!clean) return null;
+  const rec = db.connectTokens[clean];
+  if (!rec || Number(rec.expiresAt || 0) < Date.now()) {
+    delete db.connectTokens[clean];
+    return null;
+  }
+  return rec;
+}
+
+export function completeConnectToken(token, tgUser) {
+  const rec = getConnectToken(token);
+  if (!rec || rec.status !== 'pending') return null;
+  rec.status = 'linked';
+  rec.tgUser = tgUser;
+  rec.linkedAt = Date.now();
+  scheduleSave();
+  return rec;
+}
+
+// Real Cross-Device QR Login Sessions (180s expiry, single-use!)
+export function createQrLoginSession(meta = {}) {
+  pruneExpiredLinkCodes();
+  const token = crypto.randomBytes(16).toString('hex');
+  const shortCode = `${crypto.randomBytes(2).toString('hex').toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+  const expiresAt = Date.now() + 3 * 60 * 1000;
+  db.qrLogins[token] = {
+    token,
+    shortCode,
+    deviceLabel: String(meta.deviceLabel || 'StevsMedia Desktop').slice(0, 64),
+    status: 'pending',
+    session: null,
+    createdAt: Date.now(),
+    expiresAt,
+  };
+  scheduleSave();
+  return { token, shortCode, expiresAt };
+}
+
+export function findQrLoginByTokenOrCode(tokenOrCode) {
+  pruneExpiredLinkCodes();
+  const raw = String(tokenOrCode || '').trim();
+  if (!raw) return null;
+  if (db.qrLogins[raw]) return db.qrLogins[raw];
+  const norm = raw.toUpperCase().replace(/[^A-F0-9]/g, '');
+  if (norm.length === 8) {
+    const formatted = `${norm.slice(0, 4)}-${norm.slice(4)}`;
+    for (const rec of Object.values(db.qrLogins)) {
+      if (rec && rec.shortCode === formatted) return rec;
+    }
+  }
+  return null;
+}
+
+export function approveQrLoginSession(tokenOrCode, sessionPayload) {
+  const rec = findQrLoginByTokenOrCode(tokenOrCode);
+  if (!rec || rec.status !== 'pending' || Number(rec.expiresAt || 0) < Date.now()) return null;
+  rec.status = 'approved';
+  rec.session = sessionPayload;
+  rec.approvedAt = Date.now();
+  scheduleSave();
+  return rec;
+}
+
+export function consumeQrLoginSession(token) {
+  const rec = findQrLoginByTokenOrCode(token);
+  if (!rec) return null;
+  if (rec.status !== 'approved' || !rec.session) return { status: rec.status, expiresAt: rec.expiresAt };
+  const payload = { status: 'approved', session: rec.session };
+  // Single-use: wipe session immediately after desktop consumes it (anti-replay!)
+  delete db.qrLogins[rec.token];
+  scheduleSave();
+  return payload;
 }
 
 export function recordUserSearch(tgId, query) {

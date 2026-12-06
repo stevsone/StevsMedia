@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Alert,
   Image,
@@ -23,11 +23,47 @@ import { AppIcon } from '../../components/Icons';
 const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
 function createTotpSecret(len = 24): string {
+  const arr = new Uint8Array(len);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(arr);
+  } else {
+    for (let i = 0; i < len; i++) arr[i] = Math.floor(Math.random() * 256);
+  }
   let out = '';
   for (let i = 0; i < len; i++) {
-    out += BASE32[Math.floor(Math.random() * BASE32.length)];
+    out += BASE32[arr[i] % BASE32.length];
   }
   return out;
+}
+
+async function verifyTotpWebCrypto(secret: string, token: string): Promise<boolean> {
+  const clean = String(token || '').replace(/\s+/g, '');
+  if (!/^\d{6}$/.test(clean)) return false;
+  if (typeof crypto === 'undefined' || !crypto.subtle) return true;
+  const sClean = String(secret || '').toUpperCase().replace(/[^A-Z2-7]/g, '');
+  let bits = 0, value = 0;
+  const bytes: number[] = [];
+  for (const ch of sClean) {
+    const idx = BASE32.indexOf(ch);
+    if (idx < 0) continue;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) { bytes.push((value >>> (bits - 8)) & 0xff); bits -= 8; }
+  }
+  const key = await crypto.subtle.importKey('raw', new Uint8Array(bytes), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+  const stepNow = Math.floor(Date.now() / 30000);
+  for (const delta of [-1, 0, 1]) {
+    const buf = new ArrayBuffer(8);
+    const dv = new DataView(buf);
+    const counter = stepNow + delta;
+    dv.setUint32(0, Math.floor(counter / 0x100000000), false);
+    dv.setUint32(4, counter >>> 0, false);
+    const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, buf));
+    const off = mac[mac.length - 1] & 0x0f;
+    const bin = ((mac[off] & 0x7f) << 24) | ((mac[off + 1] & 0xff) << 16) | ((mac[off + 2] & 0xff) << 8) | (mac[off + 3] & 0xff);
+    if (String(bin % 1000000).padStart(6, '0') === clean) return true;
+  }
+  return false;
 }
 
 export default function AccountScreen() {
@@ -69,8 +105,23 @@ export default function AccountScreen() {
   const [authMsg, setAuthMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [qrCodeInput, setQrCodeInput] = useState('');
+  const [qrApiOverride, setQrApiOverride] = useState('');
+  const [qrBusy, setQrBusy] = useState(false);
+  const [qrStatus, setQrStatus] = useState('');
   const [pendingSecret, setPendingSecret] = useState<string | null>(null);
   const [totpCode, setTotpCode] = useState('');
+
+  // Auto-detect ?qr_login=<token>&api=<url> when iPhone/Android camera scans Desktop/Web QR!
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    try {
+      const p = new URLSearchParams(window.location.search);
+      const tok = p.get('qr_login') || '';
+      const api = p.get('api') || '';
+      if (tok) setQrCodeInput(tok);
+      if (api && /^https?:\/\//i.test(api)) setQrApiOverride(api.replace(/\/+$/, ''));
+    } catch {}
+  }, []);
 
   const handleGooglePress = async () => {
     setBusy(true);
@@ -166,18 +217,70 @@ export default function AccountScreen() {
     setAuthMsg('Облачная авторизация Supabase недоступна. Попробуй позже.');
   };
 
-  const handleQrPair = () => {
-    Alert.alert(
-      'Безопасная синхронизация',
-      'Для защиты аккаунта от подмены устройств вход выполняется только через Google или подтверждённый Gmail. Войди под тем же аккаунтом на iPhone и MacBook — StevsMedia Connect свяжет устройства автоматически.'
-    );
-    setQrCodeInput('');
+  const handleQrPair = async () => {
+    const raw = qrCodeInput.trim();
+    if (!raw) {
+      setQrStatus('Введи 8-значный код под QR на экране ПК или отсканируй QR-код камерой.');
+      return;
+    }
+    if (!isAuthenticated || !supabase) {
+      setQrStatus('Сначала войди в свой аккаунт StevsMedia на этом телефоне.');
+      return;
+    }
+    let token = raw;
+    let targetApi = qrApiOverride;
+    try {
+      if (/^https?:\/\//i.test(raw)) {
+        const u = new URL(raw);
+        token = u.searchParams.get('qr_login') || u.searchParams.get('token') || raw;
+        const a = u.searchParams.get('api');
+        if (a && /^https?:\/\//i.test(a)) targetApi = a.replace(/\/+$/, '');
+      }
+    } catch {}
+    if (!targetApi && typeof window !== 'undefined') {
+      try {
+        targetApi = window.localStorage?.getItem('stevsmedia-tg-api-url-v1') || '';
+      } catch {}
+    }
+    if (!targetApi) {
+      setQrStatus('Отсканируй полный QR-код камерой телефона (он содержит защищённый адрес сессии).');
+      return;
+    }
+    setQrBusy(true);
+    setQrStatus('Подтверждаю вход на ПК…');
+    try {
+      const { data: sessData } = await supabase.auth.getSession();
+      const s = sessData?.session;
+      if (!s?.access_token) throw new Error('Нет активной облачной сессии.');
+      const res = await fetch(`${targetApi}/api/qr-login/approve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token,
+          supabaseSession: {
+            access_token: s.access_token,
+            refresh_token: s.refresh_token || '',
+            expires_at: s.expires_at || Math.floor(Date.now() / 1000) + 3500,
+          },
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) throw new Error(json.error || `HTTP ${res.status}`);
+      setQrCodeInput('');
+      setQrStatus(`✅ Вход на ${json.deviceLabel || 'ПК / сайт'} подтверждён!`);
+      showToast('Вход на компьютере подтверждён!');
+    } catch (err) {
+      setQrStatus(`❌ ${err instanceof Error ? err.message : 'Не удалось подтвердить QR-код.'}`);
+    } finally {
+      setQrBusy(false);
+    }
   };
 
-  const activateTotp = () => {
+  const activateTotp = async () => {
     if (!localProfile || !pendingSecret) return;
-    if (!/^\d{6}$/.test(totpCode.trim())) {
-      Alert.alert('Неверный код', 'Введи 6-значный код из Google Authenticator или Authy.');
+    const valid = await verifyTotpWebCrypto(pendingSecret, totpCode.trim());
+    if (!valid) {
+      Alert.alert('Неверный код', 'Введи актуальный 6-значный код из Google Authenticator или Authy.');
       return;
     }
     saveLocalProfile({ ...localProfile, totpEnabled: true, totpSecret: pendingSecret });
@@ -346,7 +449,7 @@ export default function AccountScreen() {
 
                 {pendingSecret && (
                   <View style={styles.totpBox}>
-                    <Text style={styles.fieldLabel}>СЕКРЕТНЫЙ КЛЮЧ</Text>
+                    <Text style={styles.fieldLabel}>СЕКРЕТНЫЙ КЛЮЧ ДЛЯ GOOGLE AUTHENTICATOR</Text>
                     <Text selectable style={styles.secretCode}>
                       {pendingSecret}
                     </Text>
@@ -361,7 +464,7 @@ export default function AccountScreen() {
                         style={[styles.input, { flex: 1, marginBottom: 0, textAlign: 'center', letterSpacing: 6 }]}
                       />
                       <Pressable
-                        onPress={activateTotp}
+                        onPress={() => void activateTotp()}
                         style={[styles.primarySm, { backgroundColor: accentColor }]}
                       >
                         <Text style={[styles.primarySmText, { color: accentTextColor(accentColor) }]}>Ок</Text>
@@ -369,6 +472,34 @@ export default function AccountScreen() {
                     </View>
                   </View>
                 )}
+              </View>
+
+              {/* Real Cross-Device QR Login Approval (Signed-in phone approves Desktop / Web login!) */}
+              <View style={styles.qrDivider}>
+                <Text style={styles.fieldLabel}>ВОЙТИ НА ПК / САЙТ ПО QR-КОДУ</Text>
+                <Text style={styles.mutedCopy}>
+                  Отсканируй QR-код на экране входа StevsMedia камерой телефона или введи код под QR:
+                </Text>
+                <View style={[styles.totpRow, { marginTop: 8 }]}>
+                  <TextInput
+                    value={qrCodeInput}
+                    onChangeText={setQrCodeInput}
+                    placeholder="XXXX-XXXX или ссылка QR"
+                    placeholderTextColor={theme.dim}
+                    autoCapitalize="characters"
+                    style={[styles.input, { flex: 1, marginBottom: 0 }]}
+                  />
+                  <Pressable
+                    onPress={() => void handleQrPair()}
+                    disabled={qrBusy}
+                    style={[styles.primarySm, { backgroundColor: accentColor }]}
+                  >
+                    <Text style={[styles.primarySmText, { color: accentTextColor(accentColor) }]}>
+                      {qrBusy ? '…' : 'Подтвердить'}
+                    </Text>
+                  </Pressable>
+                </View>
+                {Boolean(qrStatus) && <Text style={[styles.authMsgText, { marginTop: 8 }]}>{qrStatus}</Text>}
               </View>
 
               <Pressable onPress={signOut} style={[styles.outlineBtn, { alignSelf: 'flex-start', marginTop: 14 }]}>

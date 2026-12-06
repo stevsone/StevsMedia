@@ -312,6 +312,11 @@
     }
     return false;
   }
+  window.stevsTotp = {
+    generateSecret: generateBase32Secret,
+    compute: computeTotpCode,
+    verify: verifyTotpToken,
+  };
 
   async function sha256Hex(input) {
     const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(input)));

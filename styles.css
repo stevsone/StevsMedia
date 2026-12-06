@@ -16376,4 +16376,316 @@ body.sm-v2[data-theme-mode="light"] .st-lang-chip.selected {
   color: #ffffff;
 }
 
+/* ============================================================================
+ * V170: Spotify-Style Slim Bottom Connect Bar (Photo 15), Website Footer (Photo 10),
+ * Telegram Playlist Filters (Photo 8), 1-Click Telegram Link & 2FA TOTP UI
+ * ============================================================================ */
+
+/* Replace floating pill (Photo 13) with full-width Spotify-style slim bar BELOW player bar */
+body.sm-v2 .connect-active-strip.connect-bottom-bar {
+  position: fixed !important;
+  left: 8px !important;
+  right: 8px !important;
+  bottom: 4px !important;
+  top: auto !important;
+  width: auto !important;
+  max-width: none !important;
+  height: 26px !important;
+  padding: 0 14px !important;
+  border-radius: 6px !important;
+  border: none !important;
+  background: var(--sm-accent, #e11d48) !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  z-index: 42 !important;
+  cursor: pointer;
+}
+
+body.sm-v2 .connect-active-strip.connect-bottom-bar[hidden] {
+  display: none !important;
+}
+
+.connect-bottom-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.connect-bottom-ico {
+  display: inline-flex;
+  align-items: center;
+}
+
+body.sm-v2 .connect-active-strip.connect-bottom-bar .connect-strip-btn {
+  padding: 2px 10px;
+  font-size: 11px;
+  background: rgba(0, 0, 0, 0.24);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+body.sm-v2 .connect-active-strip.connect-bottom-bar .connect-strip-btn:hover {
+  background: rgba(0, 0, 0, 0.42);
+}
+
+/* Lift player bar & connect popover smoothly by 30px when slim bottom bar is visible (zero overlap!) */
+body.sm-v2.has-connect-bottom-bar .player-bar {
+  bottom: 34px !important;
+}
+body.sm-v2.has-connect-bottom-bar .app-shell {
+  padding-bottom: 122px;
+}
+body.sm-v2.has-connect-bottom-bar .connect-popover {
+  bottom: 132px !important;
+}
+
+/* Spotify-Style Website Footer (Photo 10 & 11) */
+.site-footer {
+  margin-top: 56px;
+  padding: 40px 8px 28px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  color: #a1a4b2;
+}
+
+.site-footer-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 32px;
+  padding-bottom: 34px;
+}
+
+.site-footer-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 24px 28px;
+  flex: 1 1 380px;
+  min-width: 0;
+}
+
+.site-footer-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.site-footer-col h3 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.site-footer-col a,
+.site-footer-col button {
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  text-align: left;
+  color: #a1a4b2;
+  text-decoration: none;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 0.14s ease;
+}
+
+.site-footer-col a:hover,
+.site-footer-col button:hover {
+  color: #ffffff;
+  text-decoration: underline;
+}
+
+.site-footer-socials {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.site-social-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  text-decoration: none;
+  transition: background 0.16s ease, transform 0.16s ease;
+}
+
+.site-social-btn:hover {
+  background: var(--sm-accent, #e11d48);
+  transform: translateY(-2px);
+}
+
+.site-footer-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 22px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12.5px;
+  color: #7c8090;
+}
+
+.site-footer-legal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+
+body.sm-v2[data-theme-mode="light"] .site-footer {
+  border-top-color: rgba(15, 23, 42, 0.1);
+  color: #475569;
+}
+body.sm-v2[data-theme-mode="light"] .site-footer-col h3 { color: #0f172a; }
+body.sm-v2[data-theme-mode="light"] .site-footer-col a,
+body.sm-v2[data-theme-mode="light"] .site-footer-col button { color: #475569; }
+body.sm-v2[data-theme-mode="light"] .site-footer-col a:hover,
+body.sm-v2[data-theme-mode="light"] .site-footer-col button:hover { color: #0f172a; }
+body.sm-v2[data-theme-mode="light"] .site-social-btn { background: rgba(15, 23, 42, 0.08); color: #0f172a; }
+body.sm-v2[data-theme-mode="light"] .site-social-btn:hover { color: #ffffff; }
+body.sm-v2[data-theme-mode="light"] .site-footer-bottom { border-top-color: rgba(15, 23, 42, 0.1); }
+
+@media (max-width: 720px) {
+  .site-footer-cols { grid-template-columns: repeat(2, minmax(120px, 1fr)); }
+}
+
+/* Telegram Downloads Playlist Filter Chips (Photo 8) */
+.tg-pl-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 18px;
+}
+
+.tg-pl-filter-chip {
+  min-height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #cbd5e1;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.tg-pl-filter-chip:hover {
+  background: rgba(255, 255, 255, 0.11);
+  color: #ffffff;
+}
+
+.tg-pl-filter-chip.selected {
+  background: var(--sm-accent, #e11d48);
+  border-color: var(--sm-accent, #e11d48);
+  color: #ffffff;
+}
+
+/* 1-Click Telegram Connect & Google Authenticator 2FA Settings Rows */
+.st-tg-oneclick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.st-totp-modal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.st-totp-qr-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 14px;
+  border-radius: 16px;
+  background: #ffffff;
+  width: fit-content;
+  margin: 0 auto;
+}
+
+.st-totp-secret-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.st-totp-secret-box code {
+  flex: 1 1 180px;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  word-break: break-all;
+  color: #ffffff;
+}
+
+.st-totp-secret-box button {
+  flex-shrink: 0;
+}
+
+.st-totp-recovery-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.st-totp-recovery-grid code {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.auth-qr-code-pill {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #ffffff;
+}
+
+.auth-qr-status {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #9ca3af;
+}
+
+
 

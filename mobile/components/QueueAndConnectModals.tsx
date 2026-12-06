@@ -37,11 +37,16 @@ function QueueAndConnectModalsBody() {
     localDeviceId,
     switchConnectDevice,
     refreshConnectNow,
+    volume,
+    setVolumeLevel,
     accentColor,
   } = useMusic();
 
   const [queueTab, setQueueTab] = useState<'queue' | 'recent'>('queue');
+  const [volWidth, setVolWidth] = useState(220);
   const upcoming = queue.slice(queueIndex + 1);
+  const activeDev = connectDevices.find((d) => d.id === activeDeviceId) || connectDevices[0];
+  const otherDevices = connectDevices.filter((d) => d.id !== activeDev?.id);
 
   useEffect(() => {
     if (connectSheetOpen) {
@@ -198,8 +203,8 @@ function QueueAndConnectModalsBody() {
           <View style={styles.sheetSmall}>
             <View style={styles.sheetHead}>
               <View>
-                <Text style={styles.eyebrow}>STEVSMEDIA CONNECT · LIVE</Text>
-                <Text style={styles.sheetTitle}>Устройства</Text>
+                <Text style={styles.eyebrow}>STEVSMEDIA CONNECT</Text>
+                <Text style={styles.sheetTitle}>Connect</Text>
               </View>
               <View style={styles.headRight}>
                 <View style={[styles.liveBadge, { borderColor: hexToRgba(accentColor, 0.5) }]}>
@@ -214,38 +219,65 @@ function QueueAndConnectModalsBody() {
               </View>
             </View>
 
-            {connectDevices.map((dev) => {
-              const isActive = dev.id === activeDeviceId;
+            {/* Spotify-Style Active Device Hero Card + Live Volume Slider (Photo 15) */}
+            {activeDev && (
+              <View style={[styles.activeHeroCard, { borderColor: hexToRgba(accentColor, 0.48), backgroundColor: hexToRgba(accentColor, 0.13) }]}>
+                <View style={styles.activeHeroTop}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <View style={styles.activeHeroTitleRow}>
+                      <Text numberOfLines={1} style={styles.activeHeroName}>{activeDev.label}</Text>
+                      <View style={styles.qualityPill}>
+                        <Text style={styles.qualityPillText}>Высокое</Text>
+                      </View>
+                    </View>
+                    <Text numberOfLines={1} style={[styles.activeHeroTrack, { color: accentColor }]}>
+                      {current ? `${current.title} — ${current.artist}` : activeDev.subtitle}
+                    </Text>
+                  </View>
+                  <View style={[styles.activeHeroIcon, { backgroundColor: hexToRgba(accentColor, 0.2) }]}>
+                    <AppIcon name={iconForKind(activeDev.kind)} size={24} color={accentColor} />
+                  </View>
+                </View>
+
+                <View style={styles.volRow}>
+                  <Pressable onPress={() => setVolumeLevel(volume > 0 ? 0 : 0.8)} hitSlop={8}>
+                    <Text style={styles.volEmoji}>{volume <= 0.01 ? '🔇' : '🔊'}</Text>
+                  </Pressable>
+                  <Pressable
+                    onLayout={(e) => setVolWidth(Math.max(80, e.nativeEvent.layout.width))}
+                    onPress={(e) => {
+                      const ratio = Math.max(0, Math.min(1, e.nativeEvent.locationX / volWidth));
+                      setVolumeLevel(Number(ratio.toFixed(2)));
+                    }}
+                    style={styles.volTrackHit}
+                  >
+                    <View style={styles.volTrack}>
+                      <View style={[styles.volFill, { width: `${Math.round(volume * 100)}%`, backgroundColor: accentColor }]} />
+                      <View style={[styles.volThumb, { left: `${Math.round(volume * 100)}%` }]} />
+                    </View>
+                  </Pressable>
+                  <Text style={styles.volPct}>{Math.round(volume * 100)}%</Text>
+                </View>
+              </View>
+            )}
+
+            <Text style={styles.connectSubHeading}>Слушать на всех устройствах</Text>
+
+            {otherDevices.map((dev) => {
               const isThisPhone = dev.id === localDeviceId;
               return (
                 <Pressable
                   key={dev.id}
                   onPress={() => switchConnectDevice(dev.id, { forcePlay: isThisPhone })}
-                  style={({ pressed }) => [
-                    styles.deviceRow,
-                    isActive && {
-                      backgroundColor: hexToRgba(accentColor, 0.14),
-                      borderColor: hexToRgba(accentColor, 0.55),
-                    },
-                    pressed && { opacity: 0.8 },
-                  ]}
+                  style={({ pressed }) => [styles.deviceRow, pressed && { opacity: 0.8 }]}
                 >
-                  <View
-                    style={[
-                      styles.deviceIconBox,
-                      isActive && { backgroundColor: hexToRgba(accentColor, 0.22) },
-                    ]}
-                  >
-                    <AppIcon
-                      name={iconForKind(dev.kind)}
-                      size={20}
-                      color={isActive ? accentColor : '#ffffff'}
-                    />
+                  <View style={styles.deviceIconBox}>
+                    <AppIcon name={iconForKind(dev.kind)} size={20} color="#ffffff" />
                   </View>
                   <View style={styles.meta}>
                     <View style={styles.deviceTitleRow}>
-                      <Text numberOfLines={1} style={[styles.trackTitle, isActive && { color: accentColor }]}>
-                        {dev.label}
+                      <Text numberOfLines={1} style={styles.trackTitle}>
+                        {isThisPhone ? 'Этот телефон' : dev.label}
                       </Text>
                       {isThisPhone && (
                         <View style={styles.thisTag}>
@@ -255,16 +287,11 @@ function QueueAndConnectModalsBody() {
                     </View>
                     <Text numberOfLines={1} style={styles.trackArtist}>
                       {dev.subtitle}
-                      {isActive && current ? ` · ${formatSec(progress)}` : ''}
                     </Text>
                   </View>
-                  {isActive ? (
-                    <AppIcon name="check-circle" size={20} color={accentColor} />
-                  ) : (
-                    <View style={styles.switchPill}>
-                      <Text style={styles.switchPillText}>Перекл.</Text>
-                    </View>
-                  )}
+                  <View style={styles.switchPill}>
+                    <Text style={styles.switchPillText}>Перекл.</Text>
+                  </View>
                 </Pressable>
               );
             })}
@@ -276,6 +303,11 @@ function QueueAndConnectModalsBody() {
                 </Text>
               </View>
             )}
+
+            <View style={styles.audioOutCard}>
+              <AppIcon name="devices" size={16} color={theme.silver} />
+              <Text style={styles.audioOutText}>Bluetooth и AirPlay · системный вывод аудио</Text>
+            </View>
 
             <Text style={styles.connectNote}>
               Музыка играет только на одном активном устройстве. Переключение сохраняет точную секунду трека.
@@ -537,5 +569,114 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     lineHeight: 17,
     marginTop: 4,
+  },
+  activeHeroCard: {
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 15,
+    marginBottom: 14,
+    gap: 12,
+  },
+  activeHeroTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  activeHeroTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  activeHeroName: {
+    color: '#ffffff',
+    fontSize: 17,
+    fontWeight: '800',
+    flexShrink: 1,
+  },
+  qualityPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 99,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+  },
+  qualityPillText: {
+    color: theme.silver,
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  activeHeroTrack: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    marginTop: 3,
+  },
+  activeHeroIcon: {
+    width: 46,
+    height: 46,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  volRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  volEmoji: {
+    fontSize: 15,
+  },
+  volTrackHit: {
+    flex: 1,
+    paddingVertical: 10,
+  },
+  volTrack: {
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255,255,255,0.22)',
+    position: 'relative',
+  },
+  volFill: {
+    height: 4,
+    borderRadius: 2,
+  },
+  volThumb: {
+    position: 'absolute',
+    top: -4.5,
+    marginLeft: -6.5,
+    width: 13,
+    height: 13,
+    borderRadius: 6.5,
+    backgroundColor: '#ffffff',
+  },
+  volPct: {
+    color: theme.silver,
+    fontSize: 11.5,
+    fontWeight: '700',
+    minWidth: 34,
+    textAlign: 'right',
+  },
+  connectSubHeading: {
+    color: theme.silver,
+    fontSize: 12,
+    fontWeight: '700',
+    marginBottom: 8,
+  },
+  audioOutCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 10,
+    marginBottom: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.09)',
+  },
+  audioOutText: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '700',
   },
 });

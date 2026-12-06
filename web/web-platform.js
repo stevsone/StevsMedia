@@ -113,7 +113,7 @@
         </div>
       </header>
       <div id="webDownloadRoot"></div>
-      <footer class="web-dl-modal-footer"><span><i aria-hidden="true"></i> Официальные установщики StevsMedia</span><a href="${GITHUB_RELEASES}" target="_blank" rel="noopener">Все версии на GitHub ↗</a></footer>
+      <footer class="web-dl-modal-footer"><span><i aria-hidden="true"></i> Официальные установщики StevsMedia</span><a href="${GITHUB_RELEASES}" target="_blank" rel="noopener">Все версии StevsMedia ↗</a></footer>
     </section>`;
   document.body.append(downloadModal);
   let downloadTrigger = null;
@@ -272,7 +272,7 @@
                 <span>Скачать для macOS (.dmg)</span>
               </a>
               <a class="web-os-btn secondary" href="${escAttr(safeReleaseUrl(releaseInfo.macZipUrl))}" target="_blank" rel="noopener noreferrer">
-                Архив .zip / Все релизы на GitHub ↗
+                Архив .zip / Все официальные релизы ↗
               </a>
             </div>
             <p class="web-os-meta-note">Открой .dmg и перетащи StevsMedia в «Программы». Требуется macOS 12 или новее.</p>
@@ -295,20 +295,20 @@
               <li>Классический установщик Setup (.exe) с ярлыком на рабочем столе</li>
               <li>Портативная версия (Portable .exe) — запуск без установки</li>
               <li>Аппаратное ускорение, 6-полосный эквалайзер и кроссфейд</li>
-              <li>Пакет Windows (${winSizeStr}) · автосборка через GitHub Releases</li>
+              <li>Пакет Windows (${winSizeStr}) · официальная сборка StevsMedia</li>
             </ul>
 
             <div class="web-os-actions">
               <a class="web-os-btn ${os === 'windows' ? 'primary' : 'secondary'}" href="${escAttr(safeReleaseUrl(releaseInfo.winExeUrl))}" ${winDirect ? 'download="StevsMedia-Setup-win.exe"' : 'target="_blank" rel="noopener noreferrer"'}>
                 ${DL_ICON}
-                <span>${winDirect ? 'Скачать для Windows (.exe)' : 'Скачать Windows (.exe) с GitHub ↗'}</span>
+                <span>${winDirect ? 'Скачать для Windows (.exe)' : 'Скачать Windows (.exe) ↗'}</span>
               </a>
               <a class="web-os-btn secondary" href="${escAttr(safeReleaseUrl(releaseInfo.winPortableUrl))}" ${winPortableDirect ? 'download="StevsMedia-Portable-win.exe"' : 'target="_blank" rel="noopener noreferrer"'}>
                 ${DL_ICON}
                 <span>Windows Portable · без установки</span>
               </a>
               <a class="web-os-btn secondary" href="${escAttr(safeReleaseUrl(releaseInfo.releasePageUrl))}" target="_blank" rel="noopener noreferrer">
-                Открыть страницу релизов GitHub ↗
+                Открыть страницу релизов StevsMedia ↗
               </a>
             </div>
             <p class="web-os-meta-note">Setup установит приложение на компьютер. Portable запускается без установки.</p>
@@ -320,8 +320,8 @@
           <div class="web-mobile-cards">
             <article class="web-os-card web-mobile-card">
               <div class="web-os-head"><div class="web-os-icon-wrap"><span class="web-os-icon">${ANDROID_ICON}</span><div class="web-os-title"><b>Android</b><small>Установочный APK · Android 7 и новее</small></div></div></div>
-              <p class="web-os-meta-note">Скачай APK из GitHub Releases и подтверди установку файла.</p>
-              <a class="web-os-btn ${androidDirect ? 'primary' : 'secondary'}" href="${escAttr(safeReleaseUrl(releaseInfo.androidApkUrl))}" ${androidDirect ? 'download="StevsMedia-Android-APK.apk"' : 'target="_blank" rel="noopener noreferrer"'}>${DL_ICON}<span>${androidDirect ? 'Скачать Android APK' : 'Открыть GitHub Releases'}</span></a>
+              <p class="web-os-meta-note">Скачай официальный APK StevsMedia и подтверди установку файла.</p>
+              <a class="web-os-btn ${androidDirect ? 'primary' : 'secondary'}" href="${escAttr(safeReleaseUrl(releaseInfo.androidApkUrl))}" ${androidDirect ? 'download="StevsMedia-Android-APK.apk"' : 'target="_blank" rel="noopener noreferrer"'}>${DL_ICON}<span>${androidDirect ? 'Скачать Android APK' : 'Открыть релизы StevsMedia'}</span></a>
             </article>
             <article class="web-os-card web-mobile-card">
               <div class="web-os-head"><div class="web-os-icon-wrap"><span class="web-os-icon">${PHONE_ICON}</span><div class="web-os-title"><b>iPhone и iPad</b><small>Установка через Safari · PWA</small></div></div></div>

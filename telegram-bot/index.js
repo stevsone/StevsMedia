@@ -12,16 +12,22 @@ import {
 } from './lib/catalog.js';
 import {
   addTrackToUserPlaylist,
+  approveQrLoginSession,
+  completeConnectToken,
   computeListeningChart30d,
   computeYearWrapped,
   consumeLinkCode,
+  consumeQrLoginSession,
+  createConnectToken,
   createLinkCode,
+  createQrLoginSession,
   createUserPlaylist,
   deleteUserPlaylist,
   findUserByCloudUserId,
   flushDbNow,
   getCachedFileId,
   getCallbackPayload,
+  getConnectToken,
   getPlayableAudioPath,
   getUser,
   isNewYearRecapSeason,
@@ -33,10 +39,12 @@ import {
   setCachedFileId,
   setPending,
   setUserAccentColor,
+  setUserLang,
   storePlayableAudioCopy,
   toggleUserMiniFavorite,
   updateUserProfile,
 } from './lib/store.js';
+import { BOT_LANGUAGES, getBotStrings, normalizeBotLang } from './lib/i18n-bot.js';
 import {
   detectPlatform,
   downloadAudioMp3,
@@ -46,7 +54,14 @@ import {
   searchExternal,
 } from './lib/downloader.js';
 import { recognizeAudioBuffer, recognizeAudioFile } from './lib/shazam.js';
-import { fetchCloudLibrary, pushCloudLibrary, sendEmailOtp, verifyEmailOtp } from './lib/supabase.js';
+import {
+  fetchCloudLibrary,
+  pushCloudLibrary,
+  sendEmailOtp,
+  signInWithPassword,
+  signUpWithPassword,
+  verifyEmailOtp,
+} from './lib/supabase.js';
 import {
   answerCallbackQuery,
   callApi,
@@ -128,10 +143,13 @@ function checkCooldown(map, key, ms = 2400) {
 }
 
 // ---------------------------------------------------------------------------
-// Live WebApp URL & Optional Cloudflare Quick Tunnel for instant Mini App API
+// Live WebApp URL & Auto-Reconnecting HTTPS Tunnel (Pinggy port-443 -> Cloudflared fallback)
 // ---------------------------------------------------------------------------
 let liveApiUrl = config.apiPublicUrl || '';
 let tunnelChild = null;
+let tunnelRenewTimer = null;
+let tunnelRestartTimer = null;
+let shuttingDown = false;
 
 function buildWebAppUrl(params = {}) {
   const u = new URL(config.webappUrl);
@@ -149,24 +167,101 @@ function webAppButton(text, params = {}) {
   return { text, web_app: { url: buildWebAppUrl(params) } };
 }
 
-function startQuickTunnel() {
-  return new Promise((resolve) => {
-    if (liveApiUrl || !config.autoTunnel) {
-      resolve(liveApiUrl);
-      return;
-    }
-    if (!config.cloudflaredPath || !fs.existsSync(config.cloudflaredPath)) {
-      resolve('');
-      return;
-    }
+async function verifyPublicHealth(candidateUrl) {
+  for (let i = 0; i < 3; i++) {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 4500);
+      const r = await fetch(`${candidateUrl}/api/health`, { signal: ctrl.signal });
+      clearTimeout(t);
+      if (r.ok) return true;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 900));
+  }
+  return false;
+}
 
+function spawnPinggyTunnel() {
+  return new Promise((resolve) => {
     let settled = false;
     const finish = (url) => {
       if (settled) return;
       settled = true;
       resolve(url || '');
     };
+    try {
+      const child = spawn(
+        'ssh',
+        [
+          '-p',
+          '443',
+          '-o',
+          'StrictHostKeyChecking=no',
+          '-o',
+          'BatchMode=yes',
+          '-o',
+          'ServerAliveInterval=25',
+          '-o',
+          'ServerAliveCountMax=3',
+          '-o',
+          'ExitOnForwardFailure=yes',
+          '-R',
+          `0:127.0.0.1:${config.port}`,
+          'a.pinggy.io',
+        ],
+        { stdio: ['ignore', 'pipe', 'pipe'] }
+      );
+      tunnelChild = child;
+      let buf = '';
+      let matched = '';
+      const onData = async (chunk) => {
+        buf += chunk.toString('utf8');
+        if (matched) return;
+        const m = buf.match(/https:\/\/[a-z0-9.-]+\.(?:run\.pinggy-free\.link|free\.pinggy\.(?:link|net))/i);
+        if (!m) return;
+        matched = m[0];
+        const ok = await verifyPublicHealth(matched);
+        if (ok) {
+          liveApiUrl = matched;
+          console.log(`🚀 Live Mini App HTTPS tunnel (Pinggy 443) -> ${liveApiUrl}`);
+          void setupBotProfile(buildWebAppUrl({ tab: 'search' })).catch(() => {});
+          finish(liveApiUrl);
+        }
+      };
+      child.stdout.on('data', onData);
+      child.stderr.on('data', onData);
+      child.on('error', () => finish(''));
+      child.on('exit', () => {
+        if (tunnelChild === child) {
+          tunnelChild = null;
+          if (!shuttingDown && !config.apiPublicUrl) {
+            clearTimeout(tunnelRestartTimer);
+            tunnelRestartTimer = setTimeout(() => {
+              void startQuickTunnel().catch(() => {});
+            }, 3500);
+          }
+        }
+        finish('');
+      });
+      setTimeout(() => finish(liveApiUrl), 10000);
+    } catch {
+      finish('');
+    }
+  });
+}
 
+function spawnCloudflaredTunnel() {
+  return new Promise((resolve) => {
+    if (!config.cloudflaredPath || !fs.existsSync(config.cloudflaredPath)) {
+      resolve('');
+      return;
+    }
+    let settled = false;
+    const finish = (url) => {
+      if (settled) return;
+      settled = true;
+      resolve(url || '');
+    };
     try {
       const child = spawn(
         config.cloudflaredPath,
@@ -174,20 +269,21 @@ function startQuickTunnel() {
         { stdio: ['ignore', 'pipe', 'pipe'] }
       );
       tunnelChild = child;
-
       let candidateUrl = '';
-      const onData = (chunk) => {
+      const onData = async (chunk) => {
         const line = chunk.toString('utf8');
         const m = line.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
         if (m) candidateUrl = m[0];
         if (candidateUrl && /Registered tunnel connection/i.test(line)) {
-          liveApiUrl = candidateUrl;
-          console.log(`🚀 Live Mini App HTTPS tunnel registered -> ${liveApiUrl}`);
-          void setupBotProfile(buildWebAppUrl({ tab: 'download' })).catch(() => {});
-          finish(liveApiUrl);
+          const ok = await verifyPublicHealth(candidateUrl);
+          if (ok) {
+            liveApiUrl = candidateUrl;
+            console.log(`🚀 Live Mini App HTTPS tunnel (Cloudflared) -> ${liveApiUrl}`);
+            void setupBotProfile(buildWebAppUrl({ tab: 'search' })).catch(() => {});
+            finish(liveApiUrl);
+          }
         }
       };
-
       child.stdout.on('data', onData);
       child.stderr.on('data', onData);
       child.on('error', () => finish(''));
@@ -195,12 +291,40 @@ function startQuickTunnel() {
         if (tunnelChild === child) tunnelChild = null;
         finish('');
       });
-
-      setTimeout(() => finish(liveApiUrl), 18000);
+      setTimeout(() => finish(liveApiUrl), 16000);
     } catch {
       finish('');
     }
   });
+}
+
+async function startQuickTunnel() {
+  if (config.apiPublicUrl) {
+    liveApiUrl = config.apiPublicUrl;
+    return liveApiUrl;
+  }
+  if (!config.autoTunnel) return liveApiUrl;
+  try { tunnelChild?.kill('SIGTERM'); } catch {}
+  tunnelChild = null;
+  liveApiUrl = '';
+
+  // Primary: Pinggy over port 443 (connects in ~2s even when UDP/7844 is blocked!)
+  const pinggyUrl = await spawnPinggyTunnel();
+  if (pinggyUrl) {
+    // Free Pinggy sessions last 60m -> gracefully rotate at 52m to guarantee 0s downtime
+    clearTimeout(tunnelRenewTimer);
+    tunnelRenewTimer = setTimeout(() => {
+      if (!shuttingDown && !config.apiPublicUrl) {
+        console.log('🔄 Rotating Pinggy HTTPS tunnel before 60m session expiry…');
+        void startQuickTunnel().catch(() => {});
+      }
+    }, 52 * 60 * 1000);
+    tunnelRenewTimer.unref?.();
+    return pinggyUrl;
+  }
+
+  // Fallback: Cloudflared quick tunnel
+  return await spawnCloudflaredTunnel();
 }
 
 // ---------------------------------------------------------------------------
@@ -284,7 +408,9 @@ async function syncTelegramDownloadsToCloud(tgId) {
         firstName: user.firstName || '',
         displayName: user.displayName || user.firstName || '',
       },
-      // Keep Mini App downloads local to Mini App (sync profile avatar + accent with ecosystem!)
+      // Sync Telegram downloads for the optional "Скачанное в Telegram" card in Home ("Только для тебя") + Mini App
+      telegramDownloads: (user.telegramDownloads || []).slice(0, 150).map((d) => decorateDownloadItem(d, liveApiUrl)),
+      botApiUrl: liveApiUrl || existingMeta.botApiUrl || '',
       profileAvatar: user.avatarDataUrl || existingMeta.profileAvatar || '',
       profileDisplayName: user.displayName || existingMeta.profileDisplayName || '',
       accentColor: user.accentColor || existingMeta.accentColor || '#e11d48',
@@ -308,22 +434,34 @@ async function syncTelegramDownloadsToCloud(tgId) {
 }
 
 // ---------------------------------------------------------------------------
-// Audio Delivery Helpers
+// Audio Delivery Helpers (Photo 9: Clean Audio FIRST, Title + Buttons BELOW!)
 // ---------------------------------------------------------------------------
-function trackCaption(title, artist, sourceLabel) {
-  return `🎵 <b>${escHtml(title)}</b> — ${escHtml(artist)}\n<i>${escHtml(sourceLabel)} · @${escHtml(config.botUsername)}</i>`;
-}
-
-function buildTrackAudioMarkup(trackPayload) {
+function buildTrackAudioMarkup(trackPayload, lang = 'ru', highlightId = '') {
+  const s = getBotStrings(lang);
   const tok = putCallbackPayload({ type: 'addpl_pick', track: trackPayload });
   return {
     inline_keyboard: [
       [
-        { text: '➕ В плейлист', callback_data: `ap:${tok}` },
-        webAppButton('🎧 Открыть Mini App', { tab: 'library' }),
+        { text: s.btnAddToPlaylist, callback_data: `ap:${tok}` },
+        webAppButton(s.btnOpenMiniAppTrack, { tab: 'library', view: 'downloads', highlight: highlightId || trackPayload.catalogId || trackPayload.id || '' }),
       ],
     ],
   };
+}
+
+async function sendTrackFooterCard(chatId, tgId, trackPayload, savedItem) {
+  const user = getUser(tgId);
+  const label = `🎵 <b>${escHtml(trackPayload.title)}</b> — ${escHtml(trackPayload.artist)}`;
+  await sendMessage(chatId, label, {
+    reply_markup: buildTrackAudioMarkup(trackPayload, user.lang || 'ru', savedItem?.id || ''),
+  });
+}
+
+function notifyUserLibraryUpdated(tgId, item = null) {
+  const user = getUser(tgId);
+  for (const k of getAccountKeysForUser(user)) {
+    broadcastEvent(k, 'library_updated', { trackId: item?.id || '', ts: Date.now() });
+  }
 }
 
 async function deliverCatalogTrack(chatId, tgId, track) {
@@ -349,6 +487,7 @@ async function deliverCatalogTrack(chatId, tgId, track) {
     };
 
     await sendChatAction(chatId, 'upload_voice');
+    // 1. Clean audio message first (Photo 9)
     const sent = await sendAudioFile(chatId, {
       fileId: cachedId || undefined,
       filePath: cachedId ? undefined : track.audioPath,
@@ -356,12 +495,13 @@ async function deliverCatalogTrack(chatId, tgId, track) {
       title: track.title,
       performer: track.artist,
       duration: track.duration,
-      caption: trackCaption(track.title, track.artist, 'StevsMedia'),
-      reply_markup: buildTrackAudioMarkup({ ...trackPayload, fileId: cachedId || '' }),
     });
     const newFileId = sent?.audio?.file_id;
     if (newFileId) setCachedFileId(cacheKey, newFileId);
-    recordDownload(tgId, { ...trackPayload, fileId: newFileId || cachedId || '' });
+    const saved = recordDownload(tgId, { ...trackPayload, fileId: newFileId || cachedId || '' });
+    // 2. Track title + [➕ В плейлист] [🎧 Открыть Mini App] cleanly below
+    await sendTrackFooterCard(chatId, tgId, { ...trackPayload, fileId: newFileId || cachedId || '' }, saved);
+    notifyUserLibraryUpdated(tgId, saved);
     void syncTelegramDownloadsToCloud(tgId);
     return true;
   } catch (err) {
@@ -402,15 +542,17 @@ async function deliverExternalUrl(chatId, tgId, urlOrSearch, fallbackMeta = {}, 
         sourceKey,
       };
       await sendChatAction(chatId, 'upload_voice');
+      // 1. Clean audio message first
       await sendAudioFile(chatId, {
         fileId: cachedId,
         title: trackPayload.title,
         performer: trackPayload.artist,
         duration: trackPayload.duration,
-        caption: trackCaption(trackPayload.title, trackPayload.artist, `${platform.label} · ⚡ кэш`),
-        reply_markup: buildTrackAudioMarkup(trackPayload),
       });
-      recordDownload(tgId, trackPayload);
+      const saved = recordDownload(tgId, trackPayload);
+      // 2. Title + action buttons cleanly below
+      await sendTrackFooterCard(chatId, tgId, trackPayload, saved);
+      notifyUserLibraryUpdated(tgId, saved);
       void syncTelegramDownloadsToCloud(tgId);
       if (statusMsgId) await deleteMessage(chatId, statusMsgId);
       return true;
@@ -451,21 +593,23 @@ async function deliverExternalUrl(chatId, tgId, urlOrSearch, fallbackMeta = {}, 
       audioId,
       sourceKey: finalKey,
     };
+    // 1. Clean audio message first (Photo 9)
     const sent = await sendAudioFile(chatId, {
       filePath: dl.mp3Path,
       thumbPath: dl.thumbPath,
       title: dl.title,
       performer: dl.artist,
       duration: dl.duration,
-      caption: trackCaption(dl.title, dl.artist, dl.platformLabel),
-      reply_markup: buildTrackAudioMarkup(trackPayload),
     });
     const fileId = sent?.audio?.file_id;
     if (fileId) {
       setCachedFileId(finalKey, fileId);
       if (sourceKey !== finalKey) setCachedFileId(sourceKey, fileId);
     }
-    recordDownload(tgId, { ...trackPayload, fileId: fileId || '' });
+    const saved = recordDownload(tgId, { ...trackPayload, fileId: fileId || '' });
+    // 2. Title + [➕ В плейлист] [🎧 Открыть Mini App] cleanly below
+    await sendTrackFooterCard(chatId, tgId, { ...trackPayload, fileId: fileId || '' }, saved);
+    notifyUserLibraryUpdated(tgId, saved);
     void syncTelegramDownloadsToCloud(tgId);
     if (msgId) await deleteMessage(chatId, msgId);
     return true;
@@ -744,29 +888,39 @@ async function handleIncomingUrl(chatId, tgId, rawUrl, addToPlaylistId = null) {
   }
 }
 
-async function sendStartMenu(chatId, tgId, tgUser, editMsgId = null) {
-  getUser(tgId, tgUser);
+async function sendLanguageMenu(chatId, tgId, editMsgId = null) {
+  const user = getUser(tgId);
+  const s = getBotStrings(user.lang || 'ru');
+  const rows = [];
+  for (let i = 0; i < BOT_LANGUAGES.length; i += 2) {
+    const chunk = BOT_LANGUAGES.slice(i, i + 2).map((l) => ({
+      text: `${l.flag} ${l.label}${user.lang === l.code ? ' ✓' : ''}`,
+      callback_data: `setlang:${l.code}`,
+    }));
+    rows.push(chunk);
+  }
+  rows.push([{ text: '← Menu', callback_data: 'menu:start' }]);
+  const opts = { reply_markup: { inline_keyboard: rows } };
+  if (editMsgId) await editMessageText(chatId, editMsgId, s.langTitle, opts);
+  else await sendMessage(chatId, s.langTitle, opts);
+}
 
-  const caption = [
-    `<b>SM · STEVSMEDIA</b>`,
-    `<i>Твоя музыка, Shazam и загрузчик — прямо в Telegram.</i>`,
-    '',
-    `⚡ <b>Любой трек по ссылке</b> — YouTube, YT Music, SoundCloud, Spotify, Apple Music, TikTok, Reels → чистый MP3 с обложкой и тегами за секунды.`,
-    `🎙 <b>Поиск по звуку (Shazam)</b> — скинь голосовое, кружок или отрывок видео, и я сразу узнаю трек.`,
-    `🔎 <b>Мгновенный поиск</b> — просто напиши название трека или артиста в чат.`,
-    `🔗 <b>Коннект с экосистемой</b> — подключи Mac / ПК / Web в 1 клик, слушай свои плейлисты и синхронизируй профиль везде.`,
-  ].join('\n');
+async function sendStartMenu(chatId, tgId, tgUser, editMsgId = null) {
+  const user = getUser(tgId, tgUser);
+  const s = getBotStrings(user.lang || 'ru');
+  const caption = s.startCaption;
+  const curLang = BOT_LANGUAGES.find((l) => l.code === (user.lang || 'ru')) || BOT_LANGUAGES[0];
 
   const markup = {
     inline_keyboard: [
-      [webAppButton('🎧 Открыть StevsMedia Mini App', { tab: 'search' })],
+      [webAppButton(s.btnOpenMiniApp, { tab: 'search' })],
       [
-        webAppButton('📂 Моя медиатека', { tab: 'library' }),
-        { text: '🎙 Поиск Shazam', callback_data: 'menu:shazam' },
+        webAppButton(s.btnLibrary, { tab: 'library' }),
+        { text: s.btnShazam, callback_data: 'menu:shazam' },
       ],
       [
-        { text: '🔗 Коннект с ПК (/code)', callback_data: 'menu:code' },
-        { text: '🌐 Сайт StevsMedia', url: config.platformWebUrl },
+        { text: `${curLang.flag} ${s.btnLang}`, callback_data: 'menu:lang' },
+        { text: s.btnSite, url: config.platformWebUrl },
       ],
     ],
   };
@@ -785,10 +939,12 @@ async function sendStartMenu(chatId, tgId, tgUser, editMsgId = null) {
 async function handleMinimalChatSearch(chatId, tgId, query) {
   const cleanQ = String(query || '').trim();
   if (!cleanQ) return;
+  const user = getUser(tgId);
+  const s = getBotStrings(user.lang || 'ru');
   recordUserSearch(tgId, cleanQ);
-  await sendMessage(chatId, `Результаты для <b>${escHtml(cleanQ)}</b>`, {
+  await sendMessage(chatId, s.searchResultsFor(escHtml(cleanQ)), {
     reply_markup: {
-      inline_keyboard: [[webAppButton('🎵 Открыть StevsMedia', { tab: 'search', q: cleanQ })]],
+      inline_keyboard: [[webAppButton(s.btnSearchOpen, { tab: 'search', q: cleanQ })]],
     },
   });
 }
@@ -1157,8 +1313,48 @@ async function handleMessage(msg) {
             }
           } catch {}
         }
+        if (arg.startsWith('connect_')) {
+          const tok = arg.slice('connect_'.length).trim();
+          const u = getUser(tgId, msg.from);
+          const s = getBotStrings(u.lang || 'ru');
+          const rec = completeConnectToken(tok, {
+            id: u.id,
+            username: u.username || '',
+            firstName: u.firstName || '',
+          });
+          if (!rec) {
+            await sendMessage(chatId, s.connectExpired);
+            return;
+          }
+          if (rec.supabaseSession && rec.supabaseSession.accessToken && rec.supabaseSession.userId) {
+            u.cloud = {
+              email: String(rec.supabaseSession.email || rec.email || ''),
+              userId: String(rec.supabaseSession.userId),
+              accessToken: String(rec.supabaseSession.accessToken),
+              refreshToken: String(rec.supabaseSession.refreshToken || ''),
+              expiresAt: Number(rec.supabaseSession.expiresAt) || Math.floor(Date.now() / 1000) + 3500,
+            };
+          } else if (rec.userId) {
+            u.cloud = {
+              ...(u.cloud || {}),
+              userId: String(rec.userId),
+              email: String(rec.email || u.cloud?.email || ''),
+            };
+          }
+          scheduleSave();
+          await syncTelegramDownloadsToCloud(tgId);
+          notifyUserLibraryUpdated(tgId);
+          await sendMessage(chatId, s.connectSuccess(escHtml(u.cloud?.email || 'StevsMedia')), {
+            reply_markup: { inline_keyboard: [[webAppButton(s.btnOpenMiniApp, { tab: 'library' })]] },
+          });
+          return;
+        }
         if (arg === 'code') {
           await sendLinkCodeMessage(chatId, tgId, msg.from);
+          return;
+        }
+        if (arg === 'lang') {
+          await sendLanguageMenu(chatId, tgId);
           return;
         }
         if (arg === 'playlists') {
@@ -1170,6 +1366,11 @@ async function handleMessage(msg) {
           return;
         }
         await sendStartMenu(chatId, tgId, msg.from);
+        return;
+      }
+
+      if (cmd === '/lang' || cmd === '/language') {
+        await sendLanguageMenu(chatId, tgId);
         return;
       }
 
@@ -1336,13 +1537,27 @@ async function handleCallback(cb) {
       await sendLinkCodeMessage(chatId, tgId, cb.from);
       return;
     }
+    if (data === 'menu:lang') {
+      await answerCallbackQuery(cb.id);
+      await sendLanguageMenu(chatId, tgId);
+      return;
+    }
+    if (data.startsWith('setlang:')) {
+      const code = normalizeBotLang(data.slice('setlang:'.length));
+      setUserLang(tgId, code);
+      const picked = BOT_LANGUAGES.find((l) => l.code === code) || BOT_LANGUAGES[0];
+      const s = getBotStrings(code);
+      await answerCallbackQuery(cb.id, `${picked.flag} ${picked.label}`);
+      await sendMessage(chatId, s.langSaved(`${picked.flag} ${picked.label}`));
+      await sendStartMenu(chatId, tgId, cb.from);
+      return;
+    }
     if (data === 'menu:shazam') {
       await answerCallbackQuery(cb.id);
-      await sendMessage(
-        chatId,
-        '🎙 <b>Поиск музыки (Shazam)</b>\n\nПросто отправь в этот чат <b>голосовое сообщение</b>, <b>кружок</b>, <b>короткое видео</b> или открой Shazam прямо в Mini App — я мгновенно узнаю трек и пришлю MP3!',
-        { reply_markup: { inline_keyboard: [[webAppButton('🎙 Открыть Shazam в Mini App', { tab: 'search', shazam: '1' })]] } }
-      );
+      const s = getBotStrings(user.lang || 'ru');
+      await sendMessage(chatId, s.shazamPrompt, {
+        reply_markup: { inline_keyboard: [[webAppButton(s.btnShazam, { tab: 'search', shazam: '1' })]] },
+      });
       return;
     }
     if (data === 'auth:start_email') {
@@ -1686,14 +1901,14 @@ function startApiServer() {
     const reqOrigin = req.headers.host ? `${req.headers['x-forwarded-proto'] || 'http'}://${req.headers.host}` : `http://127.0.0.1:${config.port}`;
     const publicBase = liveApiUrl || reqOrigin;
 
-    if (u.pathname === '/api/health') {
+    if (u.pathname === '/' || u.pathname === '/api/health') {
       return sendJson(res, 200, {
         ok: true,
         bot: config.botUsername,
         apiUrl: liveApiUrl,
         catalogCount: getCatalogTracks().length,
         recapSeasonActive: isNewYearRecapSeason(),
-        features: ['spotify', 'apple_music', 'shazam', 'sse', 'code_link', 'audio_stream'],
+        features: ['spotify', 'apple_music', 'shazam', 'sse', 'tg_connect', 'qr_login', 'password_auth', 'audio_stream'],
       });
     }
 
@@ -1787,6 +2002,144 @@ function startApiServer() {
         return sendJson(res, 200, { ok: true });
       } catch (err) {
         return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
+    // 1-Click Telegram Deep-Link Connect (Photo 6: Desktop/Web -> Bot -> Instant Link)
+    if (u.pathname === '/api/tg-connect/start' && req.method === 'POST') {
+      if (!checkRateLimit(clientIp, 'tg_connect', 15, 300000)) {
+        return sendJson(res, 429, { ok: false, error: 'Слишком много запросов. Подожди пару минут.' });
+      }
+      try {
+        const body = await readJsonBody(req);
+        const { token, expiresAt } = createConnectToken({
+          userId: body.userId || body.supabaseSession?.userId || '',
+          email: body.email || body.supabaseSession?.email || '',
+          supabaseSession: body.supabaseSession || null,
+        });
+        return sendJson(res, 200, {
+          ok: true,
+          token,
+          expiresAt,
+          botDeepLink: `https://t.me/${config.botUsername}?start=connect_${token}`,
+          apiUrl: liveApiUrl || publicBase,
+        });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (u.pathname === '/api/tg-connect/status' && req.method === 'GET') {
+      const tok = u.searchParams.get('token') || '';
+      const rec = getConnectToken(tok);
+      if (!rec) return sendJson(res, 200, { ok: true, status: 'expired' });
+      if (rec.status !== 'linked' || !rec.tgUser?.id) {
+        return sendJson(res, 200, { ok: true, status: 'pending', expiresAt: rec.expiresAt });
+      }
+      const user = getUser(rec.tgUser.id);
+      return sendJson(res, 200, {
+        ok: true,
+        status: 'linked',
+        telegramUser: rec.tgUser,
+        apiUrl: liveApiUrl || publicBase,
+        telegramDownloads: (user.telegramDownloads || []).map((d) => decorateDownloadItem(d, publicBase)),
+        playlists: user.playlists || [],
+      });
+    }
+
+    // Cross-Device QR Login (Desktop/Web QR -> Mobile/Mini App Scan -> Instant Login)
+    if (u.pathname === '/api/qr-login/create' && req.method === 'POST') {
+      if (!checkRateLimit(clientIp, 'qr_create', 20, 300000)) {
+        return sendJson(res, 429, { ok: false, error: 'Слишком много запросов QR-кода.' });
+      }
+      try {
+        const body = await readJsonBody(req);
+        const qr = createQrLoginSession({ deviceLabel: body.deviceLabel || 'StevsMedia' });
+        const apiForQr = liveApiUrl || publicBase;
+        const qrUrl = `${config.platformMobileUrl}?qr_login=${encodeURIComponent(qr.token)}&api=${encodeURIComponent(apiForQr)}`;
+        return sendJson(res, 200, {
+          ok: true,
+          token: qr.token,
+          shortCode: qr.shortCode,
+          expiresAt: qr.expiresAt,
+          qrUrl,
+          apiUrl: apiForQr,
+        });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (u.pathname === '/api/qr-login/status' && req.method === 'GET') {
+      const tok = u.searchParams.get('token') || '';
+      const result = consumeQrLoginSession(tok);
+      if (!result) return sendJson(res, 200, { ok: true, status: 'expired' });
+      return sendJson(res, 200, { ok: true, ...result });
+    }
+
+    if (u.pathname === '/api/qr-login/approve' && req.method === 'POST') {
+      if (!checkRateLimit(clientIp, 'qr_approve', 15, 300000)) {
+        return sendJson(res, 429, { ok: false, error: 'Слишком много попыток.' });
+      }
+      try {
+        const body = await readJsonBody(req);
+        const tokenOrCode = String(body.token || body.code || '').trim();
+        if (!tokenOrCode) return sendJson(res, 400, { ok: false, error: 'Не указан QR-код.' });
+
+        // Security: verify caller possesses a real valid Supabase access_token OR verified Telegram initData with linked cloud session!
+        let verifiedSession = null;
+        const sbSess = body.supabaseSession;
+        if (sbSess && sbSess.access_token) {
+          const checkRes = await fetch(`${config.supabaseUrl}/auth/v1/user`, {
+            headers: {
+              apikey: config.supabaseAnonKey,
+              Authorization: `Bearer ${sbSess.access_token}`,
+            },
+          });
+          if (checkRes.ok) {
+            const sbUser = await checkRes.json().catch(() => null);
+            if (sbUser?.id) {
+              verifiedSession = {
+                access_token: sbSess.access_token,
+                refresh_token: sbSess.refresh_token || '',
+                expires_at: Number(sbSess.expires_at) || Math.floor(Date.now() / 1000) + 3500,
+                user: sbUser,
+              };
+            }
+          }
+        }
+        if (!verifiedSession) {
+          const initHeader = req.headers['x-telegram-init-data'] || '';
+          const v = verifyTelegramInitData(initHeader, config.botToken);
+          if (v?.user?.id) {
+            const tgU = getUser(v.user.id, v.user);
+            if (tgU.cloud?.accessToken && tgU.cloud?.userId) {
+              verifiedSession = {
+                access_token: tgU.cloud.accessToken,
+                refresh_token: tgU.cloud.refreshToken || '',
+                expires_at: tgU.cloud.expiresAt || Math.floor(Date.now() / 1000) + 3500,
+                user: {
+                  id: tgU.cloud.userId,
+                  email: tgU.cloud.email || '',
+                  user_metadata: {
+                    full_name: tgU.displayName || tgU.firstName || '',
+                    avatar_url: tgU.avatarDataUrl || '',
+                  },
+                },
+              };
+            }
+          }
+        }
+        if (!verifiedSession) {
+          return sendJson(res, 401, { ok: false, error: 'Сначала войди в аккаунт StevsMedia на этом устройстве.' });
+        }
+        const approved = approveQrLoginSession(tokenOrCode, verifiedSession);
+        if (!approved) {
+          return sendJson(res, 400, { ok: false, error: 'QR-код не найден или истёк. Обнови код на компьютере.' });
+        }
+        return sendJson(res, 200, { ok: true, deviceLabel: approved.deviceLabel });
+      } catch (err) {
+        return sendJson(res, 500, { ok: false, error: err.message });
       }
     }
 
@@ -1919,6 +2272,7 @@ function startApiServer() {
             displayName: user.displayName || user.firstName || tgUser.first_name || 'StevsMedia User',
             avatarDataUrl: user.avatarDataUrl || '',
             themePreset: user.themePreset || 'crimson',
+            lang: user.lang || 'ru',
             accentColor: user.accentColor || '#e11d48',
             interests: user.interests || ['Phonk', 'Slowed', 'Remix', 'Drift'],
           },
@@ -1951,6 +2305,7 @@ function startApiServer() {
             displayName: updated.displayName,
             avatarDataUrl: updated.avatarDataUrl,
             themePreset: updated.themePreset,
+            lang: updated.lang || 'ru',
             accentColor: updated.accentColor,
             interests: updated.interests,
           },
@@ -2001,6 +2356,47 @@ function startApiServer() {
         });
         void syncTelegramDownloadsToCloud(tgId);
         return sendJson(res, 200, { ok: true, item: decorateDownloadItem(item, publicBase) });
+      }
+
+      if (u.pathname === '/api/auth/login-password' && req.method === 'POST') {
+        if (!checkRateLimit(clientIp, 'pw_login', 10, 300000)) {
+          return sendJson(res, 429, { ok: false, error: 'Слишком много попыток входа. Подожди 5 минут.' });
+        }
+        const body = await readJsonBody(req);
+        const resPw = await signInWithPassword(body.email, body.password);
+        if (!resPw.ok) return sendJson(res, 400, resPw);
+        const user = getUser(tgId, tgUser);
+        user.cloud = resPw.session;
+        scheduleSave();
+        await syncUserCloud(tgId, tgId, true);
+        await syncTelegramDownloadsToCloud(tgId);
+        return sendJson(res, 200, {
+          ok: true,
+          email: user.cloud.email,
+          cloudFavorites: user.cloudFavorites,
+          cloudPlaylists: user.cloudPlaylists,
+        });
+      }
+
+      if (u.pathname === '/api/auth/signup-password' && req.method === 'POST') {
+        if (!checkRateLimit(clientIp, 'pw_signup', 6, 300000)) {
+          return sendJson(res, 429, { ok: false, error: 'Слишком много попыток регистрации. Подожди 5 минут.' });
+        }
+        const body = await readJsonBody(req);
+        const resUp = await signUpWithPassword(body.email, body.password, body.displayName || tgUser.first_name || '');
+        if (!resUp.ok) return sendJson(res, 400, resUp);
+        if (resUp.session) {
+          const user = getUser(tgId, tgUser);
+          user.cloud = resUp.session;
+          scheduleSave();
+          await syncUserCloud(tgId, tgId, true);
+          await syncTelegramDownloadsToCloud(tgId);
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          needsConfirm: Boolean(resUp.needsConfirm),
+          email: resUp.session?.email || resUp.email || body.email,
+        });
       }
 
       if (u.pathname === '/api/auth/send-otp' && req.method === 'POST') {
@@ -2130,8 +2526,13 @@ function startApiServer() {
     }
   });
 
-  server.listen(config.port, '127.0.0.1', () => {
-    console.log(`🌐 Mini App & Ecosystem API listening on http://127.0.0.1:${config.port}`);
+  const bindHost =
+    process.env.HOST ||
+    (process.env.RENDER || process.env.KOYEB_APP_NAME || process.env.FLY_APP_NAME || process.env.RAILWAY_ENVIRONMENT
+      ? '0.0.0.0'
+      : '127.0.0.1');
+  server.listen(config.port, bindHost, () => {
+    console.log(`🌐 Mini App & Ecosystem API listening on http://${bindHost}:${config.port}`);
   });
   return server;
 }
@@ -2194,7 +2595,10 @@ async function main() {
   }
 
   const shutdown = () => {
+    shuttingDown = true;
     polling = false;
+    clearTimeout(tunnelRenewTimer);
+    clearTimeout(tunnelRestartTimer);
     flushDbNow();
     releaseSingleInstanceLock();
     try {

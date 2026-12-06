@@ -6,7 +6,7 @@ import { config } from './env.js';
 
 const MAX_TG_BYTES = 48 * 1024 * 1024; // Strictly under Telegram Bot API's 50 MB limit
 const PRIVATE_HOST_RE =
-  /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.|169\.254\.|0\.0\.0\.0|\[?::1\]?)/i;
+  /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.|169\.254\.|0\.0\.0\.0|\[?::1\]?|\[?fe80:|\[?fc|\[?fd|\[?::ffff:|metadata\.google\.internal|.*\.local$|.*\.internal$)/i;
 
 // Async concurrency-limited download queue (keeps CPU/RAM stable under load)
 const MAX_CONCURRENT_DOWNLOADS = 2;
@@ -42,8 +42,17 @@ export function validateMediaUrl(rawUrl) {
     if (u.protocol !== 'http:' && u.protocol !== 'https:') {
       return { ok: false, error: 'Поддерживаются только ссылки http:// и https://.' };
     }
-    if (!u.hostname || PRIVATE_HOST_RE.test(u.hostname)) {
+    if (!u.hostname || PRIVATE_HOST_RE.test(u.hostname) || /^\d+$/.test(u.hostname)) {
       return { ok: false, error: 'Локальные и приватные адреса не поддерживаются.' };
+    }
+    // Strip infinite YouTube Mix/Radio (&list=RD...) so a single song link never stalls trying to parse a radio playlist
+    if (/youtube\.com$/i.test(u.hostname) && u.searchParams.has('v')) {
+      const listVal = u.searchParams.get('list') || '';
+      if (/^RD/i.test(listVal)) {
+        u.searchParams.delete('list');
+        u.searchParams.delete('start_radio');
+        u.searchParams.delete('index');
+      }
     }
     return { ok: true, url: u.href, host: u.hostname.toLowerCase() };
   } catch {
@@ -358,16 +367,28 @@ export async function searchExternal(query, source = 'yt', limit = 8) {
   const cleanQ = String(query || '').trim().slice(0, 120);
   if (!cleanQ) return [];
   const prefix = source === 'sc' ? `scsearch${limit}:` : `ytsearch${limit}:`;
-  const args = [
+  const baseArgs = [
     '--flat-playlist',
     '--dump-single-json',
     '--no-warnings',
     '--skip-download',
     '--socket-timeout',
     '15',
-    `${prefix}${cleanQ}`,
   ];
-  const { stdout } = await runBin(config.ytdlpPath, args, { timeoutMs: 35000 });
+  let stdout = '';
+  try {
+    ({ stdout } = await runBin(config.ytdlpPath, [...baseArgs, `${prefix}${cleanQ}`], { timeoutMs: 32000 }));
+  } catch (err) {
+    if (source === 'yt') {
+      ({ stdout } = await runBin(
+        config.ytdlpPath,
+        [...baseArgs, '--extractor-args', 'youtube:player_client=android,web', `${prefix}${cleanQ}`],
+        { timeoutMs: 32000 }
+      ));
+    } else {
+      throw err;
+    }
+  }
   const parsed = JSON.parse(stdout);
   const entries = Array.isArray(parsed.entries) ? parsed.entries : [];
   return entries
@@ -375,7 +396,7 @@ export async function searchExternal(query, source = 'yt', limit = 8) {
       if (!e || !(e.url || e.webpage_url || e.id)) return false;
       const u = String(e.webpage_url || e.url || '');
       if (/youtube\.com\/(@|channel\/|c\/|user\/)/i.test(u)) return false;
-      if (source !== 'sc' && !e.duration) return false;
+      if (e._type === 'playlist' && !e.duration && source !== 'sc') return false;
       return true;
     })
     .map((e) => {
@@ -519,9 +540,10 @@ export async function inspectUrl(rawUrl) {
 }
 
 async function downloadRemoteImage(imageUrl, destPath) {
-  if (!imageUrl || !/^https?:\/\//i.test(imageUrl)) return '';
+  const chk = validateMediaUrl(imageUrl);
+  if (!chk.ok) return '';
   try {
-    const res = await fetch(imageUrl, { headers: { 'User-Agent': 'Mozilla/5.0 StevsMediaBot/2.0' } });
+    const res = await fetch(chk.url, { headers: { 'User-Agent': 'Mozilla/5.0 StevsMediaBot/2.0' } });
     if (!res.ok) return '';
     const buf = Buffer.from(await res.arrayBuffer());
     if (!buf.length || buf.length > 8 * 1024 * 1024) return '';
@@ -601,7 +623,7 @@ export function downloadAudioMp3(rawUrlOrSearch, fallbackMeta = {}) {
 
     try {
       const outTemplate = path.join(jobDir, 'audio.%(ext)s');
-      const args = [
+      const buildArgs = (extra = []) => [
         '--no-playlist',
         '--no-warnings',
         '--socket-timeout',
@@ -611,7 +633,7 @@ export function downloadAudioMp3(rawUrlOrSearch, fallbackMeta = {}) {
         '--ffmpeg-location',
         path.dirname(config.ffmpegPath),
         '-f',
-        'bestaudio/best',
+        'bestaudio[ext=m4a]/bestaudio/best',
         '-x',
         '--audio-format',
         'mp3',
@@ -624,12 +646,26 @@ export function downloadAudioMp3(rawUrlOrSearch, fallbackMeta = {}) {
         '--write-info-json',
         '--max-filesize',
         '180M',
+        ...extra,
         '-o',
         outTemplate,
         target,
       ];
 
-      await runBin(config.ytdlpPath, args, { timeoutMs: 180000 });
+      try {
+        await runBin(config.ytdlpPath, buildArgs(), { timeoutMs: 180000 });
+      } catch (firstErr) {
+        const isYt = /youtube\.com|youtu\.be|^ytsearch/i.test(target);
+        if (isYt) {
+          await runBin(
+            config.ytdlpPath,
+            buildArgs(['--extractor-args', 'youtube:player_client=android,tv_embedded,ios']),
+            { timeoutMs: 180000 }
+          );
+        } else {
+          throw firstErr;
+        }
+      }
 
       const files = fs.readdirSync(jobDir);
       const mp3File = files.find((f) => f.toLowerCase().endsWith('.mp3'));
