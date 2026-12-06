@@ -1302,7 +1302,7 @@ function renderQuick(){
  }
  cards.push(weekly);
  cards.push(radar);
- const tgDls=getTelegramDownloads();
+ const tgDls=isTelegramAccountLinked()?getTelegramDownloads():[];
  if(tgDls.length>0){
   const tgPl=buildTelegramDownloadsPlaylist();
   cards.push({...tgPl,synthetic:true});
@@ -1357,6 +1357,12 @@ const telegramDownloadsKey='stevsmedia-telegram-downloads-v1';
 const telegramDownloadsId='telegram-downloads';
 const telegramSavedKey='stevsmedia-telegram-saved-v1';
 let tgPlaylistFilter='all';
+function isTelegramAccountLinked(){
+  try{
+    const linked=JSON.parse(localStorage.getItem('stevsmedia-linked-tg-v1')||'null');
+    return Boolean(linked&&linked.id);
+  }catch{return false;}
+}
 function isTelegramSaved(){return localStorage.getItem(telegramSavedKey)==='true';}
 function toggleTelegramSaved(){
   const next=!isTelegramSaved();
@@ -1426,7 +1432,7 @@ function buildTelegramDownloadsPlaylist(){
     name:'Скачанное в Telegram',
     subtitle:`Автоплейлист · ${trackCountLabel(tracks.length)}`,
     description:'Все треки, скачанные через Telegram-бота @StevsMedia_bot и Mini App, автоматически попадают сюда.',
-    cover:tracks.find(t=>t.cover)?.cover||'./tg/assets/start-banner.png',
+    cover:tracks.find(t=>t.cover)?.cover||'./assets/telegram-downloads-cover.png',
     art:0,
     trackIds:tracks.map(t=>t.id),
     trackAddedAt,
@@ -2176,7 +2182,7 @@ function renderPlaylistNav(){
  const weeklyItem=weeklyPl?[{type:'playlist',pinKey:`playlist:${weeklyDiscoveriesId}`,name:'Открытия недели',subtitle:`Плейлист · ${trackCountLabel(weeklyPl.trackIds.length)}`,playlist:weeklyPl,track:{cover:weeklyDiscoveriesCover}}]:[];
  const radarPl=isRadarSaved()?buildReleaseRadarPlaylist():null;
  const radarItem=radarPl?[{type:'playlist',pinKey:`playlist:${releaseRadarId}`,name:'Радар новинок',subtitle:`Плейлист · ${trackCountLabel(radarPl.trackIds.length)}`,playlist:radarPl,track:{cover:releaseRadarCover}}]:[];
- const tgPl=isTelegramSaved()&&getTelegramDownloads().length?buildTelegramDownloadsPlaylist():null;
+ const tgPl=isTelegramAccountLinked()&&isTelegramSaved()&&getTelegramDownloads().length?buildTelegramDownloadsPlaylist():null;
  const tgItem=tgPl?[{type:'playlist',pinKey:`playlist:${telegramDownloadsId}`,name:'Скачанное в Telegram',subtitle:`Telegram · ${trackCountLabel(tgPl.trackIds.length)}`,playlist:tgPl,track:{cover:tgPl.cover||''}}]:[];
  const totalLibraryCount=favItems.length+tgItem.length+weeklyItem.length+radarItem.length+plItems.length+relItems.length+artistItems.length;
  if(controlsBar)controlsBar.hidden=totalLibraryCount===0;
@@ -2787,7 +2793,8 @@ function buildCloudSyncMeta(){
     weeklySaved:isWeeklySaved(),
     radarSaved:isRadarSaved(),
     telegramSaved:isTelegramSaved(),
-    telegramDownloads:getTelegramDownloads().slice(0,150),
+    telegramUser:(()=>{try{const l=JSON.parse(localStorage.getItem('stevsmedia-linked-tg-v1')||'null');return l&&l.id?l:null;}catch{return null;}})(),
+    telegramDownloads:isTelegramAccountLinked()?getTelegramDownloads().slice(0,150):[],
     botApiUrl:getTelegramBotApiUrl(),
     profileAvatar:(()=>{try{const p=JSON.parse(localStorage.getItem('stevsmedia-user-profile-v1')||'{}');return typeof p.avatar==='string'?p.avatar:'';}catch{return '';}})(),
     profileDisplayName:(()=>{try{const p=JSON.parse(localStorage.getItem('stevsmedia-user-profile-v1')||'{}');return typeof p.username==='string'?p.username:'';}catch{return '';}})(),
@@ -3016,6 +3023,9 @@ async function loadCloudLibrary(opts={}){
     if(remoteUpdatedAt)lastRemoteLibraryUpdatedAt=remoteUpdatedAt;
     accountMessage='Медиатека и подписки синхронизированы.';
     refreshAllSyncedViews();
+    if(isTelegramAccountLinked()){
+      void pullLinkedTelegramDownloads();
+    }
 
     if(needsPushBack){
       await pushCloudLibraryNow();
