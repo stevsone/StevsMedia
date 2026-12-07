@@ -244,7 +244,11 @@ let audio=$('#audioPlayer');
 const panelSizes={library:316,nowPlaying:312};
 try{const saved=JSON.parse(localStorage.getItem('stevsmedia-panel-sizes-v1')||'{}');if(Number.isFinite(saved.library))panelSizes.library=Math.max(236,Math.round(saved.library)===284?316:saved.library);if(Number.isFinite(saved.nowPlaying))panelSizes.nowPlaying=saved.nowPlaying;}catch{}
 const layoutPrefsKey='stevsmedia-layout-v1';let layoutPrefs={};try{layoutPrefs=JSON.parse(localStorage.getItem(layoutPrefsKey)||'{}');}catch{}
-if(window.stevsmediaDesktop)document.body.classList.add('desktop-mac');
+const isDesktopElectronApp=Boolean(window.stevsmediaDesktop)||/\bElectron\b/i.test(navigator.userAgent||'')||location.protocol==='file:';
+const isStandaloneMobileApp=Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches||window.matchMedia?.('(display-mode: fullscreen)')?.matches||window.matchMedia?.('(display-mode: minimal-ui)')?.matches||window.navigator?.standalone===true||window.Capacitor||window.ReactNativeWebView||/\b(StevsMediaApp|wv)\b/i.test(navigator.userAgent||''));
+if(isDesktopElectronApp){document.body.classList.add('desktop-mac','desktop-app','is-native-app');}
+if(isStandaloneMobileApp){document.body.classList.add('is-native-app');}
+if(isDesktopElectronApp||isStandaloneMobileApp){document.getElementById('siteFooter')?.remove();}
 function setSidebarCollapsed(collapsed,persist=true){document.body.classList.toggle('sidebar-collapsed',collapsed);const button=$('#sidebarCollapse');if(button){button.innerHTML=collapsed?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M10 4v16M15 4v16M18.5 5.5 21 7v10l-2.5 1.5"></path></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2.5"></rect><path d="M9 4v16M15 9.5 12 12l3 2.5"></path></svg>';button.title=collapsed?'Развернуть медиатеку':'Свернуть медиатеку';button.setAttribute('aria-label',button.title);button.setAttribute('aria-expanded',String(!collapsed));}if(persist){layoutPrefs.sidebarCollapsed=collapsed;localStorage.setItem(layoutPrefsKey,JSON.stringify(layoutPrefs));}}
 
 const nowPanelExpandChevronSvg='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5.5 8.5 12l6.5 6.5"></path></svg>';
