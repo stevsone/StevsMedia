@@ -82,6 +82,7 @@ export default function RootLayout() {
             <Stack.Screen name="playlist/[id]" />
             <Stack.Screen name="profile" />
             <Stack.Screen name="stats" />
+            <Stack.Screen name="watch" />
             <Stack.Screen name="settings" />
           </Stack>
           <ProfileDrawer />

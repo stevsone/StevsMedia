@@ -93,6 +93,9 @@ syncDirRecursive(path.join(rootDir, 'assets'), path.join(webDir, 'assets'));
 // 3b. Sync Telegram Mini App (telegram-webapp/) into web/tg/
 syncDirRecursive(path.join(rootDir, 'telegram-webapp'), path.join(webDir, 'tg'));
 
+// 3c. Sync Smart Watch App (watch/) into web/watch/
+syncDirRecursive(path.join(rootDir, 'watch'), path.join(webDir, 'watch'));
+
 // 4. Mirror latest built macOS .dmg and Windows .exe (if present in dist/) into web/downloads/
 const dlDir = path.join(webDir, 'downloads');
 fs.mkdirSync(dlDir, { recursive: true });

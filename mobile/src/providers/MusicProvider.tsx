@@ -314,7 +314,7 @@ type MusicContextValue = {
 
 const STORAGE_KEY = 'stevsmedia-mobile-v2';
 const DEVICE_ID_STORAGE_KEY = 'stevsmedia-mobile-device-id-v2';
-const CURRENT_VERSION_TAG = '1.5.1';
+const CURRENT_VERSION_TAG = '1.5.2';
 
 // Only remove obsolete legacy tracks — keep all BONES & user tracks intact!
 const isRemovedBuiltinId = (id: string) => /^(?:import-|emin-nilsen-bastilla)/.test(id);

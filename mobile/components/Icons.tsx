@@ -65,7 +65,8 @@ export type IconName =
   | 'volume-mute'
   | 'timer'
   | 'help-circle'
-  | 'send';
+  | 'send'
+  | 'watch';
 
 type IconProps = {
   name: IconName;
@@ -424,6 +425,12 @@ function WebSvgIcon({ name, size = 22, color = '#f5f6f8' }: IconProps) {
       return s('svg', baseProps,
         s('path', { d: 'M21 3.5 10 14.5M21 3.5l-7 17.5-4-6.5-6.5-4L21 3.5Z' })
       );
+    case 'watch':
+      return s('svg', baseProps,
+        s('rect', { x: 6, y: 5.5, width: 12, height: 13, rx: 3.5 }),
+        s('path', { d: 'M9 5.5V2.8a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2.7M9 18.5v2.7a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-2.7' }),
+        s('path', { d: 'M12 9.5V12l1.8 1.2' })
+      );
   }
 }
 
@@ -491,6 +498,7 @@ const nativeMap: Record<IconName, keyof typeof Ionicons.glyphMap> = {
   timer: 'timer-outline',
   'help-circle': 'help-circle-outline',
   send: 'paper-plane-outline',
+  watch: 'watch-outline',
 };
 
 export function AppIcon({ name, size = 22, color = '#f5f6f8' }: IconProps) {

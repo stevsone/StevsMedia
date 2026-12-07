@@ -7,7 +7,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -19,6 +18,7 @@ import { WEEKLY_COVER } from '../src/data/tracks';
 import { Playlist, useMusic } from '../src/providers/MusicProvider';
 import { accentTextColor, hexToRgba, theme, trackCountLabel } from '../src/theme';
 import { AppIcon, SmLogoMark } from '../components/Icons';
+import { StevsSwitch } from '../components/StevsSwitch';
 
 const CODE_BARS = [14, 28, 20, 38, 46, 22, 34, 48, 26, 18, 42, 30, 44, 24, 36, 18, 32, 46, 22, 38, 26, 16];
 
@@ -342,12 +342,11 @@ export default function ProfileScreen() {
                 <Text style={styles.toggleTitle}>Подписчики и подписки</Text>
                 <Text style={styles.toggleSub}>Показывать твои подписки и подписчиков.</Text>
               </View>
-              <Switch
+              <StevsSwitch
                 value={profileVisibility.showFollowers}
                 onValueChange={(v) => updateProfileVisibility({ showFollowers: v })}
-                trackColor={{ false: '#3b3e47', true: accentColor }}
-                thumbColor="#ffffff"
-                {...({ activeThumbColor: '#ffffff' } as object)}
+                activeColor={accentColor}
+                accessibilityLabel="Подписчики и подписки"
               />
             </View>
 
@@ -356,12 +355,11 @@ export default function ProfileScreen() {
                 <Text style={styles.toggleTitle}>Плейлисты</Text>
                 <Text style={styles.toggleSub}>Показывать плейлисты из твоего профиля.</Text>
               </View>
-              <Switch
+              <StevsSwitch
                 value={profileVisibility.showPlaylists}
                 onValueChange={(v) => updateProfileVisibility({ showPlaylists: v })}
-                trackColor={{ false: '#3b3e47', true: accentColor }}
-                thumbColor="#ffffff"
-                {...({ activeThumbColor: '#ffffff' } as object)}
+                activeColor={accentColor}
+                accessibilityLabel="Плейлисты"
               />
             </View>
 
@@ -372,12 +370,11 @@ export default function ProfileScreen() {
                   Показывать, чьи треки играли у тебя в последнее время.
                 </Text>
               </View>
-              <Switch
+              <StevsSwitch
                 value={profileVisibility.showRecentArtists}
                 onValueChange={(v) => updateProfileVisibility({ showRecentArtists: v })}
-                trackColor={{ false: '#3b3e47', true: accentColor }}
-                thumbColor="#ffffff"
-                {...({ activeThumbColor: '#ffffff' } as object)}
+                activeColor={accentColor}
+                accessibilityLabel="Недавние исполнители"
               />
             </View>
 

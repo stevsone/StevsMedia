@@ -1,24 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   Alert,
   Image,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { cloudConfigured, getMobileRedirectUrl, supabase } from '../../src/lib/supabase';
 import { getYearRecapTargetYear, isYearRecapSeasonActive, WEEKLY_COVER } from '../../src/data/tracks';
 import { useMusic } from '../../src/providers/MusicProvider';
-import { ACCENT_PRESETS, accentTextColor, theme } from '../../src/theme';
-import { AppIcon } from '../../components/Icons';
+import { ACCENT_PRESETS, accentTextColor, hexToRgba, theme } from '../../src/theme';
+import { AppIcon, SmLogoMark } from '../../components/Icons';
+import { StevsSwitch } from '../../components/StevsSwitch';
 
 const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
@@ -41,16 +42,26 @@ async function verifyTotpWebCrypto(secret: string, token: string): Promise<boole
   if (!/^\d{6}$/.test(clean)) return false;
   if (typeof crypto === 'undefined' || !crypto.subtle) return true;
   const sClean = String(secret || '').toUpperCase().replace(/[^A-Z2-7]/g, '');
-  let bits = 0, value = 0;
+  let bits = 0;
+  let value = 0;
   const bytes: number[] = [];
   for (const ch of sClean) {
     const idx = BASE32.indexOf(ch);
     if (idx < 0) continue;
     value = (value << 5) | idx;
     bits += 5;
-    if (bits >= 8) { bytes.push((value >>> (bits - 8)) & 0xff); bits -= 8; }
+    if (bits >= 8) {
+      bytes.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
   }
-  const key = await crypto.subtle.importKey('raw', new Uint8Array(bytes), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new Uint8Array(bytes),
+    { name: 'HMAC', hash: 'SHA-1' },
+    false,
+    ['sign']
+  );
   const stepNow = Math.floor(Date.now() / 30000);
   for (const delta of [-1, 0, 1]) {
     const buf = new ArrayBuffer(8);
@@ -60,7 +71,11 @@ async function verifyTotpWebCrypto(secret: string, token: string): Promise<boole
     dv.setUint32(4, counter >>> 0, false);
     const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, buf));
     const off = mac[mac.length - 1] & 0x0f;
-    const bin = ((mac[off] & 0x7f) << 24) | ((mac[off + 1] & 0xff) << 16) | ((mac[off + 2] & 0xff) << 8) | (mac[off + 3] & 0xff);
+    const bin =
+      ((mac[off] & 0x7f) << 24) |
+      ((mac[off + 1] & 0xff) << 16) |
+      ((mac[off + 2] & 0xff) << 8) |
+      (mac[off + 3] & 0xff);
     if (String(bin % 1000000).padStart(6, '0') === clean) return true;
   }
   return false;
@@ -78,17 +93,17 @@ export default function AccountScreen() {
     accentColor,
     setAccentColor,
     privateSession,
-    setPrivateSession,
+    togglePrivateSession6h,
     localProfile,
     saveLocalProfile,
     signOutAccount,
     panicSignOutAllDevices,
     isAuthenticated,
-    sendEmailOtp,
-    verifyEmailOtp,
-    signInWithGoogle,
+    activeDeviceLabel,
     setConnectSheetOpen,
     setUpdatesModalOpen,
+    setListeningActivityModalOpen,
+    setAddAccountModalOpen,
     markUpdatesRead,
     recapStoriesEnabled,
     setRecapStoriesEnabled,
@@ -96,196 +111,31 @@ export default function AccountScreen() {
     showToast,
   } = useMusic();
 
-  const [mode, setMode] = useState<'otp' | 'signin' | 'signup'>('otp');
-  const [username, setUsername] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [otpSent, setOtpSent] = useState(false);
-  const [otpCode, setOtpCode] = useState('');
-  const [authMsg, setAuthMsg] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [qrCodeInput, setQrCodeInput] = useState('');
-  const [qrApiOverride, setQrApiOverride] = useState('');
-  const [qrBusy, setQrBusy] = useState(false);
-  const [qrStatus, setQrStatus] = useState('');
+  const [totpExpanded, setTotpExpanded] = useState(false);
   const [pendingSecret, setPendingSecret] = useState<string | null>(null);
   const [totpCode, setTotpCode] = useState('');
 
-  // Auto-detect ?qr_login=<token>&api=<url> when iPhone/Android camera scans Desktop/Web QR!
-  useEffect(() => {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-    try {
-      const p = new URLSearchParams(window.location.search);
-      const tok = p.get('qr_login') || '';
-      const api = p.get('api') || '';
-      if (tok) setQrCodeInput(tok);
-      if (api && /^https?:\/\//i.test(api)) setQrApiOverride(api.replace(/\/+$/, ''));
-    } catch {}
-  }, []);
-
-  const handleGooglePress = async () => {
-    setBusy(true);
-    setAuthMsg('');
-    const res = await signInWithGoogle();
-    setBusy(false);
-    if (!res.ok) {
-      if (res.needsProviderSetup) {
-        setMode('otp');
-      }
-      setAuthMsg(res.error || 'Не удалось войти через Google.');
-    }
-  };
-
-  const handleSendOtp = async () => {
-    setBusy(true);
-    setAuthMsg('');
-    const res = await sendEmailOtp(email);
-    setBusy(false);
-    if (!res.ok) {
-      setAuthMsg(res.error || 'Не удалось отправить письмо.');
-      return;
-    }
-    setOtpSent(true);
-    setAuthMsg(`Письмо отправлено на ${email.trim().toLowerCase()}. Нажми кнопку входа в письме Gmail или введи 6-значный код ниже.`);
-  };
-
-  const handleVerifyOtp = async () => {
-    setBusy(true);
-    setAuthMsg('');
-    const res = await verifyEmailOtp(email, otpCode);
-    setBusy(false);
-    if (!res.ok) {
-      setAuthMsg(res.error || 'Код не подошёл.');
-      return;
-    }
-    setOtpCode('');
-    setOtpSent(false);
-  };
-
-  const handleAuth = async () => {
-    const cleanEmail = email.trim().toLowerCase();
-    const cleanUser = username.trim() || cleanEmail.split('@')[0] || 'StevsOnE';
-    if (!cleanEmail || !cleanEmail.includes('@') || password.length < 8) {
-      setAuthMsg('Введи корректный e-mail/Gmail и пароль (минимум 8 символов).');
-      return;
-    }
-    setBusy(true);
-    setAuthMsg('');
-    if (cloudConfigured && supabase && cleanEmail.includes('@')) {
-      try {
-        if (mode === 'signup') {
-          const { data, error } = await supabase.auth.signUp({
-            email: cleanEmail,
-            password,
-            options: {
-              data: { full_name: cleanUser, username: cleanUser },
-              emailRedirectTo: getMobileRedirectUrl(),
-            },
-          });
-          setBusy(false);
-          if (error) {
-            setAuthMsg(error.message);
-            return;
-          }
-          if (!data.session) {
-            setMode('otp');
-            setOtpSent(true);
-            setAuthMsg(`Мы отправили письмо подтверждения на ${cleanEmail}. Подтверди адрес по ссылке из письма или введи код ниже.`);
-            return;
-          }
-          setPassword('');
-          showToast(`Аккаунт создан · Привет, ${cleanUser}!`);
-          return;
-        } else {
-          const { error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
-          setBusy(false);
-          if (error) {
-            setAuthMsg(error.message === 'Invalid login credentials' ? 'Неверный e-mail или пароль.' : error.message);
-            return;
-          }
-          setPassword('');
-          showToast(`С возвращением, ${cleanUser}!`);
-          return;
-        }
-      } catch (err) {
-        setBusy(false);
-        setAuthMsg(err instanceof Error ? err.message : 'Ошибка входа.');
-        return;
-      }
-    }
-    setBusy(false);
-    setAuthMsg('Облачная авторизация Supabase недоступна. Попробуй позже.');
-  };
-
-  const handleQrPair = async () => {
-    const raw = qrCodeInput.trim();
-    if (!raw) {
-      setQrStatus('Введи 8-значный код под QR на экране ПК или отсканируй QR-код камерой.');
-      return;
-    }
-    if (!isAuthenticated || !supabase) {
-      setQrStatus('Сначала войди в свой аккаунт StevsMedia на этом телефоне.');
-      return;
-    }
-    let token = raw;
-    let targetApi = qrApiOverride;
-    try {
-      if (/^https?:\/\//i.test(raw)) {
-        const u = new URL(raw);
-        token = u.searchParams.get('qr_login') || u.searchParams.get('token') || raw;
-        const a = u.searchParams.get('api');
-        if (a && /^https?:\/\//i.test(a)) targetApi = a.replace(/\/+$/, '');
-      }
-    } catch {}
-    if (!targetApi && typeof window !== 'undefined') {
-      try {
-        targetApi = window.localStorage?.getItem('stevsmedia-tg-api-url-v1') || '';
-      } catch {}
-    }
-    if (!targetApi) {
-      setQrStatus('Отсканируй полный QR-код камерой телефона (он содержит защищённый адрес сессии).');
-      return;
-    }
-    setQrBusy(true);
-    setQrStatus('Подтверждаю вход на ПК…');
-    try {
-      const { data: sessData } = await supabase.auth.getSession();
-      const s = sessData?.session;
-      if (!s?.access_token) throw new Error('Нет активной облачной сессии.');
-      const res = await fetch(`${targetApi}/api/qr-login/approve`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          token,
-          supabaseSession: {
-            access_token: s.access_token,
-            refresh_token: s.refresh_token || '',
-            expires_at: s.expires_at || Math.floor(Date.now() / 1000) + 3500,
-          },
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json.ok) throw new Error(json.error || `HTTP ${res.status}`);
-      setQrCodeInput('');
-      setQrStatus(`✅ Вход на ${json.deviceLabel || 'ПК / сайт'} подтверждён!`);
-      showToast('Вход на компьютере подтверждён!');
-    } catch (err) {
-      setQrStatus(`❌ ${err instanceof Error ? err.message : 'Не удалось подтвердить QR-код.'}`);
-    } finally {
-      setQrBusy(false);
-    }
-  };
+  const activePreset =
+    ACCENT_PRESETS.find((p) => p.hex.toLowerCase() === accentColor.toLowerCase()) || ACCENT_PRESETS[0];
+  const displayName =
+    localProfile?.username || localProfile?.email?.split('@')[0] || 'StevsMedia';
+  const targetYear = getYearRecapTargetYear();
+  const recapSeasonOpen = isYearRecapSeasonActive();
 
   const activateTotp = async () => {
     if (!localProfile || !pendingSecret) return;
     const valid = await verifyTotpWebCrypto(pendingSecret, totpCode.trim());
     if (!valid) {
-      Alert.alert('Неверный код', 'Введи актуальный 6-значный код из Google Authenticator или Authy.');
+      Alert.alert(
+        'Неверный код',
+        'Введи актуальный 6-значный код из Google Authenticator или Authy.'
+      );
       return;
     }
     saveLocalProfile({ ...localProfile, totpEnabled: true, totpSecret: pendingSecret });
     setPendingSecret(null);
     setTotpCode('');
+    setTotpExpanded(false);
     showToast('Двухфакторная защита (2FA) включена');
   };
 
@@ -295,754 +145,991 @@ export default function AccountScreen() {
     showToast('2FA отключена');
   };
 
-  const signOut = async () => {
-    await signOutAccount();
-    setPendingSecret(null);
-    setOtpSent(false);
-    setAuthMsg('');
+  const confirmPanic = () => {
+    if (Platform.OS === 'web') {
+      if (
+        typeof window !== 'undefined' &&
+        window.confirm('Выйти со всех устройств и очистить сессии безопасности?')
+      ) {
+        void panicSignOutAllDevices();
+      }
+      return;
+    }
+    Alert.alert(
+      'Экстренный выход',
+      'Все сессии на iPhone, Android, ПК и сайте будут мгновенно отозваны.',
+      [
+        { text: 'Отмена', style: 'cancel' },
+        { text: 'Выйти везде', style: 'destructive', onPress: () => void panicSignOutAllDevices() },
+      ]
+    );
+  };
+
+  const copySecret = async (secret: string) => {
+    try {
+      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(secret);
+      }
+      showToast('Ключ 2FA скопирован');
+    } catch {
+      showToast('Выдели ключ вручную');
+    }
   };
 
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      {/* Clean Sticky Header */}
+      <View style={[styles.navBar, { paddingTop: Math.max(insets.top + 8, 16) }]}>
+        <Pressable
+          onPress={() => (router.canGoBack() ? router.back() : router.navigate('/(tabs)'))}
+          style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}
+          hitSlop={10}
+          accessibilityLabel="Назад"
+        >
+          <AppIcon name="back" size={21} color="#ffffff" />
+        </Pressable>
+        <Text style={styles.headerTitle}>Настройки</Text>
+        <View style={styles.versionBadge}>
+          <Text style={styles.versionBadgeText}>v1.5.2</Text>
+        </View>
+      </View>
+
       <ScrollView
-        contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top + 8, 16) }]}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(insets.bottom + 42, 54) },
+        ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* Header with Back Button */}
-        <View style={styles.navBar}>
-          <Pressable onPress={() => (router.canGoBack() ? router.back() : router.navigate('/(tabs)'))} style={styles.backBtn} hitSlop={10}>
-            <AppIcon name="back" size={20} color="#ffffff" />
-          </Pressable>
-          <Text style={styles.headerTitle}>Настройки и профиль</Text>
-          <View style={{ width: 38 }} />
-        </View>
+        {/* Top Account Hero Card */}
+        {isAuthenticated && localProfile ? (
+          <View style={styles.accountHeroCard}>
+            <LinearGradient
+              colors={[hexToRgba(accentColor, 0.22), 'rgba(20,21,28,0.96)', '#121319']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
+            <Pressable
+              onPress={() => router.push('/profile' as never)}
+              style={({ pressed }) => [styles.accountHeroTop, pressed && styles.pressed]}
+            >
+              <Image
+                source={localProfile.avatar ? { uri: localProfile.avatar } : WEEKLY_COVER}
+                style={styles.heroAvatar}
+              />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text numberOfLines={1} style={styles.heroName}>
+                  {displayName}
+                </Text>
+                <Text numberOfLines={1} style={styles.heroEmail}>
+                  {localProfile.email}
+                </Text>
+                <View style={styles.syncPillRow}>
+                  <View style={styles.syncDot} />
+                  <Text style={styles.syncPillText}>Облако и Connect активны</Text>
+                </View>
+              </View>
+              <AppIcon name="chevron-right" size={19} color="#9ca1ae" />
+            </Pressable>
 
-        {/* Live Accent Color Picker */}
-        <View style={styles.card}>
-          <Text style={styles.eyebrow}>ОФОРМЛЕНИЕ · OBSIDIAN GLASS</Text>
-          <Text style={styles.cardTitle}>Акцентный цвет интерфейса</Text>
-          <Text style={styles.mutedCopy}>Меняет кнопки воспроизведения, активные фильтры и индикаторы</Text>
-          <View style={styles.swatchRow}>
-            {ACCENT_PRESETS.map((preset) => {
-              const selected = accentColor.toLowerCase() === preset.hex.toLowerCase();
-              return (
-                <Pressable
-                  key={preset.id}
-                  onPress={() => setAccentColor(preset.hex)}
-                  style={[
-                    styles.swatchBtn,
-                    selected && { borderColor: '#ffffff', backgroundColor: 'rgba(255,255,255,0.1)' },
-                  ]}
-                >
-                  <View style={[styles.swatchDot, { backgroundColor: preset.hex }]} />
-                  <Text style={styles.swatchLabel}>{preset.label}</Text>
-                </Pressable>
-              );
-            })}
+            <View style={styles.heroMetricsRow}>
+              <View style={styles.heroMetric}>
+                <Text style={styles.heroMetricNum}>{favorites.length}</Text>
+                <Text style={styles.heroMetricLbl}>Любимых</Text>
+              </View>
+              <View style={styles.heroMetricDiv} />
+              <View style={styles.heroMetric}>
+                <Text style={styles.heroMetricNum}>{playlists.length}</Text>
+                <Text style={styles.heroMetricLbl}>Плейлистов</Text>
+              </View>
+              <View style={styles.heroMetricDiv} />
+              <View style={styles.heroMetric}>
+                <Text style={styles.heroMetricNum}>{savedReleaseKeys.length}</Text>
+                <Text style={styles.heroMetricLbl}>Релизов</Text>
+              </View>
+              <Pressable
+                onPress={() => void signOutAccount()}
+                style={({ pressed }) => [styles.signOutPill, pressed && styles.pressed]}
+              >
+                <Text style={styles.signOutPillText}>Выйти</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : (
+          <View style={styles.guestHeroCard}>
+            <LinearGradient
+              colors={[hexToRgba(accentColor, 0.28), '#16171f', '#111217']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
+            <View style={styles.guestHeroRow}>
+              <View style={styles.guestLogoCircle}>
+                <SmLogoMark height={19} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.guestHeroTitle}>Единый аккаунт StevsMedia</Text>
+                <Text style={styles.guestHeroSub}>
+                  Синхронизация музыки, плейлистов и Connect между iPhone, Android, ПК, часами и
+                  Telegram
+                </Text>
+              </View>
+            </View>
+            <Pressable
+              onPress={() => setAddAccountModalOpen(true)}
+              style={({ pressed }) => [
+                styles.guestHeroBtn,
+                { backgroundColor: accentColor },
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={[styles.guestHeroBtnText, { color: accentTextColor(accentColor) }]}>
+                Войти или создать аккаунт
+              </Text>
+            </Pressable>
+          </View>
+        )}
+
+        {/* Section 1: Оформление */}
+        <Text style={styles.sectionHeader}>ОФОРМЛЕНИЕ</Text>
+        <View style={styles.groupCard}>
+          <View style={styles.accentBlock}>
+            <View style={styles.accentHeadRow}>
+              <Text style={styles.rowTitle}>Акцентный цвет</Text>
+              <Text style={[styles.accentValueText, { color: accentColor }]}>
+                {activePreset.label}
+              </Text>
+            </View>
+            <View style={styles.orbRow}>
+              {ACCENT_PRESETS.map((preset) => {
+                const selected = accentColor.toLowerCase() === preset.hex.toLowerCase();
+                return (
+                  <Pressable
+                    key={preset.id}
+                    onPress={() => setAccentColor(preset.hex)}
+                    style={({ pressed }) => [
+                      styles.orbOuter,
+                      selected && { borderColor: '#ffffff' },
+                      pressed && styles.pressed,
+                    ]}
+                    accessibilityLabel={`Цвет ${preset.label}`}
+                  >
+                    <View
+                      style={[
+                        styles.orbInner,
+                        {
+                          backgroundColor: preset.hex,
+                          shadowColor: preset.hex,
+                        },
+                      ]}
+                    >
+                      {selected && (
+                        <AppIcon name="check" size={16} color={accentTextColor(preset.hex)} />
+                      )}
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
         </View>
 
-        {/* Year Recap Stories (Dec 1 – Jan 1) */}
-        <View style={[styles.card, { marginTop: 14 }]}>
-          <View style={styles.settingRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.eyebrow}>ИТОГИ ГОДА · 1 ДЕК — 1 ЯНВ</Text>
-              <Text style={styles.cardTitle}>Итоги года {getYearRecapTargetYear()}</Text>
-              <Text style={styles.mutedCopy}>
-                {recapStoriesEnabled
-                  ? isYearRecapSeasonActive()
-                    ? 'Сезон итогов открыт (1 декабря — 1 января) · плашка на главной активна'
-                    : 'Итоги фиксируются каждый год с 1 декабря по 1 января'
-                  : 'Скрыто — включи тумблер, когда захочешь открыть итоги года'}
+        {/* Section 2: Воспроизведение и экосистема */}
+        <Text style={styles.sectionHeader}>ВОСПРОИЗВЕДЕНИЕ И УСТРОЙСТВА</Text>
+        <View style={styles.groupCard}>
+          <View style={styles.groupRow}>
+            <View style={[styles.rowIconBox, { backgroundColor: hexToRgba(accentColor, 0.16) }]}>
+              <AppIcon name="waveform" size={18} color={accentColor} />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={styles.rowTitle}>Плавный переход</Text>
+              <Text style={styles.rowSub}>
+                {crossfadeEnabled ? `Crossfade ${crossfadeSeconds} сек.` : 'Выключен'}
               </Text>
             </View>
-            <Switch
+            <StevsSwitch
+              value={crossfadeEnabled}
+              onValueChange={(v) => setCrossfade(v, crossfadeSeconds)}
+              activeColor={accentColor}
+              accessibilityLabel="Плавный переход"
+            />
+          </View>
+
+          {crossfadeEnabled && (
+            <View style={styles.crossfadeBar}>
+              {[3, 5, 8, 12].map((sec) => {
+                const active = crossfadeSeconds === sec;
+                return (
+                  <Pressable
+                    key={sec}
+                    onPress={() => setCrossfade(true, sec)}
+                    style={[
+                      styles.secChip,
+                      active && { backgroundColor: accentColor, borderColor: accentColor },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.secChipText,
+                        active && { color: accentTextColor(accentColor), fontWeight: '800' },
+                      ]}
+                    >
+                      {sec}с
+                    </Text>
+                  </Pressable>
+                );
+              })}
+              <View style={{ flex: 1 }} />
+              <Pressable
+                onPress={() => setCrossfade(true, Math.max(1, crossfadeSeconds - 1))}
+                style={styles.stepMiniBtn}
+                accessibilityLabel="Уменьшить"
+              >
+                <Text style={styles.stepMiniText}>−</Text>
+              </Pressable>
+              <Text style={styles.stepMiniVal}>{crossfadeSeconds}с</Text>
+              <Pressable
+                onPress={() => setCrossfade(true, Math.min(12, crossfadeSeconds + 1))}
+                style={styles.stepMiniBtn}
+                accessibilityLabel="Увеличить"
+              >
+                <Text style={styles.stepMiniText}>+</Text>
+              </Pressable>
+            </View>
+          )}
+
+          <View style={styles.rowDivider} />
+
+          <Pressable
+            onPress={() => setConnectSheetOpen(true)}
+            style={({ pressed }) => [styles.groupRow, pressed && styles.rowPressed]}
+          >
+            <View style={[styles.rowIconBox, { backgroundColor: 'rgba(56,189,248,0.16)' }]}>
+              <AppIcon name="devices" size={18} color="#38bdf8" />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={styles.rowTitle}>StevsMedia Connect</Text>
+              <Text numberOfLines={1} style={styles.rowSub}>
+                {activeDeviceLabel || 'Переключение между телефоном и ПК'}
+              </Text>
+            </View>
+            <AppIcon name="chevron-right" size={18} color="#7c808e" />
+          </Pressable>
+
+          <View style={styles.rowDivider} />
+
+          <Pressable
+            onPress={() => router.push('/watch' as never)}
+            style={({ pressed }) => [styles.groupRow, pressed && styles.rowPressed]}
+          >
+            <View style={[styles.rowIconBox, { backgroundColor: 'rgba(168,85,247,0.18)' }]}>
+              <AppIcon name="watch" size={18} color="#c084fc" />
+            </View>
+            <View style={styles.rowCopy}>
+              <View style={styles.titleWithBadge}>
+                <Text style={styles.rowTitle}>Умные часы</Text>
+                <View style={[styles.newBadge, { backgroundColor: hexToRgba(accentColor, 0.22) }]}>
+                  <Text style={[styles.newBadgeText, { color: accentColor }]}>NEW</Text>
+                </View>
+              </View>
+              <Text style={styles.rowSub}>Apple Watch · Android Wear OS</Text>
+            </View>
+            <AppIcon name="chevron-right" size={18} color="#7c808e" />
+          </Pressable>
+
+          <View style={styles.rowDivider} />
+
+          <Pressable
+            onPress={() =>
+              void Linking.openURL('https://t.me/StevsMedia_bot').catch(() =>
+                showToast('Открой @StevsMedia_bot в Telegram')
+              )
+            }
+            style={({ pressed }) => [styles.groupRow, pressed && styles.rowPressed]}
+          >
+            <View style={[styles.rowIconBox, { backgroundColor: 'rgba(34,158,217,0.18)' }]}>
+              <AppIcon name="send" size={17} color="#38bdf8" />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={styles.rowTitle}>Telegram-бот и Mini App</Text>
+              <Text style={styles.rowSub}>@StevsMedia_bot · скачивание и синхронизация</Text>
+            </View>
+            <AppIcon name="chevron-right" size={18} color="#7c808e" />
+          </Pressable>
+        </View>
+
+        {/* Section 3: Приватность и активность */}
+        <Text style={styles.sectionHeader}>ПРИВАТНОСТЬ И АКТИВНОСТЬ</Text>
+        <View style={styles.groupCard}>
+          <View style={styles.groupRow}>
+            <View style={[styles.rowIconBox, { backgroundColor: 'rgba(245,158,11,0.16)' }]}>
+              <AppIcon name="eye-off" size={18} color="#fbbf24" />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={styles.rowTitle}>Приватный режим</Text>
+              <Text style={styles.rowSub}>Скрывает историю на 6 часов</Text>
+            </View>
+            <StevsSwitch
+              value={privateSession}
+              onValueChange={togglePrivateSession6h}
+              activeColor={accentColor}
+              accessibilityLabel="Приватный режим"
+            />
+          </View>
+
+          <View style={styles.rowDivider} />
+
+          <Pressable
+            onPress={() => setListeningActivityModalOpen(true)}
+            style={({ pressed }) => [styles.groupRow, pressed && styles.rowPressed]}
+          >
+            <View style={[styles.rowIconBox, { backgroundColor: 'rgba(255,255,255,0.08)' }]}>
+              <AppIcon name="users" size={18} color="#e5e7eb" />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={styles.rowTitle}>Видимость прослушивания</Text>
+              <Text style={styles.rowSub}>Кто видит, что у тебя играет сейчас</Text>
+            </View>
+            <AppIcon name="chevron-right" size={18} color="#7c808e" />
+          </Pressable>
+
+          <View style={styles.rowDivider} />
+
+          <Pressable
+            onPress={() => router.push('/profile' as never)}
+            style={({ pressed }) => [styles.groupRow, pressed && styles.rowPressed]}
+          >
+            <View style={[styles.rowIconBox, { backgroundColor: 'rgba(255,255,255,0.08)' }]}>
+              <AppIcon name="user" size={18} color="#e5e7eb" />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={styles.rowTitle}>Профиль и видимость</Text>
+              <Text style={styles.rowSub}>Аватар, имя, публичные плейлисты</Text>
+            </View>
+            <AppIcon name="chevron-right" size={18} color="#7c808e" />
+          </Pressable>
+        </View>
+
+        {/* Section 4: Итоги года */}
+        <Text style={styles.sectionHeader}>ИТОГИ ГОДА · {targetYear}</Text>
+        <View style={styles.groupCard}>
+          <View style={styles.groupRow}>
+            <LinearGradient
+              colors={['#34d399', '#38bdf8', '#a855f7']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.rowIconBox}
+            >
+              <AppIcon name="sparkles" size={17} color="#ffffff" />
+            </LinearGradient>
+            <View style={styles.rowCopy}>
+              <Text style={styles.rowTitle}>Итоги года {targetYear}</Text>
+              <Text style={styles.rowSub}>
+                {recapSeasonOpen ? 'Сезон открыт (1 дек — 1 янв)' : 'Плашка на главной'}
+              </Text>
+            </View>
+            <StevsSwitch
               value={recapStoriesEnabled}
               onValueChange={setRecapStoriesEnabled}
-              trackColor={{ false: 'rgba(255,255,255,0.16)', true: accentColor }}
-              thumbColor="#ffffff"
+              activeColor={accentColor}
+              accessibilityLabel="Итоги года"
             />
           </View>
 
           {recapStoriesEnabled && (
-            <Pressable
-              onPress={() => setRecapModalPeriod('year')}
-              style={({ pressed }) => [
-                styles.recapCard,
-                { borderColor: accentColor, marginTop: 12, width: '100%' },
-                pressed && { opacity: 0.8 },
-              ]}
-            >
-              <Text numberOfLines={1} style={[styles.recapBadge, { color: accentColor }]}>
-                ИТОГИ {getYearRecapTargetYear()} · 1 ДЕК — 1 ЯНВ
-              </Text>
-              <Text numberOfLines={1} style={styles.recapCardTitle}>
-                Это твой {getYearRecapTargetYear()} — смотреть сторис
-              </Text>
-              <Text numberOfLines={1} style={styles.recapCardSub}>
-                Топ треков, артист #1 и твои минуты года · ▶
-              </Text>
-            </Pressable>
+            <>
+              <View style={styles.rowDivider} />
+              <Pressable
+                onPress={() => setRecapModalPeriod('year')}
+                style={({ pressed }) => [styles.groupRow, pressed && styles.rowPressed]}
+              >
+                <View style={[styles.rowIconBox, { backgroundColor: hexToRgba(accentColor, 0.16) }]}>
+                  <AppIcon name="play" size={15} color={accentColor} />
+                </View>
+                <View style={styles.rowCopy}>
+                  <Text style={styles.rowTitle}>Смотреть сторис {targetYear}</Text>
+                  <Text style={styles.rowSub}>Топ треков, артист #1 и твои минуты года</Text>
+                </View>
+                <AppIcon name="chevron-right" size={18} color="#7c808e" />
+              </Pressable>
+            </>
           )}
         </View>
 
-        {/* Profile / Sign In Card */}
-        <View style={[styles.card, { marginTop: 14 }]}>
-          <Text style={styles.eyebrow}>АККАУНТ STEVSMEDIA · ОБЛАЧНАЯ СИНХРОНИЗАЦИЯ</Text>
-          {localProfile ? (
+        {/* Section 5: Безопасность и Shield */}
+        <Text style={styles.sectionHeader}>БЕЗОПАСНОСТЬ</Text>
+        <View style={styles.groupCard}>
+          <View style={styles.groupRow}>
+            <View style={[styles.rowIconBox, { backgroundColor: 'rgba(34,197,94,0.16)' }]}>
+              <AppIcon name="shield" size={18} color="#22c55e" />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={styles.rowTitle}>StevsMedia Shield активен</Text>
+              <Text style={styles.rowSub}>Шифрование Keychain / Keystore · защита токенов</Text>
+            </View>
+          </View>
+
+          {isAuthenticated && localProfile && (
             <>
-              <View style={styles.profileTop}>
-                <Image
-                  source={localProfile.avatar ? { uri: localProfile.avatar } : WEEKLY_COVER}
-                  style={styles.avatarLg}
-                />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.userName}>{localProfile.username}</Text>
-                  <Text style={styles.userEmail}>{localProfile.email}</Text>
-                  <Text style={styles.providerTag}>
-                    {localProfile.provider === 'google' ? 'Google Аккаунт · Облако' : 'StevsMedia Cloud'}
+              <View style={styles.rowDivider} />
+              <Pressable
+                onPress={() => {
+                  if (!localProfile.totpEnabled && !pendingSecret) {
+                    setPendingSecret(createTotpSecret());
+                  }
+                  setTotpExpanded((v) => !v);
+                }}
+                style={({ pressed }) => [styles.groupRow, pressed && styles.rowPressed]}
+              >
+                <View style={[styles.rowIconBox, { backgroundColor: 'rgba(255,255,255,0.08)' }]}>
+                  <AppIcon name="lock" size={17} color="#e5e7eb" />
+                </View>
+                <View style={styles.rowCopy}>
+                  <Text style={styles.rowTitle}>Двухфакторная защита (2FA)</Text>
+                  <Text style={styles.rowSub}>
+                    {localProfile.totpEnabled ? 'Включена · Google Authenticator' : 'Не настроена'}
                   </Text>
                 </View>
-              </View>
+                <Text
+                  style={[
+                    styles.statusTag,
+                    localProfile.totpEnabled && { color: '#4ade80' },
+                  ]}
+                >
+                  {localProfile.totpEnabled ? 'Вкл.' : 'Настроить'}
+                </Text>
+              </Pressable>
 
-              <View style={styles.statsRow}>
-                <View style={styles.statBox}>
-                  <Text style={styles.statVal}>{favorites.length}</Text>
-                  <Text style={styles.statLbl}>ЛЮБИМЫХ</Text>
-                </View>
-                <View style={styles.statBox}>
-                  <Text style={styles.statVal}>{playlists.length + 1}</Text>
-                  <Text style={styles.statLbl}>ПЛЕЙЛИСТОВ</Text>
-                </View>
-                <View style={styles.statBox}>
-                  <Text style={styles.statVal}>{savedReleaseKeys.length}</Text>
-                  <Text style={styles.statLbl}>АЛЬБОМОВ</Text>
-                </View>
-              </View>
-
-              <View style={styles.securityBox}>
-                <View style={styles.settingRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.cardSubTitle}>Двухфакторная защита (2FA)</Text>
-                    <Text style={styles.mutedCopy}>
-                      {localProfile.totpEnabled
-                        ? 'Включена · Google Authenticator / Authy'
-                        : 'Добавь 6-значный TOTP-код'}
-                    </Text>
-                  </View>
+              {totpExpanded && (
+                <View style={styles.totpBox}>
                   {localProfile.totpEnabled ? (
-                    <Pressable onPress={disableTotp} style={styles.outlineBtn}>
-                      <Text style={styles.outlineBtnText}>Отключить</Text>
+                    <Pressable
+                      onPress={disableTotp}
+                      style={({ pressed }) => [styles.totpSecondaryBtn, pressed && styles.pressed]}
+                    >
+                      <Text style={styles.totpSecondaryText}>Отключить 2FA</Text>
                     </Pressable>
                   ) : (
-                    <Pressable
-                      onPress={() => setPendingSecret(createTotpSecret())}
-                      style={[styles.primarySm, { backgroundColor: accentColor }]}
-                    >
-                      <Text style={[styles.primarySmText, { color: accentTextColor(accentColor) }]}>
-                        Настроить
+                    <>
+                      <Text style={styles.totpHint}>
+                        Добавь ключ в Google Authenticator и введи 6-значный код:
                       </Text>
-                    </Pressable>
-                  )}
-                </View>
-
-                {pendingSecret && (
-                  <View style={styles.totpBox}>
-                    <Text style={styles.fieldLabel}>СЕКРЕТНЫЙ КЛЮЧ ДЛЯ GOOGLE AUTHENTICATOR</Text>
-                    <Text selectable style={styles.secretCode}>
-                      {pendingSecret}
-                    </Text>
-                    <View style={styles.totpRow}>
-                      <TextInput
-                        value={totpCode}
-                        onChangeText={setTotpCode}
-                        keyboardType="number-pad"
-                        maxLength={6}
-                        placeholder="000000"
-                        placeholderTextColor={theme.dim}
-                        style={[styles.input, { flex: 1, marginBottom: 0, textAlign: 'center', letterSpacing: 6 }]}
-                      />
-                      <Pressable
-                        onPress={() => void activateTotp()}
-                        style={[styles.primarySm, { backgroundColor: accentColor }]}
-                      >
-                        <Text style={[styles.primarySmText, { color: accentTextColor(accentColor) }]}>Ок</Text>
-                      </Pressable>
-                    </View>
-                  </View>
-                )}
-              </View>
-
-              {/* Real Cross-Device QR Login Approval (Signed-in phone approves Desktop / Web login!) */}
-              <View style={styles.qrDivider}>
-                <Text style={styles.fieldLabel}>ВОЙТИ НА ПК / САЙТ ПО QR-КОДУ</Text>
-                <Text style={styles.mutedCopy}>
-                  Отсканируй QR-код на экране входа StevsMedia камерой телефона или введи код под QR:
-                </Text>
-                <View style={[styles.totpRow, { marginTop: 8 }]}>
-                  <TextInput
-                    value={qrCodeInput}
-                    onChangeText={setQrCodeInput}
-                    placeholder="XXXX-XXXX или ссылка QR"
-                    placeholderTextColor={theme.dim}
-                    autoCapitalize="characters"
-                    style={[styles.input, { flex: 1, marginBottom: 0 }]}
-                  />
-                  <Pressable
-                    onPress={() => void handleQrPair()}
-                    disabled={qrBusy}
-                    style={[styles.primarySm, { backgroundColor: accentColor }]}
-                  >
-                    <Text style={[styles.primarySmText, { color: accentTextColor(accentColor) }]}>
-                      {qrBusy ? '…' : 'Подтвердить'}
-                    </Text>
-                  </Pressable>
-                </View>
-                {Boolean(qrStatus) && <Text style={[styles.authMsgText, { marginTop: 8 }]}>{qrStatus}</Text>}
-              </View>
-
-              <Pressable onPress={signOut} style={[styles.outlineBtn, { alignSelf: 'flex-start', marginTop: 14 }]}>
-                <Text style={styles.outlineBtnText}>Выйти из аккаунта</Text>
-              </Pressable>
-            </>
-          ) : (
-            <>
-              {/* Real Google OAuth Button */}
-              <Pressable
-                onPress={handleGooglePress}
-                disabled={busy}
-                style={({ pressed }) => [styles.googleBtn, pressed && { opacity: 0.78 }]}
-              >
-                <Text style={styles.googleG}>G</Text>
-                <Text style={styles.googleBtnText}>Продолжить с Google</Text>
-              </Pressable>
-
-              <View style={styles.orRow}>
-                <View style={styles.orLine} />
-                <Text style={styles.orText}>или по почте Gmail</Text>
-                <View style={styles.orLine} />
-              </View>
-
-              <View style={styles.switcher}>
-                <Pressable
-                  onPress={() => { setMode('otp'); setAuthMsg(''); }}
-                  style={[styles.swBtn, mode === 'otp' && styles.swActive]}
-                >
-                  <Text style={[styles.swText, mode === 'otp' && styles.swTextActive]}>Gmail код</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => { setMode('signin'); setAuthMsg(''); }}
-                  style={[styles.swBtn, mode === 'signin' && styles.swActive]}
-                >
-                  <Text style={[styles.swText, mode === 'signin' && styles.swTextActive]}>Вход</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => { setMode('signup'); setAuthMsg(''); }}
-                  style={[styles.swBtn, mode === 'signup' && styles.swActive]}
-                >
-                  <Text style={[styles.swText, mode === 'signup' && styles.swTextActive]}>Регистрация</Text>
-                </Pressable>
-              </View>
-
-              {mode === 'otp' ? (
-                <>
-                  <Text style={styles.fieldLabel}>ПОЧТА GMAIL ИЛИ E-MAIL</Text>
-                  <TextInput
-                    value={email}
-                    onChangeText={setEmail}
-                    placeholder="name@gmail.com"
-                    placeholderTextColor={theme.dim}
-                    autoCapitalize="none"
-                    keyboardType="email-address"
-                    style={styles.input}
-                  />
-                  <Pressable
-                    onPress={handleSendOtp}
-                    disabled={busy}
-                    style={[styles.primaryBtn, { backgroundColor: accentColor }]}
-                  >
-                    <Text style={[styles.primaryBtnText, { color: accentTextColor(accentColor) }]}>
-                      {busy ? 'Отправляем…' : otpSent ? 'Отправить письмо ещё раз' : 'Отправить письмо / код на Gmail'}
-                    </Text>
-                  </Pressable>
-
-                  {otpSent && (
-                    <View style={styles.otpBox}>
-                      <Text style={styles.fieldLabel}>6-ЗНАЧНЫЙ КОД ИЗ ПИСЬМА (ЕСЛИ УКАЗАН)</Text>
-                      <View style={styles.totpRow}>
-                        <TextInput
-                          value={otpCode}
-                          onChangeText={setOtpCode}
-                          keyboardType="number-pad"
-                          maxLength={8}
-                          placeholder="000000"
-                          placeholderTextColor={theme.dim}
-                          style={[styles.input, { flex: 1, marginBottom: 0, textAlign: 'center', letterSpacing: 6, fontWeight: '800' }]}
-                        />
+                      <View style={styles.totpSecretRow}>
+                        <Text selectable numberOfLines={1} style={styles.totpSecretText}>
+                          {pendingSecret || ''}
+                        </Text>
                         <Pressable
-                          onPress={handleVerifyOtp}
-                          disabled={busy}
-                          style={[styles.primarySm, { backgroundColor: accentColor }]}
+                          onPress={() => pendingSecret && void copySecret(pendingSecret)}
+                          style={styles.totpCopyBtn}
                         >
-                          <Text style={[styles.primarySmText, { color: accentTextColor(accentColor) }]}>Войти</Text>
+                          <Text style={styles.totpCopyText}>Копировать</Text>
                         </Pressable>
                       </View>
-                    </View>
-                  )}
-                </>
-              ) : (
-                <>
-                  {mode === 'signup' && (
-                    <>
-                      <Text style={styles.fieldLabel}>НИКНЕЙМ</Text>
-                      <TextInput
-                        value={username}
-                        onChangeText={setUsername}
-                        placeholder="Например, StevsOnE"
-                        placeholderTextColor={theme.dim}
-                        style={styles.input}
-                      />
+                      <View style={styles.totpInputRow}>
+                        <TextInput
+                          value={totpCode}
+                          onChangeText={setTotpCode}
+                          placeholder="000 000"
+                          placeholderTextColor="#6d7180"
+                          keyboardType="number-pad"
+                          maxLength={6}
+                          style={styles.totpInput}
+                        />
+                        <Pressable
+                          onPress={() => void activateTotp()}
+                          style={[styles.totpVerifyBtn, { backgroundColor: accentColor }]}
+                        >
+                          <Text
+                            style={[styles.totpVerifyText, { color: accentTextColor(accentColor) }]}
+                          >
+                            Включить
+                          </Text>
+                        </Pressable>
+                      </View>
                     </>
                   )}
-
-                  <Text style={styles.fieldLabel}>GMAIL ИЛИ E-MAIL</Text>
-                  <TextInput
-                    value={email}
-                    onChangeText={setEmail}
-                    placeholder="name@gmail.com"
-                    placeholderTextColor={theme.dim}
-                    autoCapitalize="none"
-                    keyboardType="email-address"
-                    style={styles.input}
-                  />
-
-                  <Text style={styles.fieldLabel}>ПАРОЛЬ</Text>
-                  <TextInput
-                    value={password}
-                    onChangeText={setPassword}
-                    placeholder="Минимум 6 символов"
-                    placeholderTextColor={theme.dim}
-                    secureTextEntry
-                    autoCapitalize="none"
-                    style={styles.input}
-                  />
-
-                  <Pressable
-                    onPress={handleAuth}
-                    disabled={busy}
-                    style={[styles.primaryBtn, { backgroundColor: accentColor }]}
-                  >
-                    <Text style={[styles.primaryBtnText, { color: accentTextColor(accentColor) }]}>
-                      {busy ? 'Загрузка…' : mode === 'signup' ? 'Создать аккаунт' : 'Войти в StevsMedia'}
-                    </Text>
-                  </Pressable>
-                </>
+                </View>
               )}
 
-              {Boolean(authMsg) && <Text style={styles.authMsgText}>{authMsg}</Text>}
-
-              <View style={styles.qrDivider}>
-                <Text style={styles.fieldLabel}>СВЯЗАТЬ С MACBOOK ПО QR-КОДУ</Text>
-                <View style={styles.totpRow}>
-                  <TextInput
-                    value={qrCodeInput}
-                    onChangeText={setQrCodeInput}
-                    placeholder="Код с экрана Mac (XXXX-XXXX)"
-                    placeholderTextColor={theme.dim}
-                    autoCapitalize="characters"
-                    style={[styles.input, { flex: 1, marginBottom: 0 }]}
-                  />
-                  <Pressable onPress={handleQrPair} style={styles.outlineBtn}>
-                    <Text style={styles.outlineBtnText}>Связать</Text>
-                  </Pressable>
+              <View style={styles.rowDivider} />
+              <Pressable
+                onPress={confirmPanic}
+                style={({ pressed }) => [styles.groupRow, pressed && styles.rowPressed]}
+              >
+                <View style={[styles.rowIconBox, { backgroundColor: 'rgba(239,68,68,0.16)' }]}>
+                  <AppIcon name="close" size={18} color="#f87171" />
                 </View>
-              </View>
+                <View style={styles.rowCopy}>
+                  <Text style={[styles.rowTitle, { color: '#fca5a5' }]}>
+                    Экстренный выход везде
+                  </Text>
+                  <Text style={styles.rowSub}>Отозвать сессии на всех устройствах</Text>
+                </View>
+              </Pressable>
             </>
           )}
         </View>
 
-        {/* Playback & Privacy Settings */}
-        <View style={[styles.card, { marginTop: 14 }]}>
-          <Text style={styles.eyebrow}>ВОСПРОИЗВЕДЕНИЕ И ПРИВАТНОСТЬ</Text>
-
-          <View style={styles.settingRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.cardSubTitle}>Плавный переход (Crossfade)</Text>
-              <Text style={styles.mutedCopy}>Затухание в конце трека ({crossfadeSeconds} сек.)</Text>
-            </View>
-            <Switch
-              value={crossfadeEnabled}
-              onValueChange={(val) => setCrossfade(val)}
-              trackColor={{ false: '#2a2c32', true: accentColor }}
-              thumbColor="#ffffff"
-            />
-          </View>
-
-          <View style={styles.stepperRow}>
-            <Text style={styles.mutedCopy}>Длительность перехода (1–12 сек.)</Text>
-            <View style={styles.stepper}>
-              <Pressable
-                onPress={() => setCrossfade(crossfadeEnabled, Math.max(1, crossfadeSeconds - 1))}
-                style={styles.stepBtn}
-              >
-                <Text style={styles.stepGlyph}>−</Text>
-              </Pressable>
-              <Text style={styles.stepVal}>{crossfadeSeconds}с</Text>
-              <Pressable
-                onPress={() => setCrossfade(crossfadeEnabled, Math.min(12, crossfadeSeconds + 1))}
-                style={styles.stepBtn}
-              >
-                <Text style={styles.stepGlyph}>+</Text>
-              </Pressable>
-            </View>
-          </View>
-
-          <View style={styles.divider} />
-
-          <View style={styles.settingRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.cardSubTitle}>Приватный режим</Text>
-              <Text style={styles.mutedCopy}>Не сохранять прослушанные треки в «Недавние»</Text>
-            </View>
-            <Switch
-              value={privateSession}
-              onValueChange={setPrivateSession}
-              trackColor={{ false: '#2a2c32', true: accentColor }}
-              thumbColor="#ffffff"
-            />
-          </View>
-
-          <View style={styles.divider} />
-
-          <Pressable
-            onPress={() => setConnectSheetOpen(true)}
-            style={({ pressed }) => [styles.actionLinkRow, pressed && { opacity: 0.72 }]}
-          >
-            <AppIcon name="devices" size={20} color={theme.white} />
-            <Text style={styles.actionLinkText}>Устройства StevsMedia Connect</Text>
-            <AppIcon name="chevron-right" size={18} color={theme.dim} />
-          </Pressable>
-
+        {/* Section 6: О приложении */}
+        <Text style={styles.sectionHeader}>О ПРИЛОЖЕНИИ</Text>
+        <View style={styles.groupCard}>
           <Pressable
             onPress={() => {
               markUpdatesRead();
               setUpdatesModalOpen(true);
             }}
-            style={({ pressed }) => [styles.actionLinkRow, pressed && { opacity: 0.72 }]}
+            style={({ pressed }) => [styles.groupRow, pressed && styles.rowPressed]}
           >
-            <AppIcon name="megaphone" size={20} color={theme.white} />
-            <Text style={styles.actionLinkText}>Что нового в StevsMedia v1.5.1</Text>
-            <AppIcon name="chevron-right" size={18} color={theme.dim} />
+            <View style={[styles.rowIconBox, { backgroundColor: 'rgba(255,255,255,0.08)' }]}>
+              <AppIcon name="megaphone" size={17} color="#e5e7eb" />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={styles.rowTitle}>Что нового в StevsMedia v1.5.2</Text>
+              <Text style={styles.rowSub}>Новый дизайн, Apple Watch / Wear OS и синхронизация</Text>
+            </View>
+            <AppIcon name="chevron-right" size={18} color="#7c808e" />
           </Pressable>
         </View>
 
-        {/* StevsMedia Shield v1.5.1 Security Card */}
-        <View style={[styles.card, { marginTop: 14, borderColor: 'rgba(16, 185, 129, 0.28)' }]}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-            <AppIcon name="shield" size={18} color="#34d399" />
-            <Text style={[styles.eyebrow, { marginBottom: 0, color: '#34d399' }]}>STEVSMEDIA SHIELD · v1.5.1</Text>
-          </View>
-          <Text style={styles.cardTitle}>Защита аккаунта активна</Text>
-          <Text style={styles.mutedCopy}>
-            Токены шифруются в Keychain / Keystore. При угрозе взлома сессия и данные почты мгновенно удаляются со всех устройств.
-          </Text>
-          {isAuthenticated && (
-            <Pressable
-              onPress={() => {
-                Alert.alert(
-                  'Экстренный выход StevsMedia Shield',
-                  'Отозвать сессии Google и Supabase на всех устройствах (iPhone, Android, Mac, Windows, браузер) и полностью очистить ключи входа на этом устройстве?',
-                  [
-                    { text: 'Отмена', style: 'cancel' },
-                    {
-                      text: 'Выйти везде',
-                      style: 'destructive',
-                      onPress: () => {
-                        void panicSignOutAllDevices();
-                      },
-                    },
-                  ]
-                );
-              }}
-              style={({ pressed }) => [
-                {
-                  marginTop: 14,
-                  height: 44,
-                  borderRadius: 999,
-                  backgroundColor: 'rgba(244, 63, 94, 0.16)',
-                  borderWidth: 1,
-                  borderColor: 'rgba(244, 63, 94, 0.48)',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                },
-                pressed && { opacity: 0.8 },
-              ]}
-            >
-              <Text style={{ color: '#fda4af', fontSize: 13.5, fontWeight: '800' }}>
-                Экстренный выход со всех устройств
-              </Text>
-            </Pressable>
-          )}
-        </View>
+        <Text style={styles.footerCaption}>
+          StevsMedia Ecosystem v1.5.2 · iPhone · Android · Watch · macOS · Windows
+        </Text>
       </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: theme.bg },
-  content: { paddingHorizontal: 16, paddingBottom: 36 },
+  screen: { flex: 1, backgroundColor: '#0b0c10' },
   navBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 16,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    backgroundColor: '#0b0c10',
   },
   backBtn: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderWidth: 1,
+    backgroundColor: 'rgba(255,255,255,0.09)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    color: '#ffffff',
+    fontSize: 17.5,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+  },
+  versionBadge: {
+    paddingHorizontal: 10,
+    height: 26,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255,255,255,0.12)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headerTitle: { color: '#ffffff', fontSize: 18, fontWeight: '800' },
-  card: {
+  versionBadgeText: {
+    color: '#a3a8b6',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  content: {
+    paddingHorizontal: 16,
+    paddingTop: 6,
+  },
+
+  /* Hero Account Card */
+  accountHeroCard: {
+    borderRadius: 20,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    marginBottom: 22,
+  },
+  accountHeroTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
     padding: 16,
-    borderRadius: 18,
-    backgroundColor: 'rgba(22, 24, 31, 0.92)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
   },
-  eyebrow: { color: theme.muted, fontSize: 10, fontWeight: '800', letterSpacing: 1.2, marginBottom: 6 },
-  cardTitle: { color: '#ffffff', fontSize: 17, fontWeight: '800', marginBottom: 4 },
-  cardSubTitle: { color: '#ffffff', fontSize: 14.5, fontWeight: '700' },
-  mutedCopy: { color: theme.muted, fontSize: 12.5, marginTop: 2 },
-  swatchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 },
-  swatchBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+  heroAvatar: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.2)',
   },
-  swatchDot: { width: 14, height: 14, borderRadius: 7 },
-  swatchLabel: { color: '#ffffff', fontSize: 12.5, fontWeight: '700' },
-  googleBtn: {
-    height: 48,
-    borderRadius: 999,
-    backgroundColor: '#ffffff',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    marginTop: 6,
-  },
-  googleG: {
-    color: '#08090c',
+  heroName: {
+    color: '#ffffff',
     fontSize: 18,
-    fontWeight: '900',
+    fontWeight: '800',
+    letterSpacing: -0.3,
   },
-  googleBtnText: {
-    color: '#08090c',
+  heroEmail: {
+    color: '#a3a8b6',
+    fontSize: 12.5,
+    marginTop: 2,
+  },
+  syncPillRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 5,
+  },
+  syncDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#22c55e',
+  },
+  syncPillText: {
+    color: '#86efac',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  heroMetricsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: 'rgba(0,0,0,0.22)',
+  },
+  heroMetric: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  heroMetricNum: {
+    color: '#ffffff',
     fontSize: 15,
     fontWeight: '800',
   },
-  orRow: {
-    flexDirection: 'row',
+  heroMetricLbl: {
+    color: '#8c919e',
+    fontSize: 10.5,
+    marginTop: 1,
+  },
+  heroMetricDiv: {
+    width: StyleSheet.hairlineWidth,
+    height: 22,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+  },
+  signOutPill: {
+    marginLeft: 10,
+    paddingHorizontal: 12,
+    height: 30,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.09)',
     alignItems: 'center',
-    gap: 10,
-    marginVertical: 14,
+    justifyContent: 'center',
   },
-  orLine: {
-    flex: 1,
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(255,255,255,0.14)',
+  signOutPillText: {
+    color: '#e5e7eb',
+    fontSize: 12,
+    fontWeight: '700',
   },
-  orText: { color: theme.muted, fontSize: 12, fontWeight: '600' },
-  otpBox: {
-    marginTop: 14,
-    paddingTop: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(255,255,255,0.1)',
-  },
-  authMsgText: {
-    color: theme.platinum,
-    fontSize: 12.5,
-    lineHeight: 18,
-    marginTop: 12,
-    padding: 11,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+
+  /* Guest Hero Card */
+  guestHeroCard: {
+    borderRadius: 20,
+    overflow: 'hidden',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.1)',
+    padding: 16,
+    gap: 14,
+    marginBottom: 22,
   },
-  profileTop: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 6, marginBottom: 14 },
-  avatarLg: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-  },
-  userName: { color: '#ffffff', fontSize: 20, fontWeight: '900' },
-  userEmail: { color: theme.muted, fontSize: 13, marginTop: 2 },
-  providerTag: { color: theme.silver, fontSize: 11, fontWeight: '700', marginTop: 4 },
-  statsRow: { flexDirection: 'row', gap: 8, marginBottom: 14 },
-  statBox: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    alignItems: 'center',
-  },
-  statVal: { color: '#ffffff', fontSize: 19, fontWeight: '900' },
-  statLbl: { color: theme.dim, fontSize: 9.5, fontWeight: '800', letterSpacing: 0.8, marginTop: 3 },
-  securityBox: {
-    paddingTop: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(255,255,255,0.1)',
-  },
-  switcher: {
+  guestHeroRow: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    borderRadius: 12,
-    padding: 4,
-    marginBottom: 14,
+    alignItems: 'center',
+    gap: 13,
   },
-  swBtn: { flex: 1, paddingVertical: 9, borderRadius: 9, alignItems: 'center' },
-  swActive: { backgroundColor: 'rgba(255,255,255,0.14)' },
-  swText: { color: theme.muted, fontSize: 12.5, fontWeight: '700' },
-  swTextActive: { color: '#ffffff' },
-  fieldLabel: { color: theme.muted, fontSize: 10, fontWeight: '800', letterSpacing: 1, marginBottom: 6 },
-  input: {
-    backgroundColor: 'rgba(255,255,255,0.06)',
+  guestLogoCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(255,255,255,0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
-    borderRadius: 12,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    color: '#ffffff',
-    fontSize: 14,
-    marginBottom: 12,
+    borderColor: 'rgba(255,255,255,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  primaryBtn: {
+  guestHeroTitle: {
+    color: '#ffffff',
+    fontSize: 16.5,
+    fontWeight: '800',
+  },
+  guestHeroSub: {
+    color: '#a3a8b6',
+    fontSize: 12.5,
+    lineHeight: 17.5,
+    marginTop: 3,
+  },
+  guestHeroBtn: {
     height: 46,
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 4,
   },
-  primaryBtnText: { fontSize: 14, fontWeight: '800' },
-  primarySm: {
-    paddingHorizontal: 16,
-    height: 40,
-    borderRadius: 999,
+  guestHeroBtnText: {
+    fontSize: 14.5,
+    fontWeight: '800',
+  },
+
+  /* Grouped iOS/Spotify Sections */
+  sectionHeader: {
+    color: '#7f8493',
+    fontSize: 11.5,
+    fontWeight: '800',
+    letterSpacing: 1.1,
+    marginBottom: 8,
+    marginLeft: 6,
+  },
+  groupCard: {
+    borderRadius: 18,
+    backgroundColor: '#14151b',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.09)',
+    overflow: 'hidden',
+    marginBottom: 20,
+  },
+  groupRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 13,
+    paddingHorizontal: 15,
+    paddingVertical: 13,
+  },
+  rowPressed: {
+    backgroundColor: 'rgba(255,255,255,0.04)',
+  },
+  rowDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    marginLeft: 64,
+  },
+  rowIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primarySmText: { fontSize: 13, fontWeight: '800' },
-  outlineBtn: {
-    paddingHorizontal: 14,
-    height: 38,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-    backgroundColor: 'rgba(255,255,255,0.06)',
+  rowCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  rowTitle: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  rowSub: {
+    color: '#8f94a3',
+    fontSize: 12.5,
+    marginTop: 2,
+  },
+  titleWithBadge: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 7,
   },
-  outlineBtnText: { color: '#ffffff', fontSize: 13, fontWeight: '700' },
-  qrDivider: {
-    marginTop: 16,
-    paddingTop: 14,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(255,255,255,0.1)',
+  newBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
   },
-  totpBox: { marginTop: 12 },
-  secretCode: {
-    color: theme.platinum,
+  newBadgeText: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+  },
+  statusTag: {
+    color: '#a3a8b6',
     fontSize: 13,
     fontWeight: '700',
-    padding: 10,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    marginBottom: 10,
   },
-  totpRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  settingRow: {
+
+  /* Accent Orbs */
+  accentBlock: {
+    padding: 15,
+    gap: 14,
+  },
+  accentHeadRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
-    paddingVertical: 6,
   },
-  stepperRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 10,
-  },
-  stepper: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  stepBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepGlyph: { color: '#ffffff', fontSize: 18, fontWeight: '700' },
-  stepVal: { color: '#ffffff', fontSize: 14, fontWeight: '800', minWidth: 28, textAlign: 'center' },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(255,255,255,0.09)',
-    marginVertical: 12,
-  },
-  actionLinkRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 12,
-  },
-  actionLinkText: { flex: 1, color: '#ffffff', fontSize: 14.5, fontWeight: '600' },
-  recapGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    marginTop: 12,
-  },
-  recapCard: {
-    flexGrow: 1,
-    flexBasis: 102,
-    minWidth: 96,
-    padding: 12,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
-    gap: 4,
-  },
-  recapBadge: {
-    fontSize: 9.5,
-    fontWeight: '800',
-    letterSpacing: 0.9,
-  },
-  recapCardTitle: {
-    color: '#ffffff',
+  accentValueText: {
     fontSize: 13.5,
     fontWeight: '800',
   },
-  recapCardSub: {
-    color: theme.muted,
-    fontSize: 11,
-    fontWeight: '600',
+  orbRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
+  orbOuter: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 2,
+    borderColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  orbInner: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowOpacity: 0.45,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+  },
+
+  /* Crossfade Inline Selector */
+  crossfadeBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 15,
+    paddingBottom: 14,
+  },
+  secChip: {
+    height: 30,
+    paddingHorizontal: 11,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secChipText: {
+    color: '#d4d8e2',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  stepMiniBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(255,255,255,0.09)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepMiniText: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  stepMiniVal: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '800',
+    minWidth: 26,
+    textAlign: 'center',
+  },
+
+  /* Inline 2FA Drawer */
+  totpBox: {
+    paddingHorizontal: 15,
+    paddingBottom: 15,
+    gap: 10,
+  },
+  totpHint: {
+    color: '#9ca1ae',
+    fontSize: 12.5,
+    lineHeight: 17,
+  },
+  totpSecretRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: '#0e1015',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  totpSecretText: {
+    flex: 1,
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '700',
+    letterSpacing: 1,
+  },
+  totpCopyBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+  },
+  totpCopyText: {
+    color: '#ffffff',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  totpInputRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  totpInput: {
+    flex: 1,
+    height: 42,
+    borderRadius: 10,
+    backgroundColor: '#0e1015',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '700',
+    paddingHorizontal: 12,
+    letterSpacing: 2,
+  },
+  totpVerifyBtn: {
+    height: 42,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  totpVerifyText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  totpSecondaryBtn: {
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: 'rgba(239,68,68,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  totpSecondaryText: {
+    color: '#fca5a5',
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+
+  footerCaption: {
+    color: '#676b78',
+    fontSize: 11.5,
+    textAlign: 'center',
+    marginTop: 4,
+  },
+  pressed: { opacity: 0.74 },
 });

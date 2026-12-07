@@ -1,0 +1,914 @@
+:root {
+  --w-accent: #e11d48;
+  --w-accent-glow: rgba(225, 29, 72, 0.42);
+  --w-bg: #050608;
+  --w-oled: #000000;
+  --w-surface: rgba(255, 255, 255, 0.09);
+  --w-surface-hover: rgba(255, 255, 255, 0.15);
+  --w-text: #ffffff;
+  --w-muted: #a1a6b4;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100dvh;
+  background: radial-gradient(circle at 50% 0%, #171923 0%, #07080c 58%, #040507 100%);
+  color: var(--w-text);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Rounded", "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+  overflow-x: hidden;
+}
+
+button,
+a {
+  font-family: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* Studio Top Header */
+.studio-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 22px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(10, 11, 16, 0.82);
+  backdrop-filter: blur(18px);
+}
+
+.studio-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.studio-sm {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, var(--w-accent), #1a1c26);
+  display: grid;
+  place-items: center;
+  font-weight: 900;
+  font-style: italic;
+  font-size: 14px;
+  letter-spacing: -0.5px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.studio-brand strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.studio-brand small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--w-muted);
+}
+
+.hardware-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.hw-tab {
+  border: 0;
+  background: transparent;
+  color: #b7bcc9;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 7px 13px;
+  border-radius: 999px;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+
+.hw-tab.active {
+  background: var(--w-accent);
+  color: #ffffff;
+}
+
+.studio-back-link {
+  font-size: 12.5px;
+  font-weight: 700;
+  text-decoration: none;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.studio-back-link:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+/* Main Stage */
+.studio-stage {
+  min-height: calc(100dvh - 68px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 16px 32px;
+  gap: 24px;
+}
+
+.studio-hint {
+  margin: 0;
+  font-size: 12.5px;
+  color: #828796;
+  text-align: center;
+  max-width: 520px;
+}
+
+/* Watch Hardware Chassis */
+.watch-hardware {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 15px;
+  border-radius: 66px;
+  background: linear-gradient(145deg, #c5c8cf 0%, #838791 34%, #52565f 72%, #a6aab2 100%);
+  box-shadow:
+    0 28px 70px rgba(0, 0, 0, 0.72),
+    inset 0 2px 3px rgba(255, 255, 255, 0.45),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.55);
+  transition: border-radius 0.28s ease, padding 0.28s ease, background 0.28s ease;
+}
+
+.watch-strap {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 146px;
+  height: 36px;
+  background: linear-gradient(180deg, #1b1d24, #111217);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  z-index: -1;
+}
+
+.watch-strap-top {
+  top: -28px;
+  border-radius: 18px 18px 0 0;
+}
+
+.watch-strap-bottom {
+  bottom: -28px;
+  border-radius: 0 0 18px 18px;
+}
+
+/* Apple Watch Ultra Action Button */
+.hw-action-btn {
+  position: absolute;
+  left: -6px;
+  top: 108px;
+  width: 7px;
+  height: 54px;
+  border-radius: 4px 0 0 4px;
+  border: 0;
+  background: linear-gradient(180deg, #ff6b2b, #ea580c);
+  box-shadow: 0 0 12px rgba(234, 88, 12, 0.55);
+}
+
+/* Digital Crown & Side Button */
+.hw-crown-stack {
+  position: absolute;
+  right: -12px;
+  top: 76px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 24px;
+}
+
+.hw-crown {
+  width: 14px;
+  height: 56px;
+  border-radius: 3px 6px 6px 3px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: repeating-linear-gradient(
+    180deg,
+    #b6bac4 0px,
+    #b6bac4 3px,
+    #666b75 3px,
+    #666b75 5px
+  );
+  box-shadow: 2px 4px 10px rgba(0, 0, 0, 0.45);
+}
+
+.hw-side-btn {
+  width: 7px;
+  height: 62px;
+  border-radius: 0 4px 4px 0;
+  border: 0;
+  background: linear-gradient(180deg, #9fa3ad, #5b606b);
+}
+
+/* Apple Watch Series 10 Mode */
+body.mode-apple-s10 .watch-hardware {
+  padding: 13px;
+  border-radius: 62px;
+  background: linear-gradient(145deg, #2d3038 0%, #101116 55%, #2a2d36 100%);
+}
+
+body.mode-apple-s10 .hw-action-btn {
+  display: none;
+}
+
+body.mode-apple-s10 .watch-oled {
+  width: 254px;
+  height: 308px;
+  border-radius: 50px;
+}
+
+/* Android Wear OS Circular Mode */
+body.mode-wear-round .watch-hardware {
+  padding: 15px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #3c404a 0%, #15171d 55%, #323640 100%);
+}
+
+body.mode-wear-round .hw-action-btn {
+  display: none;
+}
+
+body.mode-wear-round .hw-crown-stack {
+  right: -10px;
+  top: 50%;
+  transform: translateY(-50%);
+  gap: 14px;
+}
+
+body.mode-wear-round .hw-crown {
+  height: 36px;
+}
+
+body.mode-wear-round .hw-side-btn {
+  height: 30px;
+}
+
+body.mode-wear-round .watch-oled {
+  width: 316px;
+  height: 316px;
+  border-radius: 50%;
+  padding: 20px 24px 18px;
+}
+
+body.mode-wear-round .watch-topbar {
+  justify-content: center;
+  gap: 10px;
+  padding-inline: 18px;
+}
+
+body.mode-wear-round .np-meta {
+  padding-inline: 10px;
+}
+
+body.mode-wear-round .np-bottom-bar {
+  padding-inline: 16px;
+}
+
+body.mode-wear-round .watch-scroll-list {
+  padding: 6px 10px 14px;
+}
+
+/* Fullscreen Native Watch Mode */
+body.mode-fullscreen .studio-bar,
+body.mode-fullscreen .studio-hint,
+body.mode-fullscreen .watch-strap,
+body.mode-fullscreen .hw-action-btn,
+body.mode-fullscreen .hw-crown-stack {
+  display: none;
+}
+
+body.mode-fullscreen .studio-stage {
+  min-height: 100dvh;
+  padding: 0;
+}
+
+body.mode-fullscreen .watch-hardware {
+  width: 100vw;
+  height: 100dvh;
+  padding: 0;
+  border-radius: 0;
+  background: #000000;
+  box-shadow: none;
+}
+
+body.mode-fullscreen .watch-oled {
+  width: 100%;
+  height: 100%;
+  max-width: 420px;
+  max-height: 520px;
+  border-radius: 0;
+  border: 0;
+}
+
+/* Pure OLED Screen */
+.watch-oled {
+  position: relative;
+  width: 274px;
+  height: 332px;
+  border-radius: 54px;
+  background: var(--w-oled);
+  border: 2px solid rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 13px 14px 11px;
+  user-select: none;
+  transition: width 0.25s ease, height 0.25s ease, border-radius 0.25s ease, padding 0.25s ease;
+}
+
+.oled-ambient {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 34%, var(--w-accent-glow) 0%, rgba(0, 0, 0, 0) 68%);
+  opacity: 0.65;
+  pointer-events: none;
+  transition: background 0.35s ease;
+}
+
+.aod-dim-layer {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.52);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 9;
+  transition: opacity 0.25s ease;
+}
+
+.watch-oled.aod-on .aod-dim-layer {
+  opacity: 1;
+}
+
+/* Top Bar */
+.watch-topbar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 6px;
+  flex-shrink: 0;
+}
+
+.watch-page-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.09);
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #f3f4f8;
+}
+
+.live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--w-accent);
+  box-shadow: 0 0 8px var(--w-accent);
+}
+
+.watch-clock {
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+}
+
+/* Pager */
+.watch-pager {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.watch-page {
+  display: none;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.watch-page.active {
+  display: flex;
+  animation: pageFade 0.18s ease;
+}
+
+@keyframes pageFade {
+  from { opacity: 0; transform: scale(0.97); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+/* Screen 1: Now Playing */
+.np-meta {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 2px 2px 0;
+}
+
+.np-cover-mini {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, var(--w-accent), #1b1d25);
+  background-size: cover;
+  background-position: center;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.np-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.np-title {
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+}
+
+.np-artist {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--w-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+
+.np-transport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 6px 0;
+}
+
+.w-ctrl-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.w-ctrl-btn svg {
+  width: 19px;
+  height: 19px;
+}
+
+.w-ctrl-btn:active {
+  transform: scale(0.9);
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.w-play-ring-btn {
+  position: relative;
+  width: 82px;
+  height: 82px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  display: grid;
+  place-items: center;
+}
+
+.w-ring-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.w-ring-bg {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.14);
+  stroke-width: 4.5;
+}
+
+.w-ring-progress {
+  fill: none;
+  stroke: var(--w-accent);
+  stroke-width: 4.5;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.25s linear;
+}
+
+.w-play-core {
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  background: var(--w-accent);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 0 22px var(--w-accent-glow);
+  transition: transform 0.12s ease;
+}
+
+.w-play-ring-btn:active .w-play-core {
+  transform: scale(0.92);
+}
+
+.w-play-core svg {
+  width: 26px;
+  height: 26px;
+}
+
+.np-bottom-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.w-mini-icon {
+  min-width: 36px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.09);
+  color: #d4d8e2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.w-mini-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+.w-mini-icon.liked {
+  color: var(--w-accent);
+  background: rgba(225, 29, 72, 0.2);
+}
+
+.w-mini-icon.liked svg path {
+  fill: currentColor;
+}
+
+.w-vol-pct {
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.w-device-chip {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.07);
+  border-radius: 999px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #f3f4f8;
+}
+
+.w-device-chip span:last-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.w-device-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #22c55e;
+  flex-shrink: 0;
+}
+
+/* Scrollable Wrist Lists (Library, Connect, Settings) */
+.watch-scroll-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 2px 1px 6px;
+  scrollbar-width: none;
+}
+
+.watch-scroll-list::-webkit-scrollbar {
+  display: none;
+}
+
+.w-list-card,
+.w-device-row,
+.w-toggle-row {
+  width: 100%;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--w-surface);
+  border-radius: 16px;
+  padding: 9px 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  transition: background 0.14s ease, transform 0.12s ease;
+}
+
+.w-list-card:active,
+.w-device-row:active,
+.w-toggle-row:active {
+  transform: scale(0.97);
+  background: var(--w-surface-hover);
+}
+
+.w-device-row.active {
+  border-color: var(--w-accent);
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.w-list-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
+.w-badge-accent { background: var(--w-accent); color: #fff; font-style: italic; }
+.w-badge-violet { background: linear-gradient(135deg, #8b5cf6, #ec4899); color: #fff; font-size: 9.5px; }
+.w-badge-heart { background: linear-gradient(135deg, #6366f1, #ec4899); color: #fff; font-size: 15px; }
+.w-badge-dark { background: #1e2028; color: #fff; border: 1px solid rgba(255,255,255,0.16); }
+.w-badge-cyan { background: linear-gradient(135deg, #06b6d4, #3b82f6); color: #fff; }
+.w-badge-amber { background: linear-gradient(135deg, #f59e0b, #ef4444); color: #fff; }
+
+.w-dev-ico {
+  font-size: 18px;
+  width: 28px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.w-dev-check {
+  font-size: 12px;
+  color: var(--w-accent);
+  flex-shrink: 0;
+}
+
+.w-list-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.w-list-copy strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.w-list-copy small {
+  display: block;
+  font-size: 10.5px;
+  color: var(--w-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+}
+
+/* Watch Settings & Glossy Photo-3 Toggle */
+.w-setting-card {
+  border-radius: 16px;
+  background: var(--w-surface);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 10px;
+}
+
+.w-setting-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--w-muted);
+  margin-bottom: 8px;
+}
+
+.w-swatch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.w-swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  padding: 0;
+}
+
+.w-swatch[data-hex="#e11d48"] { background: #e11d48; }
+.w-swatch[data-hex="#10b981"] { background: #10b981; }
+.w-swatch[data-hex="#3b82f6"] { background: #3b82f6; }
+.w-swatch[data-hex="#f59e0b"] { background: #f59e0b; }
+.w-swatch[data-hex="#a855f7"] { background: #a855f7; }
+
+.w-swatch.active {
+  border-color: #ffffff;
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.4);
+}
+
+.w-glossy-switch {
+  width: 42px;
+  height: 24px;
+  border-radius: 999px;
+  background: #323540;
+  padding: 3px;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.w-glossy-switch i {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  display: block;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+
+.w-toggle-row[aria-checked="true"] .w-glossy-switch {
+  background: var(--w-accent);
+  box-shadow: 0 0 12px var(--w-accent-glow);
+}
+
+.w-toggle-row[aria-checked="true"] .w-glossy-switch i {
+  transform: translateX(18px);
+}
+
+.w-complication-preview {
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.03));
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 9px 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.w-comp-ring {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 2.5px solid var(--w-accent);
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 900;
+  font-style: italic;
+  flex-shrink: 0;
+}
+
+/* Bottom Page Dots */
+.watch-dots {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-top: 6px;
+  flex-shrink: 0;
+}
+
+.w-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 0;
+  padding: 0;
+  background: rgba(255, 255, 255, 0.25);
+  transition: width 0.2s ease, background 0.2s ease;
+}
+
+.w-dot.active {
+  width: 16px;
+  border-radius: 999px;
+  background: #ffffff;
+}
+
+/* Watch OLED Toast */
+.watch-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 28px;
+  transform: translate(-50%, 10px);
+  z-index: 12;
+  background: rgba(20, 22, 30, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 5px 11px;
+  border-radius: 999px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.watch-toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* Auto-detect actual tiny smartwatch screens */
+@media (max-width: 340px), (max-height: 360px) {
+  .studio-bar,
+  .studio-hint,
+  .watch-strap,
+  .hw-action-btn,
+  .hw-crown-stack {
+    display: none !important;
+  }
+
+  .studio-stage {
+    min-height: 100dvh;
+    padding: 0;
+  }
+
+  .watch-hardware {
+    width: 100vw !important;
+    height: 100dvh !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    background: #000000 !important;
+    box-shadow: none !important;
+  }
+
+  .watch-oled {
+    width: 100vw !important;
+    height: 100dvh !important;
+    border-radius: 0 !important;
+    border: 0 !important;
+    padding: 10px 12px 8px !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .studio-bar {
+    padding: 12px 14px;
+    justify-content: center;
+  }
+  .studio-back-link {
+    display: none;
+  }
+}

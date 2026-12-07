@@ -7,7 +7,6 @@ import {
   ScrollView,
   Share,
   StyleSheet,
-  Switch,
   Text,
   View,
   useWindowDimensions,
@@ -19,6 +18,7 @@ import { BONES_AVATAR, getYearRecapTargetYear, WEEKLY_COVER } from '../src/data/
 import { useMusic } from '../src/providers/MusicProvider';
 import { accentTextColor, hexToRgba, theme, trackCountLabel } from '../src/theme';
 import { AppIcon } from './Icons';
+import { StevsSwitch } from './StevsSwitch';
 
 export function ProfileDrawer() {
   const insets = useSafeAreaInsets();
@@ -475,7 +475,7 @@ export function ProfileDrawer() {
             <View style={styles.sheetHandle} />
             <View style={styles.sheetHeader}>
               <View>
-                <Text style={[styles.sheetEyebrow, { color: accentColor }]}>ВЕРСИЯ 1.5.1 · ОБНОВЛЕНИЕ</Text>
+                <Text style={[styles.sheetEyebrow, { color: accentColor }]}>ВЕРСИЯ 1.5.2 · ОБНОВЛЕНИЕ</Text>
                 <Text style={styles.sheetTitle}>Обновления StevsMedia</Text>
               </View>
               <Pressable onPress={() => setUpdatesModalOpen(false)} style={styles.closeBtn}>
@@ -484,6 +484,14 @@ export function ProfileDrawer() {
             </View>
             <ScrollView showsVerticalScrollIndicator={false}>
               <View style={styles.updateCard}>
+                <Text style={styles.updateCardTitle}>StevsMedia v1.5.2 — Редизайн iPhone/Android и Умные часы</Text>
+                <Text style={styles.updateCardBody}>
+                  • Новый экран Настроек в стиле Obsidian Glass с фирменными глянцевыми переключателями и цветными орбами акцента.{'\n'}
+                  • Рекомендуемые радиостанции, лента «Последние релизы», визуальный Поиск с тегами, Профиль с приватностью, Статистика недели, богатые карточки «Поделиться» и чистый экран Входа.{'\n'}
+                  • Новый модуль StevsMedia Watch для Apple Watch (watchOS) и Android Wear OS с синхронизацией Connect!
+                </Text>
+              </View>
+              <View style={[styles.updateCard, { marginTop: 10, opacity: 0.88 }]}>
                 <Text style={styles.updateCardTitle}>StevsMedia v1.5.1 — Android APK, оптимизация и артисты</Text>
                 <Text style={styles.updateCardBody}>
                   • Автономный Android APK (Release): мгновенный запуск без Metro, устранена пауза через 2 сек и исправлено открытие окон Профиля и Настроек.{'\n'}
@@ -758,12 +766,11 @@ export function ProfileDrawer() {
                       <Text style={styles.moreInfoLinkText}>Подробнее...</Text>
                     </Pressable>
                   </View>
-                  <Switch
+                  <StevsSwitch
                     value={privateSession}
                     onValueChange={handleTogglePrivate}
-                    trackColor={{ false: '#3b3e47', true: accentColor }}
-                    thumbColor="#ffffff"
-                    {...({ activeThumbColor: '#ffffff' } as object)}
+                    activeColor={accentColor}
+                    accessibilityLabel="Приватный режим"
                   />
                 </View>
 
@@ -775,16 +782,15 @@ export function ProfileDrawer() {
                       сравнивать вкусы.
                     </Text>
                   </View>
-                  <Switch
+                  <StevsSwitch
                     value={!privateSession && listeningActivity.enabled}
                     disabled={privateSession}
                     onValueChange={(v) => {
                       updateListeningActivity({ enabled: v, promptSeen: true });
                       showToast(v ? 'История прослушивания включена' : 'История прослушивания скрыта');
                     }}
-                    trackColor={{ false: '#3b3e47', true: accentColor }}
-                    thumbColor="#ffffff"
-                    {...({ activeThumbColor: '#ffffff' } as object)}
+                    activeColor={accentColor}
+                    accessibilityLabel="История прослушивания"
                   />
                 </View>
 
