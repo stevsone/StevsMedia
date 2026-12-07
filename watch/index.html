@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; media-src 'self' https: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https:; font-src 'self' data:; object-src 'none'; base-uri 'self';">
+  <meta name="theme-color" content="#000000">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="SM Watch">
+  <title>StevsMedia Watch · Apple Watch &amp; Wear OS</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="../icon.svg">
+  <link rel="stylesheet" href="./watch.css?v=1">
+</head>
+<body class="mode-apple-ultra" data-accent="#e11d48">
+  <!-- Studio Header (automatically hidden on native small smartwatch OLED screens) -->
+  <header class="studio-bar" id="studioBar">
+    <div class="studio-brand">
+      <span class="studio-sm">SM</span>
+      <div>
+        <strong>StevsMedia Watch</strong>
+        <small>Apple Watch (watchOS) · Android Wear OS</small>
+      </div>
+    </div>
+
+    <div class="hardware-tabs" role="tablist" aria-label="Форм-фактор умных часов">
+      <button type="button" class="hw-tab active" data-hw="apple-ultra">Apple Watch Ultra</button>
+      <button type="button" class="hw-tab" data-hw="apple-s10">Apple Watch S10</button>
+      <button type="button" class="hw-tab" data-hw="wear-round">Wear OS (Круглые)</button>
+      <button type="button" class="hw-tab" data-hw="fullscreen">Экран часов</button>
+    </div>
+
+    <a href="../" class="studio-back-link">На сайт StevsMedia</a>
+  </header>
+
+  <main class="studio-stage">
+    <!-- Hardware Bezel Shell -->
+    <div class="watch-hardware" id="watchHardware">
+      <div class="watch-strap watch-strap-top" aria-hidden="true"></div>
+      <div class="watch-strap watch-strap-bottom" aria-hidden="true"></div>
+
+      <!-- Titanium Action Button (Apple Watch Ultra) -->
+      <button type="button" class="hw-action-btn" id="hwActionBtn" title="Action Button: Следующий трек" aria-label="Кнопка действия — следующий трек"></button>
+
+      <!-- Digital Crown + Side Button -->
+      <div class="hw-crown-stack">
+        <button type="button" class="hw-crown" id="hwCrown" title="Digital Crown: Громкость / Смена экрана" aria-label="Digital Crown"></button>
+        <button type="button" class="hw-side-btn" id="hwSideBtn" title="Боковая кнопка: Переключить экран" aria-label="Боковая кнопка"></button>
+      </div>
+
+      <!-- Pure OLED Watch Display -->
+      <section class="watch-oled" id="watchOled" aria-label="Экран StevsMedia Watch">
+        <div class="oled-ambient" id="oledAmbient"></div>
+        <div class="aod-dim-layer" id="aodDimLayer" aria-hidden="true"></div>
+
+        <!-- Top Status Header -->
+        <div class="watch-topbar">
+          <button type="button" class="watch-page-pill" id="watchPageTitle" aria-label="Переключить раздел">
+            <span class="live-dot" id="watchConnectDot"></span>
+            <span id="watchPageLabel">Плеер</span>
+          </button>
+          <time class="watch-clock" id="watchClock">16:08</time>
+        </div>
+
+        <!-- Horizontal Paginated Watch Views -->
+        <div class="watch-pager" id="watchPager">
+          <!-- Screen 1: Now Playing -->
+          <article class="watch-page active" data-page="0" aria-label="Сейчас играет">
+            <div class="np-meta">
+              <div class="np-cover-mini" id="npCoverMini"></div>
+              <div class="np-text">
+                <div class="np-title" id="npTitle">HDMI</div>
+                <div class="np-artist" id="npArtist">BONES</div>
+              </div>
+            </div>
+
+            <div class="np-transport">
+              <button type="button" class="w-ctrl-btn" id="wPrevBtn" aria-label="Предыдущий трек">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="5" width="2.6" height="14" rx="1.1" fill="currentColor"/><path d="M18.6 5.6v12.8a.8.8 0 0 1-1.24.67L8.4 12.67a.8.8 0 0 1 0-1.34l8.96-6.4a.8.8 0 0 1 1.24.67Z" fill="currentColor"/></svg>
+              </button>
+
+              <button type="button" class="w-play-ring-btn" id="wPlayBtn" aria-label="Воспроизведение или пауза">
+                <svg class="w-ring-svg" viewBox="0 0 88 88" aria-hidden="true">
+                  <circle class="w-ring-bg" cx="44" cy="44" r="39"></circle>
+                  <circle class="w-ring-progress" id="wProgressArc" cx="44" cy="44" r="39" stroke-dasharray="245.04" stroke-dashoffset="245.04"></circle>
+                </svg>
+                <span class="w-play-core" id="wPlayIcon">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 4.8v14.4a.8.8 0 0 0 1.22.68l11.4-7.2a.8.8 0 0 0 0-1.36l-11.4-7.2A.8.8 0 0 0 7.5 4.8Z" fill="currentColor"/></svg>
+                </span>
+              </button>
+
+              <button type="button" class="w-ctrl-btn" id="wNextBtn" aria-label="Следующий трек">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="16.9" y="5" width="2.6" height="14" rx="1.1" fill="currentColor"/><path d="M5.4 5.6v12.8a.8.8 0 0 0 1.24.67l8.96-6.4a.8.8 0 0 0 0-1.34l-8.96-6.4a.8.8 0 0 0-1.24.67Z" fill="currentColor"/></svg>
+              </button>
+            </div>
+
+            <div class="np-bottom-bar">
+              <button type="button" class="w-mini-icon" id="wLikeBtn" aria-label="В любимые">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.2s-8-4.9-8-10.7a4.5 4.5 0 0 1 8-2.8 4.5 4.5 0 0 1 8 2.8c0 5.8-8 10.7-8 10.7Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+              </button>
+
+              <button type="button" class="w-device-chip" id="wDeviceChip">
+                <span class="w-device-dot"></span>
+                <span id="wActiveDeviceName">Часы</span>
+              </button>
+
+              <button type="button" class="w-mini-icon" id="wVolBtn" aria-label="Громкость">
+                <span class="w-vol-pct" id="wVolPct">80%</span>
+              </button>
+            </div>
+          </article>
+
+          <!-- Screen 2: Wrist Library -->
+          <article class="watch-page" data-page="1" aria-label="Медиатека">
+            <div class="watch-scroll-list" id="watchLibraryList">
+              <button type="button" class="w-list-card" data-collection="weekly">
+                <span class="w-list-badge w-badge-accent">SM</span>
+                <span class="w-list-copy">
+                  <strong>Открытия недели</strong>
+                  <small>30 треков · микс</small>
+                </span>
+              </button>
+              <button type="button" class="w-list-card" data-collection="radar">
+                <span class="w-list-badge w-badge-violet">NEW</span>
+                <span class="w-list-copy">
+                  <strong>Радар новинок</strong>
+                  <small>Свежие релизы</small>
+                </span>
+              </button>
+              <button type="button" class="w-list-card" data-collection="favorites">
+                <span class="w-list-badge w-badge-heart">♥</span>
+                <span class="w-list-copy">
+                  <strong>Любимые треки</strong>
+                  <small id="wFavCountLabel">0 сохранённых</small>
+                </span>
+              </button>
+              <button type="button" class="w-list-card" data-collection="bones">
+                <span class="w-list-badge w-badge-dark">B</span>
+                <span class="w-list-copy">
+                  <strong>BONES</strong>
+                  <small>TeamSESH · 150 треков</small>
+                </span>
+              </button>
+              <button type="button" class="w-list-card" data-collection="qmiir">
+                <span class="w-list-badge w-badge-cyan">Q</span>
+                <span class="w-list-copy">
+                  <strong>QMIIR</strong>
+                  <small>Phonk · Montagem</small>
+                </span>
+              </button>
+              <button type="button" class="w-list-card" data-collection="xavier">
+                <span class="w-list-badge w-badge-amber">X</span>
+                <span class="w-list-copy">
+                  <strong>Xavier Wulf</strong>
+                  <small>Hollow Squad</small>
+                </span>
+              </button>
+            </div>
+          </article>
+
+          <!-- Screen 3: StevsMedia Connect Remote -->
+          <article class="watch-page" data-page="2" aria-label="StevsMedia Connect">
+            <div class="watch-scroll-list" id="watchConnectList">
+              <button type="button" class="w-device-row active" data-device="watch">
+                <span class="w-dev-ico">⌚</span>
+                <span class="w-list-copy">
+                  <strong>Эти часы</strong>
+                  <small>Локальный звук · OLED</small>
+                </span>
+                <span class="w-dev-check">●</span>
+              </button>
+              <button type="button" class="w-device-row" data-device="iphone">
+                <span class="w-dev-ico">📱</span>
+                <span class="w-list-copy">
+                  <strong>iPhone · StevsMedia</strong>
+                  <small>Connect · Bluetooth</small>
+                </span>
+                <span class="w-dev-check">○</span>
+              </button>
+              <button type="button" class="w-device-row" data-device="android">
+                <span class="w-dev-ico">📲</span>
+                <span class="w-list-copy">
+                  <strong>Android · StevsMedia</strong>
+                  <small>Connect · APK</small>
+                </span>
+                <span class="w-dev-check">○</span>
+              </button>
+              <button type="button" class="w-device-row" data-device="macbook">
+                <span class="w-dev-ico">💻</span>
+                <span class="w-list-copy">
+                  <strong>MacBook · StevsMedia</strong>
+                  <small>macOS Desktop</small>
+                </span>
+                <span class="w-dev-check">○</span>
+              </button>
+              <button type="button" class="w-device-row" data-device="windows">
+                <span class="w-dev-ico">🖥</span>
+                <span class="w-list-copy">
+                  <strong>Windows · StevsMedia</strong>
+                  <small>PC Desktop</small>
+                </span>
+                <span class="w-dev-check">○</span>
+              </button>
+            </div>
+          </article>
+
+          <!-- Screen 4: Watch Settings & Face Complication -->
+          <article class="watch-page" data-page="3" aria-label="Настройки часов">
+            <div class="watch-scroll-list">
+              <div class="w-setting-card">
+                <span class="w-setting-label">Акцент циферблата</span>
+                <div class="w-swatch-row" id="watchSwatches">
+                  <button type="button" class="w-swatch active" data-hex="#e11d48" aria-label="Crimson"></button>
+                  <button type="button" class="w-swatch" data-hex="#10b981" aria-label="Emerald"></button>
+                  <button type="button" class="w-swatch" data-hex="#3b82f6" aria-label="Cobalt"></button>
+                  <button type="button" class="w-swatch" data-hex="#f59e0b" aria-label="Amber"></button>
+                  <button type="button" class="w-swatch" data-hex="#a855f7" aria-label="Violet"></button>
+                </div>
+              </div>
+
+              <button type="button" class="w-toggle-row" id="wPrivateToggle" role="switch" aria-checked="false">
+                <span class="w-list-copy">
+                  <strong>Приватный режим</strong>
+                  <small>Скрыть историю на 6 ч</small>
+                </span>
+                <span class="w-glossy-switch"><i></i></span>
+              </button>
+
+              <button type="button" class="w-toggle-row" id="wAodToggle" role="switch" aria-checked="false">
+                <span class="w-list-copy">
+                  <strong>Always-On OLED</strong>
+                  <small>Экономичный димминг</small>
+                </span>
+                <span class="w-glossy-switch"><i></i></span>
+              </button>
+
+              <div class="w-complication-preview">
+                <div class="w-comp-ring">
+                  <span>SM</span>
+                </div>
+                <div class="w-list-copy">
+                  <strong>Виджет на циферблат</strong>
+                  <small id="wCompTrack">BONES — HDMI</small>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <!-- Bottom Watch Page Indicator Dots -->
+        <nav class="watch-dots" id="watchDots" aria-label="Экраны часов">
+          <button type="button" class="w-dot active" data-dot="0" aria-label="Плеер"></button>
+          <button type="button" class="w-dot" data-dot="1" aria-label="Медиатека"></button>
+          <button type="button" class="w-dot" data-dot="2" aria-label="Connect"></button>
+          <button type="button" class="w-dot" data-dot="3" aria-label="Настройки"></button>
+        </nav>
+
+        <!-- Toast inside Watch OLED -->
+        <div class="watch-toast" id="watchToast" role="status" aria-live="polite"></div>
+      </section>
+    </div>
+
+    <!-- Subtle Hint Footer on Desktop/Phone preview -->
+    <p class="studio-hint" id="studioHint">
+      Свайпай влево/вправо или нажимай точки внизу экрана часов · Колёсико мыши или Digital Crown регулирует громкость
+    </p>
+  </main>
+
+  <audio id="watchAudio" preload="none"></audio>
+  <script src="../bones-catalog.js"></script>
+  <script src="./watch.js?v=1"></script>
+</body>
+</html>
