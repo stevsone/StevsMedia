@@ -37,6 +37,7 @@ export default function LibraryScreen() {
     addToQueue,
     allTracks,
     allSearchableTracks,
+    localProfile,
     setProfileDrawerOpen,
     setCreateSheetOpen,
     offlineTrackIds,
@@ -78,7 +79,10 @@ export default function LibraryScreen() {
       {/* Spotify Mobile Header: Avatar + Моя медиатека + Search + Plus */}
       <View style={styles.topbar}>
         <Pressable onPress={() => setProfileDrawerOpen(true)} style={styles.avatarBtn}>
-          <Image source={WEEKLY_COVER} style={styles.avatarImg} />
+          <Image
+            source={localProfile?.avatar ? { uri: localProfile.avatar } : WEEKLY_COVER}
+            style={styles.avatarImg}
+          />
         </Pressable>
         <Text style={styles.pageTitle}>Моя медиатека</Text>
         <View style={styles.topActions}>

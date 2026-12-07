@@ -51,7 +51,21 @@ export type IconName =
   | 'download-circle-filled'
   | 'list'
   | 'grid'
-  | 'check';
+  | 'check'
+  | 'lock'
+  | 'lock-open'
+  | 'trash'
+  | 'edit'
+  | 'users'
+  | 'user-minus'
+  | 'waveform'
+  | 'copy'
+  | 'info'
+  | 'camera'
+  | 'volume-mute'
+  | 'timer'
+  | 'help-circle'
+  | 'send';
 
 type IconProps = {
   name: IconName;
@@ -339,6 +353,77 @@ function WebSvgIcon({ name, size = 22, color = '#f5f6f8' }: IconProps) {
       return s('svg', { ...baseProps, strokeWidth: 2.4 },
         s('path', { d: 'M5 12.5 9.8 17.3 19 7.5' })
       );
+    case 'lock':
+      return s('svg', baseProps,
+        s('rect', { x: 5, y: 11, width: 14, height: 9.5, rx: 2 }),
+        s('path', { d: 'M8 11V7.8a4 4 0 0 1 8 0V11' })
+      );
+    case 'lock-open':
+      return s('svg', baseProps,
+        s('rect', { x: 5, y: 11, width: 14, height: 9.5, rx: 2 }),
+        s('path', { d: 'M8 11V7.8a4 4 0 0 1 7.6-1.7' })
+      );
+    case 'trash':
+      return s('svg', baseProps,
+        s('path', { d: 'M4 6.5h16M9.5 6.5V4.8a1.3 1.3 0 0 1 1.3-1.3h2.4a1.3 1.3 0 0 1 1.3 1.3v1.7' }),
+        s('path', { d: 'M6.5 6.5l1 13a1.8 1.8 0 0 0 1.8 1.7h5.4a1.8 1.8 0 0 0 1.8-1.7l1-13' }),
+        s('path', { d: 'M10 11v6M14 11v6' })
+      );
+    case 'edit':
+      return s('svg', baseProps,
+        s('path', { d: 'M16.8 3.6a2.1 2.1 0 0 1 3 3L8.2 18.2l-4.2 1.1 1.1-4.2L16.8 3.6Z' })
+      );
+    case 'users':
+      return s('svg', baseProps,
+        s('circle', { cx: 9, cy: 8.5, r: 3.2 }),
+        s('path', { d: 'M3.2 19c1.2-3 3.5-4.5 5.8-4.5s4.6 1.5 5.8 4.5' }),
+        s('circle', { cx: 16.5, cy: 9.5, r: 2.4 }),
+        s('path', { d: 'M16.5 14.5c1.8.2 3.4 1.4 4.3 3.8' })
+      );
+    case 'user-minus':
+      return s('svg', baseProps,
+        s('circle', { cx: 12, cy: 12, r: 9 }),
+        s('circle', { cx: 12, cy: 9.3, r: 2.8 }),
+        s('path', { d: 'M7.5 17.5c1-2.4 2.7-3.5 4.5-3.5s3.5 1.1 4.5 3.5' })
+      );
+    case 'waveform':
+      return s('svg', { ...baseProps, strokeWidth: 2.1 },
+        s('path', { d: 'M3 12v1M6.5 8.5v7M10 5.5v13M13.5 9v6M17 7v10M20.5 10.5v3' })
+      );
+    case 'copy':
+      return s('svg', baseProps,
+        s('path', { d: 'M10 14a4.5 4.5 0 0 0 6.4 0l2.6-2.6a4.5 4.5 0 0 0-6.4-6.4L11 6.6' }),
+        s('path', { d: 'M14 10a4.5 4.5 0 0 0-6.4 0L5 12.6a4.5 4.5 0 0 0 6.4 6.4L13 17.4' })
+      );
+    case 'info':
+      return s('svg', baseProps,
+        s('circle', { cx: 12, cy: 12, r: 9 }),
+        s('path', { d: 'M12 16v-4.5M12 8h.01' })
+      );
+    case 'camera':
+      return s('svg', baseProps,
+        s('path', { d: 'M4 8.5A2 2 0 0 1 6 6.5h2.2l1.4-2h4.8l1.4 2H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-9Z' }),
+        s('circle', { cx: 12, cy: 13, r: 3.3 })
+      );
+    case 'volume-mute':
+      return s('svg', baseProps,
+        s('path', { d: 'M11 5.5 6.5 9H3.5v6h3L11 18.5v-13Z' }),
+        s('path', { d: 'm15.5 9.5 5 5M20.5 9.5l-5 5' })
+      );
+    case 'timer':
+      return s('svg', baseProps,
+        s('circle', { cx: 12, cy: 13, r: 7.5 }),
+        s('path', { d: 'M12 9.2V13l2.6 1.6M9.5 3h5M12 3v2.5' })
+      );
+    case 'help-circle':
+      return s('svg', baseProps,
+        s('circle', { cx: 12, cy: 12, r: 9 }),
+        s('path', { d: 'M9.5 9.2a2.6 2.6 0 0 1 5 .9c0 1.8-2.5 2.2-2.5 3.6M12 17.2h.01' })
+      );
+    case 'send':
+      return s('svg', baseProps,
+        s('path', { d: 'M21 3.5 10 14.5M21 3.5l-7 17.5-4-6.5-6.5-4L21 3.5Z' })
+      );
   }
 }
 
@@ -392,6 +477,20 @@ const nativeMap: Record<IconName, keyof typeof Ionicons.glyphMap> = {
   list: 'list-outline',
   grid: 'grid-outline',
   check: 'checkmark',
+  lock: 'lock-closed-outline',
+  'lock-open': 'lock-open-outline',
+  trash: 'trash-outline',
+  edit: 'pencil-outline',
+  users: 'people-outline',
+  'user-minus': 'person-circle-outline',
+  waveform: 'pulse-outline',
+  copy: 'link-outline',
+  info: 'information-circle-outline',
+  camera: 'camera-outline',
+  'volume-mute': 'volume-mute-outline',
+  timer: 'timer-outline',
+  'help-circle': 'help-circle-outline',
+  send: 'paper-plane-outline',
 };
 
 export function AppIcon({ name, size = 22, color = '#f5f6f8' }: IconProps) {

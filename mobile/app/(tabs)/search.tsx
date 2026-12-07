@@ -5,17 +5,90 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import {
   artistNames,
+  BONES_AVATAR,
+  BONES_BANNER,
   BrowseGenre,
   browseGenres,
+  CHRIS_TRAVIS_BANNER,
+  ELIOZIE_BANNER,
   getArtistAvatar,
   getArtistProfile,
   getGroupedAlbums,
+  QMIIR_BANNER,
+  RELEASE_RADAR_COVER,
   WEEKLY_COVER,
+  XAVIER_WULF_BANNER,
 } from '../../src/data/tracks';
 import { TrackRow } from '../../components/TrackRow';
 import { AppIcon } from '../../components/Icons';
 import { useMusic } from '../../src/providers/MusicProvider';
 import { accentTextColor, theme, trackCountLabel } from '../../src/theme';
+
+type DiscoveryCard = {
+  id: string;
+  tag: string;
+  query: string;
+  cover: any;
+  subtitle: string;
+};
+
+const DISCOVERY_VIBE_CARDS: DiscoveryCard[] = [
+  {
+    id: 'vibe-dark-trap',
+    tag: '#dark trap',
+    query: 'bones',
+    cover: BONES_BANNER,
+    subtitle: 'Тёмный андеграунд и TeamSESH',
+  },
+  {
+    id: 'vibe-witch-house',
+    tag: '#витч-хаус',
+    query: 'slowed',
+    cover: WEEKLY_COVER,
+    subtitle: 'Мрачная атмосфера и slowed',
+  },
+  {
+    id: 'vibe-phonk',
+    tag: '#drift phonk',
+    query: 'qmiir',
+    cover: QMIIR_BANNER,
+    subtitle: 'Montagem, Brazilian Funk и дрифт',
+  },
+  {
+    id: 'vibe-neo-grime',
+    tag: '#neo grime',
+    query: 'xavier',
+    cover: XAVIER_WULF_BANNER,
+    subtitle: 'Hollow Squad и тяжёлый бас',
+  },
+  {
+    id: 'vibe-cloud',
+    tag: '#cloud rap',
+    query: 'chris',
+    cover: CHRIS_TRAVIS_BANNER,
+    subtitle: 'Waterboyz и классика 2014–2026',
+  },
+  {
+    id: 'vibe-night',
+    tag: '#night drive',
+    query: 'eliozie',
+    cover: ELIOZIE_BANNER,
+    subtitle: 'Ночной вайб и редкие фиты',
+  },
+];
+
+const VIBRANT_CATEGORY_TILES: {
+  id: string;
+  title: string;
+  bg: string;
+  cover: any;
+  action: 'music' | 'releases' | 'for-you' | 'radar';
+}[] = [
+  { id: 'cat-music', title: 'Музыка', bg: '#dc148c', cover: QMIIR_BANNER, action: 'music' },
+  { id: 'cat-events', title: 'Открытия', bg: '#8400e7', cover: WEEKLY_COVER, action: 'for-you' },
+  { id: 'cat-upcoming', title: 'Ожидаемые релизы', bg: '#0d7251', cover: RELEASE_RADAR_COVER, action: 'radar' },
+  { id: 'cat-foryou', title: 'Для тебя', bg: '#503750', cover: BONES_AVATAR, action: 'releases' },
+];
 
 export default function SearchScreen() {
   const insets = useSafeAreaInsets();
@@ -30,12 +103,14 @@ export default function SearchScreen() {
     addToQueue,
     allTracks,
     allSearchableTracks,
+    localProfile,
     accentColor,
     searchHistory,
     addSearchHistory,
     removeSearchHistory,
     clearSearchHistory,
     setProfileDrawerOpen,
+    showToast,
   } = useMusic();
 
   const trimmed = query.trim().toLowerCase();
@@ -88,31 +163,42 @@ export default function SearchScreen() {
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
-      {/* Top Bar: Avatar + Поиск */}
+      {/* Top Bar: Avatar + Поиск + Camera / StevsMedia Code Scanner (Photo 4) */}
       <View style={styles.topbar}>
         <Pressable onPress={() => setProfileDrawerOpen(true)} style={styles.avatarBtn}>
-          <Image source={WEEKLY_COVER} style={styles.avatarImg} />
+          <Image
+            source={localProfile?.avatar ? { uri: localProfile.avatar } : WEEKLY_COVER}
+            style={styles.avatarImg}
+          />
         </Pressable>
-        <Text style={styles.pageTitle}>Поиск</Text>
+        <Text style={[styles.pageTitle, { flex: 1 }]}>Поиск</Text>
+        <Pressable
+          onPress={() => showToast('Сканер кода StevsMedia — отправь ссылку или код в @StevsMedia_bot')}
+          hitSlop={10}
+          style={({ pressed }) => [styles.cameraBtn, pressed && styles.pressed]}
+          accessibilityLabel="Сканировать код StevsMedia"
+        >
+          <AppIcon name="camera" size={23} color="#ffffff" />
+        </Pressable>
       </View>
 
-      {/* Spotify-Style Translucent Obsidian Search Bar */}
+      {/* Spotify-Style Crisp High-Contrast Search Bar (Photo 4) */}
       <View style={styles.searchBox}>
-        <AppIcon name="search" size={20} color={theme.silver} />
+        <AppIcon name="search" size={21} color="#121318" />
         <TextInput
           value={query}
           onChangeText={(text) => {
             setQuery(text);
             if (text.trim()) setActiveGenre(null);
           }}
-          placeholder="Что хочешь включить?"
-          placeholderTextColor={theme.muted}
+          placeholder="Что хочешь послушать?"
+          placeholderTextColor="#555863"
           style={styles.input}
           returnKeyType="search"
         />
         {Boolean(query) && (
           <Pressable onPress={() => setQuery('')} hitSlop={10} style={styles.clearBtn}>
-            <AppIcon name="close" size={16} color={theme.white} />
+            <AppIcon name="close" size={16} color="#121318" />
           </Pressable>
         )}
       </View>
@@ -313,6 +399,61 @@ export default function SearchScreen() {
             </View>
           )}
 
+          {/* Photo 4: «Открой новое для себя» — vertical visual hashtag cards */}
+          <Text style={styles.sectionHeading}>Открой новое для себя</Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.vibeRail}
+          >
+            {DISCOVERY_VIBE_CARDS.map((card) => (
+              <Pressable
+                key={card.id}
+                onPress={() => setQuery(card.query)}
+                style={({ pressed }) => [styles.vibeCard, pressed && styles.pressed]}
+              >
+                <Image source={card.cover} style={styles.vibeBgImg} />
+                <LinearGradient
+                  colors={['rgba(0,0,0,0.06)', 'rgba(0,0,0,0.28)', 'rgba(0,0,0,0.88)']}
+                  locations={[0, 0.55, 1]}
+                  style={StyleSheet.absoluteFill}
+                />
+                <View style={styles.vibeFooter}>
+                  <Text numberOfLines={1} style={styles.vibeTag}>
+                    {card.tag}
+                  </Text>
+                </View>
+              </Pressable>
+            ))}
+          </ScrollView>
+
+          {/* Photo 4: Vibrant 2-column category cards (Музыка, Открытия, Ожидаемые релизы, Для тебя) */}
+          <View style={[styles.genreGrid, { marginBottom: 16 }]}>
+            {VIBRANT_CATEGORY_TILES.map((tile) => (
+              <Pressable
+                key={tile.id}
+                onPress={() => {
+                  if (tile.action === 'for-you') router.push('/playlist/weekly-discoveries' as never);
+                  else if (tile.action === 'radar') router.push('/playlist/release-radar' as never);
+                  else if (tile.action === 'music' && browseGenres[0]) setActiveGenre(browseGenres[0]);
+                  else if (browseGenres[1]) setActiveGenre(browseGenres[1]);
+                }}
+                style={({ pressed }) => [
+                  styles.vibrantTile,
+                  { backgroundColor: tile.bg },
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text numberOfLines={2} style={styles.vibrantTileTitle}>
+                  {tile.title}
+                </Text>
+                <View style={styles.vibrantTileCover}>
+                  <Image source={tile.cover} style={styles.coverImg} />
+                </View>
+              </Pressable>
+            ))}
+          </View>
+
           <Text style={styles.sectionHeading}>Обзор и подборки</Text>
           <View style={styles.genreGrid}>
             {browseGenres.map((genre) => {
@@ -349,7 +490,7 @@ export default function SearchScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: theme.bg },
-  content: { paddingHorizontal: 16, paddingBottom: 32 },
+  content: { paddingHorizontal: 16, paddingBottom: 56 },
   topbar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -375,31 +516,98 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: -0.5,
   },
+  cameraBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: 'rgba(28, 30, 38, 0.92)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.13)',
-    borderRadius: 12,
-    paddingHorizontal: 13,
+    backgroundColor: '#ffffff',
+    borderRadius: 10,
+    paddingHorizontal: 14,
     minHeight: 46,
-    marginBottom: 18,
+    marginBottom: 20,
   },
   input: {
     flex: 1,
-    color: '#ffffff',
-    fontSize: 15,
+    color: '#121318',
+    fontSize: 15.5,
+    fontWeight: '600',
     paddingVertical: 10,
   },
   clearBtn: {
     width: 26,
     height: 26,
     borderRadius: 13,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: 'rgba(18,19,24,0.1)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  vibeRail: {
+    gap: 11,
+    paddingBottom: 20,
+    paddingRight: 8,
+  },
+  vibeCard: {
+    width: 126,
+    height: 198,
+    borderRadius: 14,
+    overflow: 'hidden',
+    backgroundColor: '#181a22',
+    justifyContent: 'flex-end',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.12)',
+  },
+  vibeBgImg: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: '100%',
+    height: '100%',
+  },
+  vibeFooter: {
+    paddingHorizontal: 10,
+    paddingBottom: 11,
+  },
+  vibeTag: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+  },
+  vibrantTile: {
+    width: '48.4%',
+    height: 102,
+    borderRadius: 10,
+    overflow: 'hidden',
+    padding: 13,
+  },
+  vibrantTileTitle: {
+    color: '#ffffff',
+    fontSize: 16.5,
+    fontWeight: '800',
+    maxWidth: '72%',
+    lineHeight: 21,
+  },
+  vibrantTileCover: {
+    position: 'absolute',
+    right: -12,
+    bottom: -10,
+    width: 72,
+    height: 72,
+    borderRadius: 8,
+    overflow: 'hidden',
+    transform: [{ rotate: '22deg' }],
+    shadowColor: '#000',
+    shadowOpacity: 0.4,
+    shadowRadius: 8,
   },
   historyBlock: {
     marginBottom: 22,

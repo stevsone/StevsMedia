@@ -32,4 +32,7 @@ html, body {
   color: #f4f5f7;
   overscroll-behavior: none;
 }
+input:focus, textarea:focus, button:focus {
+  outline: none;
+}
 `;

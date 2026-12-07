@@ -8,7 +8,7 @@ import { hexToRgba, theme } from '../src/theme';
 import { AppIcon, SmLogoMark } from './Icons';
 
 export function AuthGateModal() {
-  const { authGateContext, setAuthGateContext, signInWithGoogle, accentColor } = useMusic();
+  const { authGateContext, setAuthGateContext, setAddAccountModalOpen, signInWithGoogle, accentColor } = useMusic();
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState('');
 
@@ -58,7 +58,7 @@ export function AuthGateModal() {
 
   const handleOpenAccount = () => {
     close();
-    router.push('/settings' as never);
+    setAddAccountModalOpen(true);
   };
 
   return (

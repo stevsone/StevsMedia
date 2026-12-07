@@ -3,12 +3,14 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { DarkTheme, ThemeProvider, Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
+import { AddAccountModal } from '../components/AddAccountModal';
 import { AuthGateModal } from '../components/AuthGateModal';
 import { CreateSheet } from '../components/CreateSheet';
 import { NowPlayingModal } from '../components/NowPlayingModal';
 import { ProfileDrawer } from '../components/ProfileDrawer';
 import { QueueAndConnectModals } from '../components/QueueAndConnectModals';
 import { RecapStoriesModal } from '../components/RecapStoriesModal';
+import { RichShareSheet } from '../components/RichShareSheet';
 import { ShieldLockdownModal } from '../components/ShieldLockdownModal';
 import { MusicProvider } from '../src/providers/MusicProvider';
 import { theme } from '../src/theme';
@@ -78,6 +80,8 @@ export default function RootLayout() {
             <Stack.Screen name="artist/[name]" />
             <Stack.Screen name="discography/[name]" />
             <Stack.Screen name="playlist/[id]" />
+            <Stack.Screen name="profile" />
+            <Stack.Screen name="stats" />
             <Stack.Screen name="settings" />
           </Stack>
           <ProfileDrawer />
@@ -85,6 +89,8 @@ export default function RootLayout() {
           <NowPlayingModal />
           <QueueAndConnectModals />
           <RecapStoriesModal />
+          <RichShareSheet />
+          <AddAccountModal />
           <AuthGateModal />
           <ShieldLockdownModal />
         </ThemeProvider>

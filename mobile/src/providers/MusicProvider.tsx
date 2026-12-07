@@ -28,6 +28,36 @@ export type Playlist = {
   name: string;
   trackIds: string[];
   trackAddedAt?: Record<string, string>;
+  isPrivate?: boolean;
+  hiddenFromProfile?: boolean;
+  collaborative?: boolean;
+};
+
+export type ProfileVisibility = {
+  showFollowers: boolean;
+  showPlaylists: boolean;
+  showRecentArtists: boolean;
+};
+
+export type ListeningActivityPrefs = {
+  enabled: boolean;
+  promptSeen: boolean;
+  audience: 'nobody' | 'followers' | 'everyone';
+  privateSessionUntil: number | null;
+  hidePrivateInfo: boolean;
+};
+
+export type ShareSheetTarget = {
+  kind: 'playlist' | 'track' | 'artist' | 'profile';
+  id: string;
+  title: string;
+  subtitle?: string;
+  author?: string;
+  cover?: any;
+  tracks?: MusicTrack[];
+  url: string;
+  playlistId?: string;
+  collaborative?: boolean;
 };
 
 export type ConnectDevice = {
@@ -137,6 +167,8 @@ type PersistedState = {
   radarByUser?: Record<string, WeeklyUserState>;
   playLog?: PlayLogEntry[];
   recapStoriesEnabled?: boolean;
+  profileVisibility?: ProfileVisibility;
+  listeningActivity?: ListeningActivityPrefs;
 };
 
 type MusicContextValue = {
@@ -158,6 +190,17 @@ type MusicContextValue = {
   setAccentColor: (hex: string) => void;
   privateSession: boolean;
   setPrivateSession: (enabled: boolean) => void;
+  profileVisibility: ProfileVisibility;
+  updateProfileVisibility: (patch: Partial<ProfileVisibility>) => void;
+  listeningActivity: ListeningActivityPrefs;
+  updateListeningActivity: (patch: Partial<ListeningActivityPrefs>) => void;
+  togglePrivateSession6h: (enabled: boolean) => void;
+  addAccountModalOpen: boolean;
+  setAddAccountModalOpen: (open: boolean) => void;
+  listeningActivityModalOpen: boolean;
+  setListeningActivityModalOpen: (open: boolean) => void;
+  shareSheetTarget: ShareSheetTarget | null;
+  setShareSheetTarget: (target: ShareSheetTarget | null) => void;
   searchHistory: SearchHistoryItem[];
   addSearchHistory: (item: SearchHistoryItem) => void;
   removeSearchHistory: (key: string) => void;
@@ -215,6 +258,11 @@ type MusicContextValue = {
   isTrackHidden: (playlistId: string, trackId: string) => boolean;
   toggleHideTrack: (playlistId: string, trackId: string) => void;
   createPlaylist: (name: string, firstTrackId?: string) => void;
+  updatePlaylistMeta: (
+    playlistId: string,
+    patch: Partial<Pick<Playlist, 'name' | 'isPrivate' | 'hiddenFromProfile' | 'collaborative'>>
+  ) => void;
+  deletePlaylist: (playlistId: string) => void;
   addToPlaylist: (playlistId: string, trackId: string) => void;
   removeFromPlaylist: (playlistId: string, trackId: string) => void;
   addToQueue: (track: MusicTrack) => void;
@@ -226,6 +274,9 @@ type MusicContextValue = {
   getArtistListeners: (artistName: string) => number;
   getTrackPlays: (trackId: string) => number;
   saveLocalProfile: (profile: LocalUserProfile | null) => void;
+  pickProfileAvatar: () => Promise<string | null>;
+  signInWithPassword: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  signUpWithPassword: (email: string, password: string, name?: string) => Promise<{ ok: boolean; error?: string }>;
   signOutAccount: () => Promise<void>;
   panicSignOutAllDevices: () => Promise<void>;
   shieldLockedDown: boolean;
@@ -407,6 +458,21 @@ export function MusicProvider({ children }: PropsWithChildren) {
   const [volume, setVolume] = useState(0.85);
   const [accentColor, setAccentColorState] = useState(theme.accentDefault);
   const [privateSession, setPrivateSessionState] = useState(false);
+  const [profileVisibility, setProfileVisibility] = useState<ProfileVisibility>({
+    showFollowers: true,
+    showPlaylists: true,
+    showRecentArtists: false,
+  });
+  const [listeningActivity, setListeningActivity] = useState<ListeningActivityPrefs>({
+    enabled: false,
+    promptSeen: false,
+    audience: 'nobody',
+    privateSessionUntil: null,
+    hidePrivateInfo: false,
+  });
+  const [addAccountModalOpen, setAddAccountModalOpen] = useState(false);
+  const [listeningActivityModalOpen, setListeningActivityModalOpen] = useState(false);
+  const [shareSheetTarget, setShareSheetTarget] = useState<ShareSheetTarget | null>(null);
   const [searchHistory, setSearchHistory] = useState<SearchHistoryItem[]>([]);
   const [updatesReadVersion, setUpdatesReadVersion] = useState('');
   const [localProfile, setLocalProfile] = useState<LocalUserProfile | null>(null);
@@ -679,6 +745,33 @@ export function MusicProvider({ children }: PropsWithChildren) {
             setAccentColorState(saved.accentColor);
           }
           if (typeof saved.privateSession === 'boolean') setPrivateSessionState(saved.privateSession);
+          if (saved.profileVisibility) {
+            setProfileVisibility({
+              showFollowers: saved.profileVisibility.showFollowers !== false,
+              showPlaylists: saved.profileVisibility.showPlaylists !== false,
+              showRecentArtists: Boolean(saved.profileVisibility.showRecentArtists),
+            });
+          }
+          if (saved.listeningActivity) {
+            const until =
+              typeof saved.listeningActivity.privateSessionUntil === 'number' &&
+              saved.listeningActivity.privateSessionUntil > Date.now()
+                ? saved.listeningActivity.privateSessionUntil
+                : null;
+            if (saved.listeningActivity.privateSessionUntil && !until) {
+              setPrivateSessionState(false);
+            }
+            setListeningActivity({
+              enabled: Boolean(saved.listeningActivity.enabled),
+              promptSeen: Boolean(saved.listeningActivity.promptSeen),
+              audience:
+                saved.listeningActivity.audience === 'followers' || saved.listeningActivity.audience === 'everyone'
+                  ? saved.listeningActivity.audience
+                  : 'nobody',
+              privateSessionUntil: until,
+              hidePrivateInfo: Boolean(saved.listeningActivity.hidePrivateInfo),
+            });
+          }
           if (Array.isArray(saved.searchHistory)) setSearchHistory(saved.searchHistory.slice(0, 14));
           if (typeof saved.updatesReadVersion === 'string') setUpdatesReadVersion(saved.updatesReadVersion);
           if (saved.localProfile !== undefined) {
@@ -745,6 +838,8 @@ export function MusicProvider({ children }: PropsWithChildren) {
       repeatMode,
       accentColor,
       privateSession,
+      profileVisibility,
+      listeningActivity,
       searchHistory,
       updatesReadVersion,
       localProfile,
@@ -771,6 +866,8 @@ export function MusicProvider({ children }: PropsWithChildren) {
     repeatMode,
     accentColor,
     privateSession,
+    profileVisibility,
+    listeningActivity,
     searchHistory,
     updatesReadVersion,
     localProfile,
@@ -2159,10 +2256,48 @@ export function MusicProvider({ children }: PropsWithChildren) {
   const setPrivateSession = useCallback(
     (enabled: boolean) => {
       setPrivateSessionState(enabled);
-      showToast(enabled ? 'Приватный режим включён' : 'Приватный режим выключен');
+      setListeningActivity((prev) => ({
+        ...prev,
+        privateSessionUntil: enabled ? Date.now() + 6 * 3600 * 1000 : null,
+      }));
+      showToast(enabled ? 'Приватный режим включён (на 6 часов)' : 'Приватный режим выключен');
     },
     [showToast]
   );
+
+  const togglePrivateSession6h = useCallback(
+    (enabled: boolean) => {
+      setPrivateSession(enabled);
+    },
+    [setPrivateSession]
+  );
+
+  useEffect(() => {
+    if (!privateSession || !listeningActivity.privateSessionUntil) return;
+    const remaining = listeningActivity.privateSessionUntil - Date.now();
+    if (remaining <= 0) {
+      setPrivateSessionState(false);
+      setListeningActivity((prev) => ({ ...prev, privateSessionUntil: null }));
+      return;
+    }
+    const timer = setTimeout(() => {
+      setPrivateSessionState(false);
+      setListeningActivity((prev) => ({ ...prev, privateSessionUntil: null }));
+    }, Math.min(remaining, 2147483647));
+    return () => clearTimeout(timer);
+  }, [privateSession, listeningActivity.privateSessionUntil]);
+
+  const updateProfileVisibility = useCallback(
+    (patch: Partial<ProfileVisibility>) => {
+      setProfileVisibility((prev) => ({ ...prev, ...patch }));
+      showToast('Настройки видимости обновлены');
+    },
+    [showToast]
+  );
+
+  const updateListeningActivity = useCallback((patch: Partial<ListeningActivityPrefs>) => {
+    setListeningActivity((prev) => ({ ...prev, ...patch }));
+  }, []);
 
   const addSearchHistory = useCallback((item: SearchHistoryItem) => {
     setSearchHistory((prev) => [item, ...prev.filter((x) => x.key !== item.key)].slice(0, 12));
@@ -2386,6 +2521,37 @@ export function MusicProvider({ children }: PropsWithChildren) {
     [showToast, requireAuth]
   );
 
+  const updatePlaylistMeta = useCallback(
+    (
+      playlistId: string,
+      patch: Partial<Pick<Playlist, 'name' | 'isPrivate' | 'hiddenFromProfile' | 'collaborative'>>
+    ) => {
+      setPlaylists((prev) =>
+        prev.map((pl) => {
+          if (pl.id !== playlistId) return pl;
+          const nextName = typeof patch.name === 'string' && patch.name.trim() ? patch.name.trim() : pl.name;
+          return { ...pl, ...patch, name: nextName };
+        })
+      );
+      if (patch.isPrivate === true) showToast('Плейлист стал закрытым');
+      else if (patch.isPrivate === false) showToast('Плейлист стал открытым');
+      else if (patch.hiddenFromProfile === true) showToast('Плейлист скрыт из профиля');
+      else if (patch.hiddenFromProfile === false) showToast('Плейлист снова виден в профиле');
+      else if (patch.collaborative === true) showToast('Режим соавтора включён');
+      else if (patch.collaborative === false) showToast('Режим соавтора выключен');
+      else if (patch.name) showToast('Название плейлиста обновлено');
+    },
+    [showToast]
+  );
+
+  const deletePlaylist = useCallback(
+    (playlistId: string) => {
+      setPlaylists((prev) => prev.filter((pl) => pl.id !== playlistId));
+      showToast('Плейлист удалён');
+    },
+    [showToast]
+  );
+
   const addToPlaylist = useCallback(
     (playlistId: string, trackId: string) => {
       if (!requireAuth({ action: 'playlist' })) return;
@@ -2597,6 +2763,91 @@ export function MusicProvider({ children }: PropsWithChildren) {
   const saveLocalProfile = useCallback((profile: LocalUserProfile | null) => {
     setLocalProfile(profile);
   }, []);
+
+  const pickProfileAvatar = useCallback(async (): Promise<string | null> => {
+    try {
+      const res = await DocumentPicker.getDocumentAsync({
+        type: 'image/*',
+        multiple: false,
+        copyToCacheDirectory: true,
+      });
+      if (res.canceled || !res.assets?.[0]?.uri) return null;
+      const asset = res.assets[0];
+      if (Platform.OS === 'web') {
+        const resp = await fetch(asset.uri);
+        const blob = await resp.blob();
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('read failed'));
+          reader.readAsDataURL(blob);
+        });
+        if (dataUrl) return dataUrl;
+        return asset.uri;
+      }
+      if (FileSystem.documentDirectory) {
+        const folder = `${FileSystem.documentDirectory}avatars/`;
+        if (!(await FileSystem.getInfoAsync(folder)).exists) {
+          await FileSystem.makeDirectoryAsync(folder, { intermediates: true });
+        }
+        const dest = `${folder}avatar-${Date.now()}.jpg`;
+        await FileSystem.copyAsync({ from: asset.uri, to: dest });
+        return dest;
+      }
+      return asset.uri;
+    } catch {
+      showToast('Не удалось загрузить фото');
+      return null;
+    }
+  }, [showToast]);
+
+  const signInWithPassword = useCallback(
+    async (rawEmail: string, password: string): Promise<{ ok: boolean; error?: string }> => {
+      const clean = rawEmail.trim().toLowerCase();
+      if (!clean || !clean.includes('@')) {
+        return { ok: false, error: 'Введи корректный адрес эл. почты.' };
+      }
+      if (!password || password.length < 6) {
+        return { ok: false, error: 'Пароль должен содержать минимум 6 символов.' };
+      }
+      if (!supabase) return { ok: false, error: 'Облако Supabase не настроено.' };
+      const { error } = await supabase.auth.signInWithPassword({ email: clean, password });
+      if (error) return { ok: false, error: error.message || 'Неверный логин или пароль.' };
+      showToast('Вход выполнен! Добро пожаловать в StevsMedia.');
+      return { ok: true };
+    },
+    [showToast]
+  );
+
+  const signUpWithPassword = useCallback(
+    async (rawEmail: string, password: string, name?: string): Promise<{ ok: boolean; error?: string }> => {
+      const clean = rawEmail.trim().toLowerCase();
+      if (!clean || !clean.includes('@')) {
+        return { ok: false, error: 'Введи корректный адрес эл. почты.' };
+      }
+      if (!password || password.length < 6) {
+        return { ok: false, error: 'Пароль должен содержать минимум 6 символов.' };
+      }
+      if (!supabase) return { ok: false, error: 'Облако Supabase не настроено.' };
+      const cleanName = (name || clean.split('@')[0]).trim();
+      const { data, error } = await supabase.auth.signUp({
+        email: clean,
+        password,
+        options: {
+          emailRedirectTo: getMobileRedirectUrl(),
+          data: { full_name: cleanName, username: cleanName },
+        },
+      });
+      if (error) return { ok: false, error: error.message || 'Не удалось зарегистрироваться.' };
+      if (!data.session) {
+        showToast(`Письмо подтверждения отправлено на ${clean}`);
+      } else {
+        showToast('Аккаунт создан! Добро пожаловать в StevsMedia.');
+      }
+      return { ok: true };
+    },
+    [showToast]
+  );
 
   const signOutAccount = useCallback(async () => {
     try {
@@ -2936,6 +3187,17 @@ export function MusicProvider({ children }: PropsWithChildren) {
       setAccentColor,
       privateSession,
       setPrivateSession,
+      profileVisibility,
+      updateProfileVisibility,
+      listeningActivity,
+      updateListeningActivity,
+      togglePrivateSession6h,
+      addAccountModalOpen,
+      setAddAccountModalOpen,
+      listeningActivityModalOpen,
+      setListeningActivityModalOpen,
+      shareSheetTarget,
+      setShareSheetTarget,
       searchHistory,
       addSearchHistory,
       removeSearchHistory,
@@ -2989,6 +3251,8 @@ export function MusicProvider({ children }: PropsWithChildren) {
       isTrackHidden,
       toggleHideTrack,
       createPlaylist,
+      updatePlaylistMeta,
+      deletePlaylist,
       addToPlaylist,
       removeFromPlaylist,
       addToQueue,
@@ -3000,6 +3264,9 @@ export function MusicProvider({ children }: PropsWithChildren) {
       getArtistListeners,
       getTrackPlays,
       saveLocalProfile,
+      pickProfileAvatar,
+      signInWithPassword,
+      signUpWithPassword,
       signOutAccount,
       panicSignOutAllDevices,
       shieldLockedDown,
@@ -3053,6 +3320,17 @@ export function MusicProvider({ children }: PropsWithChildren) {
       setAccentColor,
       privateSession,
       setPrivateSession,
+      profileVisibility,
+      updateProfileVisibility,
+      listeningActivity,
+      updateListeningActivity,
+      togglePrivateSession6h,
+      addAccountModalOpen,
+      setAddAccountModalOpen,
+      listeningActivityModalOpen,
+      setListeningActivityModalOpen,
+      shareSheetTarget,
+      setShareSheetTarget,
       searchHistory,
       addSearchHistory,
       removeSearchHistory,
@@ -3097,6 +3375,8 @@ export function MusicProvider({ children }: PropsWithChildren) {
       isTrackHidden,
       toggleHideTrack,
       createPlaylist,
+      updatePlaylistMeta,
+      deletePlaylist,
       addToPlaylist,
       removeFromPlaylist,
       addToQueue,
@@ -3108,6 +3388,9 @@ export function MusicProvider({ children }: PropsWithChildren) {
       getArtistListeners,
       getTrackPlays,
       saveLocalProfile,
+      pickProfileAvatar,
+      signInWithPassword,
+      signUpWithPassword,
       signOutAccount,
       panicSignOutAllDevices,
       shieldLockedDown,

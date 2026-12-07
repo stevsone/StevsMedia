@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Image,
@@ -7,10 +7,12 @@ import {
   ScrollView,
   Share,
   StyleSheet,
+  Switch,
   Text,
   View,
   useWindowDimensions,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { BONES_AVATAR, getYearRecapTargetYear, WEEKLY_COVER } from '../src/data/tracks';
@@ -39,7 +41,12 @@ export function ProfileDrawer() {
     isAuthenticated,
     accentColor,
     privateSession,
-    setPrivateSession,
+    togglePrivateSession6h,
+    listeningActivity,
+    updateListeningActivity,
+    listeningActivityModalOpen,
+    setListeningActivityModalOpen,
+    setAddAccountModalOpen,
     updatesUnread,
     markUpdatesRead,
     favorites,
@@ -63,6 +70,43 @@ export function ProfileDrawer() {
   }, [profileDrawerOpen, drawerWidth, slideAnim]);
 
   const displayName = isAuthenticated ? (localProfile?.username || localProfile?.email?.split('@')[0] || 'StevsMedia') : 'Гость StevsMedia';
+  const [activityStep, setActivityStep] = useState<'prompt' | 'visibility' | 'private-info'>('visibility');
+  const [dontShowPrivateAgain, setDontShowPrivateAgain] = useState(false);
+
+  const openListeningActivityFlow = () => {
+    if (!listeningActivity.enabled && !listeningActivity.promptSeen) {
+      setActivityStep('prompt');
+    } else {
+      setActivityStep('visibility');
+    }
+    setListeningActivityModalOpen(true);
+  };
+
+  const handleTogglePrivate = (nextVal: boolean) => {
+    togglePrivateSession6h(nextVal);
+    if (nextVal && !listeningActivity.hidePrivateInfo) {
+      setDontShowPrivateAgain(false);
+      setActivityStep('private-info');
+    }
+  };
+
+  const cycleAudience = () => {
+    const order: ('nobody' | 'followers' | 'everyone')[] = ['nobody', 'followers', 'everyone'];
+    const idx = order.indexOf(listeningActivity.audience);
+    const next = order[(idx + 1) % order.length];
+    updateListeningActivity({ audience: next });
+    const labels = { nobody: 'Никто', followers: 'Подписчики', everyone: 'Все' };
+    showToast(`Историю видят: ${labels[next]}`);
+  };
+
+  const audienceLabel =
+    listeningActivity.audience === 'everyone'
+      ? 'Все'
+      : listeningActivity.audience === 'followers'
+        ? 'Подписчики'
+        : 'Никто';
+
+  const previewTrack = current || recentTracks[0] || null;
 
   const closeAnd = (fn: () => void) => {
     setProfileDrawerOpen(false);
@@ -108,7 +152,7 @@ export function ProfileDrawer() {
               {/* Top Profile + Add Account Card */}
               <View style={styles.profileCard}>
                 <Pressable
-                  onPress={() => closeAnd(() => router.push('/settings' as never))}
+                  onPress={() => closeAnd(() => router.push('/profile' as never))}
                   style={({ pressed }) => [styles.profileMainRow, pressed && styles.pressed]}
                 >
                   <Image
@@ -120,7 +164,7 @@ export function ProfileDrawer() {
                       {displayName}
                     </Text>
                     <Text style={styles.profileSub}>
-                      {isAuthenticated ? 'Мой профиль' : 'Войти через Google или Gmail'}
+                      {isAuthenticated ? 'Мой профиль' : 'Войти через Google или почту'}
                     </Text>
                   </View>
                   <AppIcon name="chevron-right" size={18} color={theme.dim} />
@@ -129,7 +173,7 @@ export function ProfileDrawer() {
                 <View style={styles.profileDivider} />
 
                 <Pressable
-                  onPress={() => closeAnd(() => router.push('/settings' as never))}
+                  onPress={() => closeAnd(() => setAddAccountModalOpen(true))}
                   style={({ pressed }) => [styles.addAccountRow, pressed && styles.pressed]}
                 >
                   <View style={styles.addAccountCircle}>
@@ -154,7 +198,7 @@ export function ProfileDrawer() {
                 )}
 
                 <Pressable
-                  onPress={() => closeAnd(() => setStatsModalOpen(true))}
+                  onPress={() => closeAnd(() => router.push('/stats' as never))}
                   style={({ pressed }) => [styles.menuRow, pressed && styles.pressed]}
                 >
                   <View style={styles.menuIconWrap}>
@@ -200,24 +244,47 @@ export function ProfileDrawer() {
                 </Pressable>
               </View>
 
-              {/* Action Circles Row (Действия + Пригласить друзей) */}
+              {/* Action Circles Row (Действия -> Listening Activity Sheet + Пригласить друзей) */}
               <View style={styles.circlesRow}>
                 <Pressable
-                  onPress={() => setPrivateSession(!privateSession)}
+                  onPress={() => closeAnd(openListeningActivityFlow)}
                   style={({ pressed }) => [styles.circleAction, pressed && styles.pressed]}
                 >
                   <View
                     style={[
                       styles.activityCircle,
-                      { borderColor: privateSession ? accentColor : 'rgba(255,255,255,0.22)' },
+                      {
+                        borderColor: privateSession
+                          ? '#f59e0b'
+                          : listeningActivity.enabled
+                            ? accentColor
+                            : 'rgba(255,255,255,0.22)',
+                      },
                     ]}
                   >
-                    <Image source={WEEKLY_COVER} style={styles.activityAvatar} />
-                    {privateSession && <View style={[styles.activityBadge, { backgroundColor: accentColor }]} />}
+                    <Image
+                      source={localProfile?.avatar ? { uri: localProfile.avatar } : WEEKLY_COVER}
+                      style={styles.activityAvatar}
+                    />
+                    {(privateSession || listeningActivity.enabled) && (
+                      <View
+                        style={[
+                          styles.activityBadge,
+                          { backgroundColor: privateSession ? '#f59e0b' : accentColor },
+                        ]}
+                      />
+                    )}
                   </View>
                   <Text style={styles.circleTitle}>Действия</Text>
-                  <Text style={[styles.circleSub, privateSession && { color: accentColor }]}>
-                    {privateSession ? 'Приватно' : 'Включить'}
+                  <Text
+                    style={[
+                      styles.circleSub,
+                      (privateSession || listeningActivity.enabled) && {
+                        color: privateSession ? '#fbbf24' : accentColor,
+                      },
+                    ]}
+                  >
+                    {privateSession ? 'Приватно' : listeningActivity.enabled ? 'Вкл.' : 'Включить'}
                   </Text>
                 </Pressable>
 
@@ -504,6 +571,243 @@ export function ProfileDrawer() {
           </View>
         </View>
       </Modal>
+
+      {/* 6. Photos 8, 9, 10, 11: Listening Activity & Private Mode Bottom Sheets */}
+      <Modal
+        visible={listeningActivityModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setListeningActivityModalOpen(false)}
+      >
+        <View style={styles.sheetBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setListeningActivityModalOpen(false)}
+          />
+          <View style={[styles.sheetCard, { paddingBottom: Math.max(insets.bottom + 20, 28) }]}>
+            <View style={styles.sheetHandle} />
+
+            {activityStep === 'prompt' ? (
+              /* Photo 8: «Включить историю прослушивания?» */
+              <View style={styles.activityPromptWrap}>
+                <LinearGradient
+                  colors={['#34d399', '#a855f7', accentColor]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.activityHeroBadge}
+                >
+                  <AppIcon name="sparkles" size={32} color="#ffffff" />
+                </LinearGradient>
+
+                <Text style={styles.activityBigTitle}>Включить историю прослушивания?</Text>
+
+                <View style={styles.activityInfoList}>
+                  <View style={styles.activityInfoRow}>
+                    <AppIcon name="users" size={24} color="#ffffff" />
+                    <Text style={styles.activityInfoText}>
+                      Пользователи StevsMedia смогут смотреть, какую музыку ты слушаешь, сравнивать
+                      предпочтения со своими и делиться треками.
+                    </Text>
+                  </View>
+                  <View style={styles.activityInfoRow}>
+                    <AppIcon name="eye-off" size={24} color="#ffffff" />
+                    <Text style={styles.activityInfoText}>
+                      Если хочешь временно скрыть, что у тебя играет, просто включи приватный режим.
+                    </Text>
+                  </View>
+                  <View style={styles.activityInfoRow}>
+                    <AppIcon name="settings" size={24} color="#ffffff" />
+                    <Text style={styles.activityInfoText}>
+                      Выбери, кому видна твоя история прослушивания, в любой момент.
+                    </Text>
+                  </View>
+                </View>
+
+                <Pressable
+                  onPress={() => {
+                    updateListeningActivity({ enabled: true, promptSeen: true });
+                    setActivityStep('visibility');
+                    showToast('История прослушивания включена');
+                  }}
+                  style={({ pressed }) => [
+                    styles.activityCtaBtn,
+                    { backgroundColor: accentColor },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={[styles.activityCtaText, { color: accentTextColor(accentColor) }]}>
+                    Включить
+                  </Text>
+                </Pressable>
+              </View>
+            ) : activityStep === 'private-info' ? (
+              /* Photo 10: «Как работает приватный режим» */
+              <View style={styles.activityPromptWrap}>
+                <Text style={styles.activitySheetTitle}>Как работает приватный режим</Text>
+
+                <View style={styles.activityInfoList}>
+                  <View style={styles.activityInfoRow}>
+                    <AppIcon name="devices" size={24} color="#ffffff" />
+                    <Text style={styles.activityInfoText}>
+                      История прослушивания будет скрыта на любом устройстве, на котором выполнен
+                      вход, и в подключённых приложениях.
+                    </Text>
+                  </View>
+                  <View style={styles.activityInfoRow}>
+                    <AppIcon name="clock" size={24} color="#ffffff" />
+                    <Text style={styles.activityInfoText}>
+                      Прослушанное не появится в разделе «Недавние» и в твоём профиле.
+                    </Text>
+                  </View>
+                  <View style={styles.activityInfoRow}>
+                    <AppIcon name="sparkles" size={24} color="#ffffff" />
+                    <Text style={styles.activityInfoText}>
+                      Прослушанный контент не повлияет на рекомендации, статистику прослушивания и
+                      итоги года.
+                    </Text>
+                  </View>
+                  <View style={styles.activityInfoRow}>
+                    <AppIcon name="timer" size={24} color="#ffffff" />
+                    <Text style={styles.activityInfoText}>
+                      Приватный режим выключается автоматически через 6 часов. Сразу после этого ты
+                      можешь включить его снова.
+                    </Text>
+                  </View>
+                </View>
+
+                <Pressable
+                  onPress={() => setDontShowPrivateAgain((v) => !v)}
+                  style={styles.dontShowRow}
+                >
+                  <View
+                    style={[
+                      styles.radioCircle,
+                      dontShowPrivateAgain && {
+                        borderColor: accentColor,
+                        backgroundColor: accentColor,
+                      },
+                    ]}
+                  >
+                    {dontShowPrivateAgain && (
+                      <AppIcon name="check" size={14} color={accentTextColor(accentColor)} />
+                    )}
+                  </View>
+                  <Text style={styles.dontShowText}>Больше не показывать</Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    if (dontShowPrivateAgain) {
+                      updateListeningActivity({ hidePrivateInfo: true });
+                    }
+                    setActivityStep('visibility');
+                  }}
+                  style={({ pressed }) => [
+                    styles.activityCtaBtn,
+                    { backgroundColor: accentColor, minWidth: 112 },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={[styles.activityCtaText, { color: accentTextColor(accentColor) }]}>
+                    OK
+                  </Text>
+                </Pressable>
+              </View>
+            ) : (
+              /* Photos 9 & 11: «Видимость истории прослушивания» */
+              <View>
+                <Text style={styles.activitySheetTitle}>Видимость истории прослушивания</Text>
+                <View style={styles.activityDivider} />
+
+                {/* Live track status preview (dimmed when Private Mode is ON — Photo 11) */}
+                {previewTrack && (
+                  <View style={[styles.liveTrackCard, privateSession && { opacity: 0.36 }]}>
+                    <View style={styles.liveTrackThumb}>
+                      {previewTrack.cover ? (
+                        <Image source={previewTrack.cover} style={styles.fullImg} />
+                      ) : (
+                        <AppIcon name="music" size={18} color={theme.silver} />
+                      )}
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text numberOfLines={1} style={styles.liveTrackNote}>
+                        {privateSession ? 'Скрыто приватным режимом' : 'Сейчас в твоём вайбе'}
+                      </Text>
+                      <Text numberOfLines={1} style={styles.liveTrackTitle}>
+                        {previewTrack.title}
+                      </Text>
+                      <Text numberOfLines={1} style={styles.liveTrackArtist}>
+                        1 мин. · {previewTrack.artist}
+                      </Text>
+                    </View>
+                  </View>
+                )}
+
+                <View style={styles.activitySwitchRow}>
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <Text style={styles.activityRowTitle}>Приватный режим</Text>
+                    <Text style={styles.activityRowSub}>
+                      Временно скрывает историю прослушивания на всех устройствах и автоматически
+                      выключается через 6 часов.
+                    </Text>
+                    <Pressable
+                      onPress={() => setActivityStep('private-info')}
+                      style={styles.moreInfoLink}
+                    >
+                      <AppIcon name="info" size={15} color="#ffffff" />
+                      <Text style={styles.moreInfoLinkText}>Подробнее...</Text>
+                    </Pressable>
+                  </View>
+                  <Switch
+                    value={privateSession}
+                    onValueChange={handleTogglePrivate}
+                    trackColor={{ false: '#3b3e47', true: accentColor }}
+                    thumbColor="#ffffff"
+                    {...({ activeThumbColor: '#ffffff' } as object)}
+                  />
+                </View>
+
+                <View style={[styles.activitySwitchRow, privateSession && { opacity: 0.42 }]}>
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <Text style={styles.activityRowTitle}>История прослушивания</Text>
+                    <Text style={styles.activityRowSub}>
+                      Разрешить пользователям StevsMedia смотреть, какую музыку ты слушаешь, и
+                      сравнивать вкусы.
+                    </Text>
+                  </View>
+                  <Switch
+                    value={!privateSession && listeningActivity.enabled}
+                    disabled={privateSession}
+                    onValueChange={(v) => {
+                      updateListeningActivity({ enabled: v, promptSeen: true });
+                      showToast(v ? 'История прослушивания включена' : 'История прослушивания скрыта');
+                    }}
+                    trackColor={{ false: '#3b3e47', true: accentColor }}
+                    thumbColor="#ffffff"
+                    {...({ activeThumbColor: '#ffffff' } as object)}
+                  />
+                </View>
+
+                <Pressable
+                  disabled={privateSession}
+                  onPress={cycleAudience}
+                  style={({ pressed }) => [
+                    styles.audienceRow,
+                    privateSession && { opacity: 0.42 },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.activityRowTitle}>Кто видит твою историю прослушивания</Text>
+                    <Text style={styles.audienceValue}>{audienceLabel}</Text>
+                  </View>
+                  <AppIcon name="chevron-right" size={20} color="#9ca1ae" />
+                </Pressable>
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
     </>
   );
 }
@@ -538,7 +842,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.09)',
     overflow: 'hidden',
-    marginBottom: 18,
+    marginBottom: 12,
   },
   profileMainRow: {
     flexDirection: 'row',
@@ -589,14 +893,14 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   menuList: {
-    gap: 2,
-    marginBottom: 24,
+    gap: 0,
+    marginBottom: 16,
   },
   menuRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    paddingVertical: 12,
+    paddingVertical: 10,
     paddingHorizontal: 6,
     borderRadius: 12,
   },
@@ -628,7 +932,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: 24,
     paddingHorizontal: 6,
-    marginBottom: 26,
+    marginBottom: 18,
   },
   circleAction: {
     alignItems: 'center',
@@ -947,6 +1251,157 @@ const styles = StyleSheet.create({
     color: theme.dim,
     fontSize: 12,
     textAlign: 'center',
+  },
+  activityPromptWrap: {
+    alignItems: 'center',
+    paddingTop: 6,
+  },
+  activityHeroBadge: {
+    width: 74,
+    height: 74,
+    borderRadius: 37,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+  },
+  activityBigTitle: {
+    color: '#ffffff',
+    fontSize: 22,
+    fontWeight: '900',
+    textAlign: 'center',
+    lineHeight: 28,
+    marginBottom: 20,
+  },
+  activitySheetTitle: {
+    color: '#ffffff',
+    fontSize: 18,
+    fontWeight: '800',
+    textAlign: 'center',
+    marginBottom: 14,
+  },
+  activityDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    marginBottom: 14,
+  },
+  activityInfoList: {
+    width: '100%',
+    gap: 18,
+    marginBottom: 24,
+  },
+  activityInfoRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 15,
+  },
+  activityInfoText: {
+    flex: 1,
+    color: '#c8ccd8',
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  activityCtaBtn: {
+    height: 48,
+    minWidth: 168,
+    paddingHorizontal: 28,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  activityCtaText: {
+    fontSize: 15.5,
+    fontWeight: '800',
+  },
+  dontShowRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 22,
+  },
+  radioCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: '#9ca1ae',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dontShowText: {
+    color: '#e5e7ef',
+    fontSize: 14.5,
+    fontWeight: '600',
+  },
+  liveTrackCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 10,
+    marginBottom: 10,
+  },
+  liveTrackThumb: {
+    width: 44,
+    height: 44,
+    borderRadius: 8,
+    overflow: 'hidden',
+    backgroundColor: '#23252e',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  liveTrackNote: {
+    color: '#9ca1ae',
+    fontSize: 12,
+  },
+  liveTrackTitle: {
+    color: '#ffffff',
+    fontSize: 15.5,
+    fontWeight: '800',
+    marginTop: 1,
+  },
+  liveTrackArtist: {
+    color: '#9ca1ae',
+    fontSize: 12.5,
+    marginTop: 1,
+  },
+  activitySwitchRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 14,
+    paddingVertical: 14,
+  },
+  activityRowTitle: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  activityRowSub: {
+    color: '#9ca1ae',
+    fontSize: 13,
+    lineHeight: 18.5,
+  },
+  moreInfoLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 6,
+  },
+  moreInfoLinkText: {
+    color: '#ffffff',
+    fontSize: 13.5,
+    fontWeight: '700',
+    textDecorationLine: 'underline',
+  },
+  audienceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 14,
+  },
+  audienceValue: {
+    color: '#9ca1ae',
+    fontSize: 13.5,
+    marginTop: 3,
   },
   pressed: {
     opacity: 0.72,

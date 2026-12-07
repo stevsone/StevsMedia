@@ -7,6 +7,9 @@ import {
   ArtistAlbum,
   artistNames,
   BONES_AVATAR,
+  BREVIN_KIM_AVATAR,
+  CHRIS_TRAVIS_AVATAR,
+  ELIOZIE_AVATAR,
   FAVORITES_COVER,
   getArtistAvatar,
   getArtistProfile,
@@ -18,12 +21,68 @@ import {
   RELEASE_RADAR_ID,
   WEEKLY_COVER,
   WEEKLY_DISCOVERIES_ID,
+  XAVIER_WULF_AVATAR,
 } from '../../src/data/tracks';
 import { useMusic } from '../../src/providers/MusicProvider';
-import { accentTextColor, hexToRgba, theme } from '../../src/theme';
+import { accentTextColor, hexToRgba, theme, trackCountLabel } from '../../src/theme';
 import { AppIcon, SmLogoMark } from '../../components/Icons';
 
 type HomeFilter = 'all' | 'recap' | 'music' | 'followed';
+
+type RadioStationDef = {
+  id: string;
+  artist: string;
+  bg: string;
+  centerImg: any;
+  leftImg: any;
+  rightImg: any;
+  subtitle: string;
+};
+
+const RECOMMENDED_STATIONS: RadioStationDef[] = [
+  {
+    id: 'radio-qmiir',
+    artist: 'QMIIR',
+    bg: '#f5a078',
+    centerImg: QMIIR_AVATAR,
+    leftImg: XAVIER_WULF_AVATAR,
+    rightImg: BONES_AVATAR,
+    subtitle: 'QMIIR, Brazilian Phonk, Montagem, Drift Slowed, Night Drive...',
+  },
+  {
+    id: 'radio-bones',
+    artist: 'BONES',
+    bg: '#f29ad4',
+    centerImg: BONES_AVATAR,
+    leftImg: CHRIS_TRAVIS_AVATAR,
+    rightImg: XAVIER_WULF_AVATAR,
+    subtitle: 'BONES, TeamSESH, Xavier Wulf, Chris Travis, Brevin Kim...',
+  },
+  {
+    id: 'radio-xavier',
+    artist: 'Xavier Wulf',
+    bg: '#c7f06c',
+    centerImg: XAVIER_WULF_AVATAR,
+    leftImg: BONES_AVATAR,
+    rightImg: ELIOZIE_AVATAR,
+    subtitle: 'Xavier Wulf, Hollow Squad, Chris Travis, BONES, eliozie...',
+  },
+  {
+    id: 'radio-chris',
+    artist: 'Chris Travis',
+    bg: '#7dc9f7',
+    centerImg: CHRIS_TRAVIS_AVATAR,
+    leftImg: BREVIN_KIM_AVATAR,
+    rightImg: QMIIR_AVATAR,
+    subtitle: 'Chris Travis, Waterboyz, BONES, Xavier Wulf, Dark Trap...',
+  },
+];
+
+function formatRelativeReleaseDate(year: number, idx: number): string {
+  const labels = ['3 дня назад', '1 неделю назад', '2 недели назад', '3 недели назад', '1 месяц назад'];
+  if (year >= 2025 && idx < labels.length) return labels[idx];
+  return `${year}`;
+}
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
@@ -41,26 +100,40 @@ export default function HomeScreen() {
     playlists,
     recentTracks,
     followedArtists,
+    savedReleaseKeys,
+    toggleSavedRelease,
     allTracks,
+    allSearchableTracks,
+    localProfile,
     accentColor,
     updatesUnread,
     setProfileDrawerOpen,
+    setShareSheetTarget,
     isAuthenticated,
     setAuthGateContext,
     weeklyTracks,
     radarTracks,
     recapStoriesEnabled,
     setRecapModalPeriod,
+    showToast,
   } = useMusic();
 
   const [filter, setFilter] = useState<HomeFilter>('all');
+  const [previewReleaseKey, setPreviewReleaseKey] = useState<string | null>(null);
   const showRecapPill = recapStoriesEnabled && isYearRecapSeasonActive();
   const targetYear = getYearRecapTargetYear();
-  const filterOptions: HomeFilter[] = showRecapPill
-    ? ['all', 'recap', 'music', 'followed']
-    : ['all', 'music', 'followed'];
+  const isMusicGroupActive = filter === 'music' || filter === 'followed';
 
   const albums = useMemo(() => getGroupedAlbums(allTracks), [allTracks]);
+  const allVersionsByRelease = useMemo(() => {
+    const map = new Map<string, typeof allSearchableTracks>();
+    for (const tr of allSearchableTracks) {
+      const list = map.get(tr.releaseKey) || [];
+      list.push(tr);
+      map.set(tr.releaseKey, list);
+    }
+    return map;
+  }, [allSearchableTracks]);
 
   const followedAlbums = useMemo(
     () =>
@@ -69,6 +142,43 @@ export default function HomeScreen() {
       ),
     [albums, followedArtists]
   );
+
+  const latestReleasesFeed = useMemo(() => {
+    const source = filter === 'followed' && followedAlbums.length > 0 ? followedAlbums : albums;
+    return source.slice(0, 12);
+  }, [filter, followedAlbums, albums]);
+
+  const similarAnchorArtist = followedArtists[0] || 'QMIIR';
+  const similarAnchorAvatar = getArtistAvatar(similarAnchorArtist, allTracks) || QMIIR_AVATAR;
+
+  const playRadioStation = (station: RadioStationDef) => {
+    const primary = allTracks.filter((t) =>
+      t.artist.toLowerCase().includes(station.artist.toLowerCase())
+    );
+    const others = allTracks.filter(
+      (t) => !t.artist.toLowerCase().includes(station.artist.toLowerCase())
+    );
+    const mix = [...primary.slice(0, 18), ...others.slice(0, 12)];
+    if (!mix.length) return;
+    play(mix[0], mix);
+    showToast(`Радио «${station.artist}» запущено`);
+  };
+
+  const toggleReleasePreview = (alb: ArtistAlbum) => {
+    const releaseTracks = allVersionsByRelease.get(alb.releaseKey) || alb.tracks;
+    if (!releaseTracks.length) return;
+    const isPlayingThis = Boolean(
+      current && playing && releaseTracks.some((t) => t.id === current.id)
+    );
+    if (isPlayingThis && previewReleaseKey === alb.releaseKey) {
+      toggle();
+      setPreviewReleaseKey(null);
+      return;
+    }
+    setPreviewReleaseKey(alb.releaseKey);
+    play(releaseTracks[0], releaseTracks, { startAt: Math.min(24, Math.max(0, (releaseTracks[0].durationSec || 60) * 0.25)) });
+    showToast(`Фрагмент · ${alb.title}`);
+  };
 
   // Build Spotify-style 2-column compact quick access tiles (6 max)
   const quickTiles = useMemo(() => {
@@ -191,60 +301,103 @@ export default function HomeScreen() {
           style={({ pressed }) => [styles.avatarBtn, pressed && styles.pressed]}
           accessibilityLabel="Открыть меню профиля"
         >
-          <Image source={WEEKLY_COVER} style={styles.avatarImg} />
+          <Image
+            source={localProfile?.avatar ? { uri: localProfile.avatar } : WEEKLY_COVER}
+            style={styles.avatarImg}
+          />
           {updatesUnread && <View style={[styles.avatarUnreadDot, { backgroundColor: accentColor }]} />}
         </Pressable>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pillRow}>
-          {filterOptions.map((item) => {
-            const active = filter === item;
-            if (item === 'recap') {
-              return (
-                <Pressable
-                  key={item}
-                  onPress={() => setFilter('recap')}
-                  style={({ pressed }) => [styles.recapPillOuter, pressed && styles.pressed]}
-                >
-                  <LinearGradient
-                    colors={['#34d399', '#38bdf8', '#a855f7', '#fb7185']}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                    style={styles.recapPillGrad}
+        <ScrollView horizontal style={{ flex: 1 }} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pillRow}>
+          <Pressable
+            onPress={() => setFilter('all')}
+            style={[
+              styles.filterPill,
+              filter === 'all' && { backgroundColor: accentColor, borderColor: accentColor },
+            ]}
+          >
+            <Text
+              style={[
+                styles.filterPillText,
+                filter === 'all' && { color: accentTextColor(accentColor), fontWeight: '800' },
+              ]}
+            >
+              Все
+            </Text>
+          </Pressable>
+
+          {showRecapPill && (
+            <Pressable
+              onPress={() => setFilter('recap')}
+              style={({ pressed }) => [styles.recapPillOuter, pressed && styles.pressed]}
+            >
+              <LinearGradient
+                colors={['#34d399', '#38bdf8', '#a855f7', '#fb7185']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.recapPillGrad}
+              >
+                <View style={[styles.recapPillInner, filter === 'recap' && { backgroundColor: 'transparent' }]}>
+                  <Text
+                    style={[
+                      styles.filterPillText,
+                      filter === 'recap'
+                        ? { color: '#090b10', fontWeight: '800' }
+                        : { color: '#ffffff', fontWeight: '700' },
+                    ]}
                   >
-                    <View style={[styles.recapPillInner, active && { backgroundColor: 'transparent' }]}>
-                      <Text
-                        style={[
-                          styles.filterPillText,
-                          active ? { color: '#090b10', fontWeight: '800' } : { color: '#ffffff', fontWeight: '700' },
-                        ]}
-                      >
-                        Итоги года
-                      </Text>
-                    </View>
-                  </LinearGradient>
-                </Pressable>
-              );
-            }
-            return (
+                    Итоги года
+                  </Text>
+                </View>
+              </LinearGradient>
+            </Pressable>
+          )}
+
+          {/* Spotify-style Connected Double Pill: [ Музыка | Уже подписаны ] (Photo 3) */}
+          {isMusicGroupActive ? (
+            <View style={[styles.splitPillGroup, { backgroundColor: hexToRgba(accentColor, 0.28), borderColor: hexToRgba(accentColor, 0.5) }]}>
               <Pressable
-                key={item}
-                onPress={() => setFilter(item)}
+                onPress={() => setFilter('music')}
                 style={[
-                  styles.filterPill,
-                  active && { backgroundColor: accentColor, borderColor: accentColor },
+                  styles.splitPillPart,
+                  filter === 'music' && { backgroundColor: accentColor },
                 ]}
               >
                 <Text
                   style={[
                     styles.filterPillText,
-                    active && { color: accentTextColor(accentColor), fontWeight: '800' },
+                    filter === 'music'
+                      ? { color: accentTextColor(accentColor), fontWeight: '800' }
+                      : { color: '#ffffff', fontWeight: '700' },
                   ]}
                 >
-                  {item === 'all' ? 'Все' : item === 'music' ? 'Музыка' : 'Подписки'}
+                  Музыка
                 </Text>
               </Pressable>
-            );
-          })}
+              <Pressable
+                onPress={() => setFilter('followed')}
+                style={[
+                  styles.splitPillPart,
+                  filter === 'followed' && { backgroundColor: accentColor },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.filterPillText,
+                    filter === 'followed'
+                      ? { color: accentTextColor(accentColor), fontWeight: '800' }
+                      : { color: '#ffffff', fontWeight: '700' },
+                  ]}
+                >
+                  Уже подписаны
+                </Text>
+              </Pressable>
+            </View>
+          ) : (
+            <Pressable onPress={() => setFilter('music')} style={styles.filterPill}>
+              <Text style={styles.filterPillText}>Музыка</Text>
+            </Pressable>
+          )}
         </ScrollView>
 
         {!isAuthenticated ? (
@@ -384,6 +537,223 @@ export default function HomeScreen() {
         </View>
       )}
 
+      {/* Spotify-Style «Рекомендуемые станции» (Photo 1 — 3 overlapping circular portraits + pastel radio cards) */}
+      {filter === 'all' && (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Рекомендуемые станции</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
+            {RECOMMENDED_STATIONS.map((station) => (
+              <Pressable
+                key={station.id}
+                onPress={() => playRadioStation(station)}
+                style={({ pressed }) => [styles.radioCardWrap, { width: cardWidth + 14 }, pressed && styles.pressed]}
+              >
+                <View style={[styles.radioCardArt, { width: cardWidth + 14, height: cardWidth + 14, backgroundColor: station.bg }]}>
+                  <View style={styles.radioTopRow}>
+                    <View style={styles.radioBrandDot}>
+                      <Text style={styles.radioBrandDotText}>SM</Text>
+                    </View>
+                    <Text style={styles.radioBadgeLabel}>РАДИО</Text>
+                  </View>
+
+                  <View style={styles.radioCirclesStage}>
+                    <View style={styles.radioSideCircleLeft}>
+                      <Image source={station.leftImg} style={styles.coverImg} />
+                    </View>
+                    <View style={styles.radioSideCircleRight}>
+                      <Image source={station.rightImg} style={styles.coverImg} />
+                    </View>
+                    <View style={styles.radioCenterCircle}>
+                      <Image source={station.centerImg} style={styles.coverImg} />
+                    </View>
+                  </View>
+
+                  <Text numberOfLines={1} style={styles.radioTitle}>
+                    {station.artist}
+                  </Text>
+                </View>
+                <Text numberOfLines={2} style={styles.radioSub}>
+                  {station.subtitle}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      )}
+
+      {/* «Похоже на: ...» (Photo 1) */}
+      {filter === 'all' && (
+        <View style={styles.section}>
+          <Pressable
+            onPress={() => router.push(`/artist/${encodeURIComponent(similarAnchorArtist)}` as never)}
+            style={({ pressed }) => [styles.similarHeader, pressed && styles.pressed]}
+          >
+            <Image source={similarAnchorAvatar} style={styles.similarAvatar} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.similarKicker}>Похоже на:</Text>
+              <Text numberOfLines={1} style={styles.similarTitle}>
+                {similarAnchorArtist}
+              </Text>
+            </View>
+          </Pressable>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
+            {similarToBonesCards.slice(0, 10).map(renderAlbumCard)}
+          </ScrollView>
+        </View>
+      )}
+
+      {/* Photo 3: «Последние релизы» rich feed when Музыка / Уже подписаны is active */}
+      {(filter === 'music' || filter === 'followed') && (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Последние релизы</Text>
+          {filter === 'followed' && followedAlbums.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyTitle}>Пока нет подписок</Text>
+              <Text style={styles.emptySub}>
+                Подпишись на QMIIR или BONES — и их свежие релизы появятся здесь первыми.
+              </Text>
+              <Pressable
+                onPress={() => router.push('/artist/QMIIR' as never)}
+                style={[styles.emptyCta, { backgroundColor: accentColor }]}
+              >
+                <Text style={[styles.emptyCtaText, { color: accentTextColor(accentColor) }]}>Открыть QMIIR</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <View style={styles.releaseFeedList}>
+              {latestReleasesFeed.map((alb, idx) => {
+                const versionTracks = allVersionsByRelease.get(alb.releaseKey) || alb.tracks;
+                const saved = savedReleaseKeys.includes(alb.releaseKey);
+                const isExplicit = versionTracks.some((t) => t.explicit);
+                const isThisPlaying = Boolean(
+                  current && playing && versionTracks.some((t) => t.id === current.id)
+                );
+                const isPreviewActive = isThisPlaying && previewReleaseKey === alb.releaseKey;
+                const previewNames = versionTracks.slice(0, 5).map((t) => t.title).join(' · ');
+                const tintColor = alb.color && alb.color.startsWith('#') ? alb.color : '#2a2218';
+
+                return (
+                  <Pressable
+                    key={`feed-${alb.releaseKey}`}
+                    onPress={() => router.push(`/release/${encodeURIComponent(alb.releaseKey)}` as never)}
+                    style={({ pressed }) => [styles.releaseFeedCard, pressed && { opacity: 0.92 }]}
+                  >
+                    <LinearGradient
+                      colors={[hexToRgba(tintColor, 0.72), '#171920']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={StyleSheet.absoluteFill}
+                    />
+                    <View style={styles.releaseFeedTop}>
+                      <View style={[styles.releaseFeedCover, { backgroundColor: tintColor }]}>
+                        {alb.cover ? (
+                          <Image source={alb.cover} style={styles.coverImg} />
+                        ) : (
+                          <AppIcon name="music" size={28} color={theme.silver} />
+                        )}
+                      </View>
+                      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+                        <View style={styles.releaseArtistRow}>
+                          {isExplicit && (
+                            <View style={styles.explicitBadge}>
+                              <Text style={styles.explicitBadgeText}>E</Text>
+                            </View>
+                          )}
+                          <Text numberOfLines={1} style={styles.releaseFeedArtist}>
+                            {alb.artist}
+                          </Text>
+                        </View>
+                        <Text numberOfLines={1} style={styles.releaseFeedMeta}>
+                          {alb.title} · {formatRelativeReleaseDate(alb.year, idx)}
+                        </Text>
+                      </View>
+                      <Pressable
+                        onPress={(e) => {
+                          e.stopPropagation();
+                          setShareSheetTarget({
+                            kind: 'playlist',
+                            id: alb.releaseKey,
+                            title: alb.title,
+                            author: alb.artist,
+                            cover: alb.cover,
+                            tracks: versionTracks.slice(0, 4),
+                            url: `https://stevsone.github.io/StevsMedia/mobile/`,
+                          });
+                        }}
+                        hitSlop={10}
+                        style={styles.releaseMoreBtn}
+                        accessibilityLabel={`Действия с релизом ${alb.title}`}
+                      >
+                        <AppIcon name="more" size={20} color="#d4d7df" />
+                      </Pressable>
+                    </View>
+
+                    <Text numberOfLines={2} style={styles.releaseFeedTracklist}>
+                      {trackCountLabel(versionTracks.length)} · {previewNames}
+                    </Text>
+
+                    <View style={styles.releaseFeedActions}>
+                      <Pressable
+                        onPress={(e) => {
+                          e.stopPropagation();
+                          toggleReleasePreview(alb);
+                        }}
+                        style={[
+                          styles.releasePreviewPill,
+                          isPreviewActive && { borderColor: accentColor, backgroundColor: hexToRgba(accentColor, 0.2) },
+                        ]}
+                      >
+                        <AppIcon
+                          name={isPreviewActive ? 'waveform' : 'volume-mute'}
+                          size={16}
+                          color={isPreviewActive ? accentColor : '#ffffff'}
+                        />
+                        <Text style={styles.releasePreviewText}>
+                          {isPreviewActive ? 'Слушаешь фрагмент' : 'Фрагмент мини-альбома'}
+                        </Text>
+                      </Pressable>
+
+                      <View style={styles.releaseRightBtns}>
+                        <Pressable
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            toggleSavedRelease(alb.releaseKey);
+                          }}
+                          hitSlop={8}
+                          style={styles.releaseActionCircle}
+                          accessibilityLabel="Сохранить релиз"
+                        >
+                          <AppIcon
+                            name={saved ? 'check-circle' : 'plus-circle'}
+                            size={28}
+                            color={saved ? accentColor : '#e5e7eb'}
+                          />
+                        </Pressable>
+
+                        <Pressable
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            if (!versionTracks.length) return;
+                            setPreviewReleaseKey(null);
+                            if (isThisPlaying) toggle();
+                            else play(versionTracks[0], versionTracks);
+                          }}
+                          hitSlop={6}
+                          style={styles.releasePlayCircle}
+                          accessibilityLabel={isThisPlaying ? 'Пауза' : 'Включить релиз'}
+                        >
+                          <AppIcon name={isThisPlaying ? 'pause' : 'play'} size={18} color="#090a0e" />
+                        </Pressable>
+                      </View>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+        </View>
+      )}
+
       {/* Signature StevsMedia Obsidian Glass Banner (Porsche GT3RS + Chrome SM Mark) */}
       {filter === 'all' && (
         <Pressable
@@ -438,31 +808,8 @@ export default function HomeScreen() {
         </Pressable>
       )}
 
-      {/* Followed Filter View */}
-      {filter === 'followed' && (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Релизы любимых артистов</Text>
-          {followedAlbums.length ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
-              {followedAlbums.slice(0, 14).map(renderAlbumCard)}
-            </ScrollView>
-          ) : (
-            <View style={styles.emptyCard}>
-              <Text style={styles.emptyTitle}>Пока нет подписок</Text>
-              <Text style={styles.emptySub}>Открой страницу BONES и нажми «Подписаться».</Text>
-              <Pressable
-                onPress={() => router.push('/artist/BONES' as never)}
-                style={[styles.emptyCta, { backgroundColor: accentColor }]}
-              >
-                <Text style={[styles.emptyCtaText, { color: accentTextColor(accentColor) }]}>Открыть BONES</Text>
-              </Pressable>
-            </View>
-          )}
-        </View>
-      )}
-
       {/* «Только для тебя» — Любимые треки (только если добавлены) + Открытия недели + Радар новинок */}
-      {filter !== 'followed' && filter !== 'recap' && (
+      {filter === 'all' && (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Только для тебя</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
@@ -520,7 +867,7 @@ export default function HomeScreen() {
       )}
 
       {/* «Исполнители» — Circular Artist Cards (BONES + future artists) */}
-      {filter !== 'followed' && filter !== 'recap' && (
+      {filter === 'all' && (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Исполнители</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
@@ -559,7 +906,7 @@ export default function HomeScreen() {
       )}
 
       {/* «Новые релизы» */}
-      {filter !== 'followed' && filter !== 'recap' && (
+      {filter === 'all' && (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Новые релизы</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
@@ -569,7 +916,7 @@ export default function HomeScreen() {
       )}
 
       {/* «Популярные альбомы и синглы» */}
-      {filter !== 'followed' && filter !== 'recap' && (
+      {filter === 'all' && (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Популярные альбомы и синглы</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
@@ -579,7 +926,7 @@ export default function HomeScreen() {
       )}
 
       {/* Recent Tracks Rail */}
-      {filter !== 'followed' && filter !== 'recap' && recentTracks.length > 0 && (
+      {filter === 'all' && recentTracks.length > 0 && (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Недавно прослушано</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
@@ -622,7 +969,7 @@ const styles = StyleSheet.create({
     backgroundColor: theme.bg,
   },
   content: {
-    paddingBottom: 32,
+    paddingBottom: 56,
   },
   topbar: {
     flexDirection: 'row',
@@ -660,8 +1007,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   filterPill: {
-    height: 34,
-    paddingHorizontal: 16,
+    height: 33,
+    paddingHorizontal: 13,
     borderRadius: 999,
     backgroundColor: 'rgba(255, 255, 255, 0.09)',
     borderWidth: 1,
@@ -671,7 +1018,7 @@ const styles = StyleSheet.create({
   },
   filterPillText: {
     color: theme.white,
-    fontSize: 13.5,
+    fontSize: 13,
     fontWeight: '600',
   },
   guestLoginPill: {
@@ -1034,6 +1381,214 @@ const styles = StyleSheet.create({
     color: '#090b10',
     fontSize: 14.5,
     fontWeight: '800',
+  },
+
+  /* Connected Split Filter Pill (Photo 3: Музыка | Уже подписаны) */
+  splitPillGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 999,
+    borderWidth: 1,
+    overflow: 'hidden',
+    height: 34,
+  },
+  splitPillPart: {
+    height: 32,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  /* Photo 1: Recommended Radio Stations */
+  radioCardWrap: {
+    gap: 8,
+  },
+  radioCardArt: {
+    borderRadius: 12,
+    padding: 11,
+    justifyContent: 'space-between',
+    overflow: 'hidden',
+  },
+  radioTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  radioBrandDot: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: 'rgba(10,12,16,0.88)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioBrandDotText: {
+    color: '#ffffff',
+    fontSize: 8.5,
+    fontWeight: '900',
+    fontStyle: 'italic',
+  },
+  radioBadgeLabel: {
+    color: '#0b0c10',
+    fontSize: 10.5,
+    fontWeight: '900',
+    letterSpacing: 1.1,
+  },
+  radioCirclesStage: {
+    height: 92,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  radioSideCircleLeft: {
+    position: 'absolute',
+    left: 2,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    overflow: 'hidden',
+    borderWidth: 2,
+    borderColor: 'rgba(0,0,0,0.2)',
+    backgroundColor: '#121318',
+  },
+  radioSideCircleRight: {
+    position: 'absolute',
+    right: 2,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    overflow: 'hidden',
+    borderWidth: 2,
+    borderColor: 'rgba(0,0,0,0.2)',
+    backgroundColor: '#121318',
+  },
+  radioCenterCircle: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    overflow: 'hidden',
+    borderWidth: 3,
+    borderColor: '#0c0d12',
+    backgroundColor: '#121318',
+    zIndex: 2,
+  },
+  radioTitle: {
+    color: '#090a0e',
+    fontSize: 18,
+    fontWeight: '900',
+    letterSpacing: -0.4,
+  },
+  radioSub: {
+    color: theme.muted,
+    fontSize: 12,
+    lineHeight: 16.5,
+  },
+
+  /* Photo 3: Latest Releases Rich Feed Cards */
+  releaseFeedList: {
+    gap: 14,
+  },
+  releaseFeedCard: {
+    borderRadius: 16,
+    overflow: 'hidden',
+    padding: 15,
+    gap: 13,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.12)',
+  },
+  releaseFeedTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 13,
+  },
+  releaseFeedCover: {
+    width: 82,
+    height: 82,
+    borderRadius: 10,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  releaseArtistRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 2,
+  },
+  explicitBadge: {
+    width: 17,
+    height: 17,
+    borderRadius: 4,
+    backgroundColor: 'rgba(255,255,255,0.78)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  explicitBadgeText: {
+    color: '#0b0c10',
+    fontSize: 10,
+    fontWeight: '900',
+  },
+  releaseFeedArtist: {
+    color: '#ffffff',
+    fontSize: 16.5,
+    fontWeight: '800',
+    flexShrink: 1,
+  },
+  releaseFeedMeta: {
+    color: 'rgba(235,238,245,0.72)',
+    fontSize: 13.5,
+    fontWeight: '500',
+  },
+  releaseMoreBtn: {
+    padding: 4,
+  },
+  releaseFeedTracklist: {
+    color: 'rgba(240,242,248,0.82)',
+    fontSize: 13.5,
+    lineHeight: 19,
+  },
+  releaseFeedActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  releasePreviewPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 36,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    backgroundColor: 'rgba(0,0,0,0.42)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  releasePreviewText: {
+    color: '#ffffff',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  releaseRightBtns: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  releaseActionCircle: {
+    width: 34,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  releasePlayCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#ffffff',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingLeft: 2,
   },
   pressed: {
     opacity: 0.74,

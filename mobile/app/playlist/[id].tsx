@@ -57,6 +57,8 @@ export default function PlaylistDetailScreen() {
     radarExhausted,
     radarSeenCount,
     recentTracks,
+    localProfile,
+    setShareSheetTarget,
   } = useMusic();
 
   const [finderQuery, setFinderQuery] = useState('');
@@ -193,6 +195,26 @@ export default function PlaylistDetailScreen() {
                 size={21}
                 color={allOffline ? accentColor : '#ffffff'}
               />
+            </Pressable>
+
+            <Pressable
+              onPress={() =>
+                setShareSheetTarget({
+                  kind: 'playlist',
+                  id: playlistId,
+                  playlistId: !isEditorial ? playlistId : undefined,
+                  title: heroTitle,
+                  author: localProfile?.username || 'StevsMedia',
+                  cover: heroCover || WEEKLY_COVER,
+                  tracks: playableTracks.slice(0, 4),
+                  collaborative: Boolean(playlist?.collaborative),
+                  url: 'https://stevsone.github.io/StevsMedia/mobile/',
+                })
+              }
+              style={styles.iconCircle}
+              accessibilityLabel="Поделиться плейлистом"
+            >
+              <AppIcon name="share" size={20} color="#ffffff" />
             </Pressable>
 
             <View style={{ flex: 1 }} />
