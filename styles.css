@@ -16445,9 +16445,18 @@ body.sm-v2.has-connect-bottom-bar .connect-popover {
   bottom: 132px !important;
 }
 
-/* Spotify-Style Website Footer (Photo 10 & 11 — Website ONLY, hidden in macOS/Windows Desktop Apps!) */
-body.desktop-mac .site-footer {
+/* Spotify-Style Website Footer (Website ONLY: desktop & mobile browser; hidden in macOS/Windows Electron & Phone Apps) */
+html.electron-app .site-footer,
+body.desktop-mac .site-footer,
+body.desktop-app .site-footer,
+body.is-native-app .site-footer {
   display: none !important;
+}
+
+@media (display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui) {
+  .site-footer {
+    display: none !important;
+  }
 }
 
 .site-footer {
@@ -16564,8 +16573,23 @@ body.sm-v2[data-theme-mode="light"] .site-social-btn { background: rgba(15, 23, 
 body.sm-v2[data-theme-mode="light"] .site-social-btn:hover { color: #ffffff; }
 body.sm-v2[data-theme-mode="light"] .site-footer-bottom { border-top-color: rgba(15, 23, 42, 0.1); }
 
-@media (max-width: 720px) {
-  .site-footer-cols { grid-template-columns: repeat(2, minmax(120px, 1fr)); }
+@media (max-width: 760px) {
+  .site-footer {
+    margin-top: 36px;
+    padding: 28px 4px 44px;
+  }
+  .site-footer-top {
+    gap: 24px;
+    padding-bottom: 24px;
+  }
+  .site-footer-cols {
+    grid-template-columns: repeat(2, minmax(120px, 1fr));
+    gap: 20px 18px;
+  }
+  .site-footer-bottom {
+    padding-top: 18px;
+    gap: 10px;
+  }
 }
 
 /* Telegram Downloads Playlist Filter Chips (Photo 8) */
