@@ -245,7 +245,7 @@ const panelSizes={library:316,nowPlaying:312};
 try{const saved=JSON.parse(localStorage.getItem('stevsmedia-panel-sizes-v1')||'{}');if(Number.isFinite(saved.library))panelSizes.library=Math.max(236,Math.round(saved.library)===284?316:saved.library);if(Number.isFinite(saved.nowPlaying))panelSizes.nowPlaying=saved.nowPlaying;}catch{}
 const layoutPrefsKey='stevsmedia-layout-v1';let layoutPrefs={};try{layoutPrefs=JSON.parse(localStorage.getItem(layoutPrefsKey)||'{}');}catch{}
 const isDesktopElectronApp=Boolean(window.stevsmediaDesktop)||/\bElectron\b/i.test(navigator.userAgent||'')||location.protocol==='file:';
-const isStandaloneMobileApp=Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches||window.matchMedia?.('(display-mode: fullscreen)')?.matches||window.matchMedia?.('(display-mode: minimal-ui)')?.matches||window.navigator?.standalone===true||window.Capacitor||window.ReactNativeWebView||/\b(StevsMediaApp|wv)\b/i.test(navigator.userAgent||''));
+const isStandaloneMobileApp=Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches||window.matchMedia?.('(display-mode: minimal-ui)')?.matches||window.navigator?.standalone===true||window.Capacitor||window.ReactNativeWebView||/\b(StevsMediaApp|wv)\b/i.test(navigator.userAgent||''));
 if(isDesktopElectronApp){document.body.classList.add('desktop-mac','desktop-app','is-native-app');}
 if(isStandaloneMobileApp){document.body.classList.add('is-native-app');}
 if(isDesktopElectronApp||isStandaloneMobileApp){document.getElementById('siteFooter')?.remove();}
@@ -1363,20 +1363,23 @@ const telegramSavedKey='stevsmedia-telegram-saved-v1';
 let tgPlaylistFilter='all';
 function isTelegramAccountLinked(){
   try{
+    if(!cloudUser||!cloudSession)return false;
+    if(localStorage.getItem('stevsmedia-linked-tg-owner-v1')!==cloudUser.id)return false;
     const linked=JSON.parse(localStorage.getItem('stevsmedia-linked-tg-v1')||'null');
     return Boolean(linked&&linked.id);
   }catch{return false;}
 }
-function isTelegramSaved(){return localStorage.getItem(telegramSavedKey)==='true';}
+function isTelegramSaved(){return isTelegramAccountLinked()&&getTelegramDownloads().length>0;}
 function toggleTelegramSaved(){
-  const next=!isTelegramSaved();
-  localStorage.setItem(telegramSavedKey,String(next));
-  scheduleCloudSave();
-  renderPlaylistNav();
-  renderQuickAccess();
-  renderQuick();
-  if($('#page-playlist')?.classList.contains('active'))renderPlaylistDetail();
-  toast(next?'«Скачанное в Telegram» добавлено в медиатеку':'«Скачанное в Telegram» убрано из медиатеки');
+  if(!isTelegramAccountLinked()){
+    window.openAuthGate?.({action:'connect'});
+    return;
+  }
+  if(!getTelegramDownloads().length){
+    toast('Скачай трек в Telegram — он появится здесь автоматически.');
+    return;
+  }
+  toast('«Скачанное в Telegram» показывается автоматически, пока в аккаунте есть треки.');
 }
 function getTelegramBotApiUrl(){
   try{
@@ -1436,7 +1439,7 @@ function buildTelegramDownloadsPlaylist(){
     name:'Скачанное в Telegram',
     subtitle:`Автоплейлист · ${trackCountLabel(tracks.length)}`,
     description:'Все треки, скачанные через Telegram-бота @StevsMedia_bot и Mini App, автоматически попадают сюда.',
-    cover:tracks.find(t=>t.cover)?.cover||'./assets/telegram-downloads-cover.png',
+    cover:'./assets/telegram-downloads-cover.png',
     art:0,
     trackIds:tracks.map(t=>t.id),
     trackAddedAt,
@@ -1468,6 +1471,7 @@ function mergeTelegramDownloads(items=[],linkedUser=null){
   return merged;
 }
 async function pullLinkedTelegramDownloads(){
+  if(!isTelegramAccountLinked())return -1;
   const apiUrl=getTelegramBotApiUrl();
   if(!apiUrl)return -1;
   try{
@@ -1488,7 +1492,7 @@ window.stevsGetTelegramDownloads=getTelegramDownloads;
 window.stevsMergeTelegramDownloads=mergeTelegramDownloads;
 window.stevsPullTelegramDownloads=pullLinkedTelegramDownloads;
 window.addEventListener('stevsmedia:telegram-library-updated',()=>{void pullLinkedTelegramDownloads();});
-function trackById(id){return state.tracks.find(t=>t.id===id)||importedTracks.find(t=>t.id===id)||releaseVersionTracks.find(t=>t.id===id)||getTelegramDownloadTracks().find(t=>t.id===id)}
+function trackById(id){return state.tracks.find(t=>t.id===id)||importedTracks.find(t=>t.id===id)||releaseVersionTracks.find(t=>t.id===id)||getTelegramDownloadTracks().find(t=>t.id===id)||state.playlists.flatMap(p=>Array.isArray(p.tracks)?p.tracks:[]).find(t=>t.id===id)}
 let offlineDbPromise=null,offlineTrackIds=new Set(),offlineBusyIds=new Set(),trackMenuTrackId=null;
 function isAppOnline(){return typeof navigator==='undefined'||navigator.onLine!==false;}
 function isTrackAvailableOffline(track){return Boolean(track&&(offlineTrackIds.has(track.id)||track.isLocalUpload||String(track.id||'').startsWith('local-')));}
@@ -2618,7 +2622,7 @@ function openRightsKey(){rightsTrackId=null;$('#rightsEditor').hidden=true;$('#r
 function cloudHeaders(token=cloudSession?.access_token){return {'apikey':cloudKey,'Authorization':`Bearer ${token||cloudKey}`,'Content-Type':'application/json'};}
 async function cloudRequest(path,options={},token=cloudSession?.access_token){if(!cloudConfigured)throw new Error('Сначала добавь ключи Supabase в backend-config.js.');const response=await fetch(`${cloudBase}${path}`,{...options,headers:{...cloudHeaders(token),...(options.headers||{})}});const body=await response.json().catch(()=>null);if(!response.ok)throw new Error(body?.msg||body?.message||body?.error_description||`Ошибка сервера (${response.status})`);return body;}
 async function cloudAuth(path,body){const response=await fetch(`${cloudBase}/auth/v1/${path}`,{method:'POST',headers:{apikey:cloudKey,'Content-Type':'application/json'},body:JSON.stringify(body)});const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.msg||result.message||result.error_description||'Не удалось войти.');return result;}
-function storeCloudSession(session){if(session&&!session.expires_at&&session.expires_in){session={...session,expires_at:Math.floor(Date.now()/1000)+Number(session.expires_in)};}const prevUid=cloudUser?.id||null;cloudSession=session;cloudUser=session?.user||null;if(!session||(prevUid&&cloudUser?.id&&prevUid!==cloudUser.id)){cloudLibraryHydrated=false;lastRemoteLibraryUpdatedAt='';}if(session){localStorage.setItem('stevsmedia-auth-session',JSON.stringify(session));void window.stevsShield?.sealSession?.(session);}else{localStorage.removeItem('stevsmedia-auth-session');void window.stevsShield?.sealSession?.(null);}window.dispatchEvent(new CustomEvent('stevsmedia:auth-changed',{detail:{session:cloudSession,user:cloudUser}}));}
+function storeCloudSession(session){if(session&&!session.expires_at&&session.expires_in){session={...session,expires_at:Math.floor(Date.now()/1000)+Number(session.expires_in)};}const prevUid=cloudUser?.id||null;cloudSession=session;cloudUser=session?.user||null;const storedOwner=localStorage.getItem('stevsmedia-library-owner-v1');const changedOwner=Boolean(cloudUser?.id&&storedOwner&&storedOwner!==cloudUser.id);if(!session||(prevUid&&cloudUser?.id&&prevUid!==cloudUser.id)||changedOwner){cloudLibraryHydrated=false;lastRemoteLibraryUpdatedAt='';localStorage.removeItem('stevsmedia-linked-tg-v1');localStorage.removeItem('stevsmedia-linked-tg-owner-v1');localStorage.removeItem(telegramDownloadsKey);}if(changedOwner){state.favorites=[];state.playlists=[];saveLocalStateOnly();}if(session){localStorage.setItem('stevsmedia-auth-session',JSON.stringify(session));if(cloudUser?.id)localStorage.setItem('stevsmedia-library-owner-v1',cloudUser.id);void window.stevsShield?.sealSession?.(session);}else{localStorage.removeItem('stevsmedia-auth-session');localStorage.removeItem('stevsmedia-linked-tg-v1');localStorage.removeItem('stevsmedia-linked-tg-owner-v1');localStorage.removeItem(telegramDownloadsKey);void window.stevsShield?.sealSession?.(null);}window.dispatchEvent(new CustomEvent('stevsmedia:auth-changed',{detail:{session:cloudSession,user:cloudUser}}));}
 async function refreshCloudSession(){if(!cloudSession?.refresh_token)return false;try{const session=await cloudAuth('token?grant_type=refresh_token',{refresh_token:cloudSession.refresh_token});storeCloudSession(session);return true;}catch{storeCloudSession(null);return false;}}
 async function consumeCloudUrlCallback(){
   if(!cloudConfigured||typeof location==='undefined')return false;
@@ -2657,7 +2661,7 @@ async function initializeCloudSession(){
   try{
     const saved=JSON.parse(localStorage.getItem('stevsmedia-auth-session')||'null');
     if(!saved)return;
-    cloudSession=saved;cloudUser=saved.user||null;
+    storeCloudSession(saved);
     if(Number(saved.expires_at||0)<Math.floor(Date.now()/1000)+90){if(!await refreshCloudSession())return;}
     if(!cloudUser){cloudUser=await cloudRequest('/auth/v1/user');}
     if(cloudUser?.email)window.applySupabaseCloudUser?.(cloudUser,{silent:true});
@@ -2797,7 +2801,8 @@ function buildCloudSyncMeta(){
     weeklySaved:isWeeklySaved(),
     radarSaved:isRadarSaved(),
     telegramSaved:isTelegramSaved(),
-    telegramUser:(()=>{try{const l=JSON.parse(localStorage.getItem('stevsmedia-linked-tg-v1')||'null');return l&&l.id?l:null;}catch{return null;}})(),
+    telegramUser:isTelegramAccountLinked()?(()=>{try{const l=JSON.parse(localStorage.getItem('stevsmedia-linked-tg-v1')||'null');return l&&l.id?l:null;}catch{return null;}})():null,
+    telegramOwnerUserId:isTelegramAccountLinked()?cloudUser.id:'',
     telegramDownloads:isTelegramAccountLinked()?getTelegramDownloads().slice(0,150):[],
     botApiUrl:getTelegramBotApiUrl(),
     profileAvatar:(()=>{try{const p=JSON.parse(localStorage.getItem('stevsmedia-user-profile-v1')||'{}');return typeof p.avatar==='string'?p.avatar:'';}catch{return '';}})(),
@@ -2911,11 +2916,16 @@ async function loadCloudLibrary(opts={}){
         if(remoteMeta.botApiUrl&&/^https?:\/\//i.test(remoteMeta.botApiUrl)){
           localStorage.setItem('stevsmedia-tg-api-url-v1',remoteMeta.botApiUrl.replace(/\/+$/,''));
         }
-        if(Array.isArray(remoteMeta.telegramDownloads)&&remoteMeta.telegramDownloads.length){
+        if(remoteMeta.telegramOwnerUserId===cloudUser?.id&&remoteMeta.telegramUser?.id&&Array.isArray(remoteMeta.telegramDownloads)&&remoteMeta.telegramDownloads.length){
           localStorage.setItem(telegramDownloadsKey,JSON.stringify(remoteMeta.telegramDownloads.slice(0,200)));
         }
-        if(remoteMeta.telegramUser?.id){
+        if(remoteMeta.telegramUser?.id&&remoteMeta.telegramOwnerUserId===cloudUser?.id){
           localStorage.setItem('stevsmedia-linked-tg-v1',JSON.stringify(remoteMeta.telegramUser));
+          localStorage.setItem('stevsmedia-linked-tg-owner-v1',cloudUser.id);
+        }else{
+          localStorage.removeItem('stevsmedia-linked-tg-v1');
+          localStorage.removeItem('stevsmedia-linked-tg-owner-v1');
+          localStorage.removeItem(telegramDownloadsKey);
         }
         if(remoteMeta.profileAvatar&&/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(remoteMeta.profileAvatar)){
           try{
@@ -2987,7 +2997,7 @@ async function loadCloudLibrary(opts={}){
       if(remoteMeta?.botApiUrl&&/^https?:\/\//i.test(remoteMeta.botApiUrl)){
         localStorage.setItem('stevsmedia-tg-api-url-v1',remoteMeta.botApiUrl.replace(/\/+$/,''));
       }
-      if(Array.isArray(remoteMeta?.telegramDownloads)&&remoteMeta.telegramDownloads.length){
+      if(remoteMeta?.telegramOwnerUserId===cloudUser?.id&&remoteMeta.telegramUser?.id&&Array.isArray(remoteMeta.telegramDownloads)&&remoteMeta.telegramDownloads.length){
         const curTg=getTelegramDownloads();
         const tgMap=new Map();
         [...remoteMeta.telegramDownloads,...curTg].forEach(d=>{
@@ -2997,8 +3007,13 @@ async function loadCloudLibrary(opts={}){
         });
         localStorage.setItem(telegramDownloadsKey,JSON.stringify([...tgMap.values()].slice(0,200)));
       }
-      if(remoteMeta?.telegramUser?.id){
+      if(remoteMeta?.telegramUser?.id&&remoteMeta.telegramOwnerUserId===cloudUser?.id){
         localStorage.setItem('stevsmedia-linked-tg-v1',JSON.stringify(remoteMeta.telegramUser));
+        localStorage.setItem('stevsmedia-linked-tg-owner-v1',cloudUser.id);
+      }else if(remoteMeta?.telegramUser?.id){
+        localStorage.removeItem('stevsmedia-linked-tg-v1');
+        localStorage.removeItem('stevsmedia-linked-tg-owner-v1');
+        localStorage.removeItem(telegramDownloadsKey);
       }
       if(remoteMeta?.profileAvatar&&/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(remoteMeta.profileAvatar)){
         try{
@@ -3794,4 +3809,4 @@ window.stevsPlayerApi={
 const hasSavedAuth=(()=>{try{const s=JSON.parse(localStorage.getItem('stevsmedia-auth-session')||'null');if(s?.access_token&&s?.user?.id)return true;const p=JSON.parse(localStorage.getItem('stevsmedia-user-profile-v1')||'null');return Boolean(p?.signedIn&&p?.email&&p.email!=='stevsone@stevsmedia.app');}catch{return false;}})();
 const rememberedTrackId=hasSavedAuth?localStorage.getItem('stevsmedia-current-track-v1'):null;if(rememberedTrackId){const rememberedTrack=trackById(rememberedTrackId);if(rememberedTrack){queue=allTracks().map(t=>t.id);queueBase=[...queue];queueIndex=queue.indexOf(rememberedTrack.id);setCurrentTrack(rememberedTrack);if(rememberedTrack.src&&!/^(?:blob:|data:)/i.test(rememberedTrack.src)){audio.src=new URL(rememberedTrack.src,document.baseURI).href;audio.load();audio.pause();applyTrackRate(audio,rememberedTrack);}}}
 void initializeCloudSession();
-if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./service-worker.js?v=166').catch(()=>{});
+if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./service-worker.js?v=173').catch(()=>{});
