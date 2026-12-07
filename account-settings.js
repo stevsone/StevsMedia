@@ -623,7 +623,8 @@
   function applySupabaseCloudUser(u, { silent = false } = {}) {
     if (!u || !u.email) return;
     const meta = u.user_metadata || {};
-    const provider = u.app_metadata?.provider === 'google' ? 'google' : 'email';
+    const authProvider = String(u.app_metadata?.provider || '').toLowerCase();
+    const provider = authProvider === 'google' || authProvider === 'apple' ? authProvider : 'email';
     const existing = findAccountByEmail(u.email);
     const saved = upsertAccountRecord({
       ...(existing || {}),
@@ -1037,6 +1038,55 @@
     authStep = 'google-connect';
     authStatusMsg = '';
     renderAuthModal();
+  }
+
+  async function startAppleAuthFlow() {
+    if (authBusy) return;
+    const cloud = window.stevsCloudAuth;
+    if (!cloud?.configured) {
+      authStatusMsg = 'Вход через Apple пока недоступен: подключи Supabase и включи провайдера Apple в настройках Auth.';
+      renderAuthModal();
+      return;
+    }
+    authBusy = true;
+    authStatusMsg = 'Открываем безопасный вход Apple…';
+    renderAuthModal();
+    try {
+      const settings = await cloud.fetchSettings();
+      if (!settings?.external?.apple) {
+        authBusy = false;
+        authStatusMsg = 'Провайдер Apple не включён в Supabase Auth. Включи его и добавь Services ID и ключ Apple.';
+        renderAuthModal();
+        return;
+      }
+      if (window.stevsmediaDesktop?.startSupabaseOAuth) {
+        const res = await window.stevsmediaDesktop.startSupabaseOAuth({
+          supabaseUrl: cloud.url,
+          supabaseAnonKey: cloud.anonKey,
+          provider: 'apple'
+        });
+        authBusy = false;
+        if (!res?.ok || !res.user?.email) {
+          authStatusMsg = res?.error || 'Не удалось выполнить вход через Apple.';
+          renderAuthModal();
+          return;
+        }
+        if (res.session) cloud.storeSession(res.session);
+        applySupabaseCloudUser(res.session?.user || {
+          id: res.user.id,
+          email: res.user.email,
+          app_metadata: { provider: 'apple' },
+          user_metadata: { full_name: res.user.name, avatar_url: res.user.avatar }
+        });
+        void cloud.loadLibrary();
+        return;
+      }
+      location.href = `${cloud.url}/auth/v1/authorize?provider=apple&redirect_to=${encodeURIComponent(getAuthRedirectUrl())}`;
+    } catch (err) {
+      authBusy = false;
+      authStatusMsg = err?.message || 'Ошибка соединения с Apple Auth.';
+      renderAuthModal();
+    }
   }
 
   function renderAuthModal() {
@@ -1608,18 +1658,7 @@
       renderAuthModal();
     });
     box.querySelector('#authGoogleBtn')?.addEventListener('click', startGoogleAuthFlow);
-    box.querySelector('#authAppleBtn')?.addEventListener('click', () => {
-      const existingApple = accountsDb.find(a => a.provider === 'apple');
-      if (authTab === 'signin' && existingApple) {
-        applySignedInAccount(existingApple);
-        return;
-      }
-      resetDraftSignup({ provider: 'apple', email: existingApple?.email || '', name: existingApple?.name || 'StevsOnE' });
-      authTab = 'signup';
-      authStep = 1;
-      authStatusMsg = '';
-      renderAuthModal();
-    });
+    box.querySelector('#authAppleBtn')?.addEventListener('click', startAppleAuthFlow);
 
     box.querySelector('#smAuthForm')?.addEventListener('submit', async e => {
       e.preventDefault();
@@ -3793,6 +3832,7 @@
               clearInterval(pollTimer);
               try {
                 localStorage.setItem('stevsmedia-linked-tg-v1', JSON.stringify(stData.telegramUser));
+                localStorage.setItem('stevsmedia-linked-tg-owner-v1', window.stevsCloudAuth?.getUser?.()?.id || '');
                 if (stData.apiUrl) localStorage.setItem('stevsmedia-tg-api-url-v1', stData.apiUrl);
               } catch {}
               window.stevsMergeTelegramDownloads?.(stData.telegramDownloads || [], stData.telegramUser);
@@ -3815,6 +3855,7 @@
     tgUnlinkBtn?.addEventListener('click', () => {
       try {
         localStorage.removeItem('stevsmedia-linked-tg-v1');
+        localStorage.removeItem('stevsmedia-linked-tg-owner-v1');
         localStorage.removeItem('stevsmedia-telegram-downloads-v1');
         localStorage.removeItem('stevsmedia-telegram-saved-v1');
       } catch {}

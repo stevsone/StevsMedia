@@ -16453,7 +16453,7 @@ body.is-native-app .site-footer {
   display: none !important;
 }
 
-@media (display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui) {
+@media (display-mode: standalone), (display-mode: minimal-ui) {
   .site-footer {
     display: none !important;
   }
@@ -16572,6 +16572,81 @@ body.sm-v2[data-theme-mode="light"] .site-footer-col button:hover { color: #0f17
 body.sm-v2[data-theme-mode="light"] .site-social-btn { background: rgba(15, 23, 42, 0.08); color: #0f172a; }
 body.sm-v2[data-theme-mode="light"] .site-social-btn:hover { color: #ffffff; }
 body.sm-v2[data-theme-mode="light"] .site-footer-bottom { border-top-color: rgba(15, 23, 42, 0.1); }
+
+/* Light Theme High-Contrast Fixes (Photo 1: Connect bar, player bar, icons, badges & Telegram filter chips) */
+body.sm-v2[data-theme-mode="light"] .connect-active-strip.connect-bottom-bar {
+  background: #e11d48 !important;
+  color: #ffffff !important;
+  box-shadow: 0 -2px 12px rgba(225, 29, 72, 0.24) !important;
+}
+body.sm-v2[data-theme-mode="light"] .connect-active-strip.connect-bottom-bar .connect-bottom-inner,
+body.sm-v2[data-theme-mode="light"] .connect-active-strip.connect-bottom-bar .connect-bottom-inner span {
+  color: #ffffff !important;
+}
+body.sm-v2[data-theme-mode="light"] .connect-active-strip.connect-bottom-bar .connect-strip-btn {
+  background: rgba(15, 23, 42, 0.28) !important;
+  color: #ffffff !important;
+  border-color: rgba(255, 255, 255, 0.55) !important;
+}
+body.sm-v2[data-theme-mode="light"] .player-bar {
+  background: rgba(255, 255, 255, 0.96) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+  color: #0f172a !important;
+}
+body.sm-v2[data-theme-mode="light"] .player-bar .track-meta > b,
+body.sm-v2[data-theme-mode="light"] .player-bar .now-title {
+  color: #0f172a !important;
+}
+body.sm-v2[data-theme-mode="light"] .player-bar .track-meta > span,
+body.sm-v2[data-theme-mode="light"] .player-bar .now-artist,
+body.sm-v2[data-theme-mode="light"] .player-bar .connect-sub-meta,
+body.sm-v2[data-theme-mode="light"] .player-bar .progress-row {
+  color: #475569 !important;
+}
+body.sm-v2[data-theme-mode="light"] .player-bar .control-button,
+body.sm-v2[data-theme-mode="light"] .player-bar .icon-button,
+body.sm-v2[data-theme-mode="light"] .player-bar .player-extra button,
+body.sm-v2[data-theme-mode="light"] .topbar .header-icon-button,
+body.sm-v2[data-theme-mode="light"] .topbar .icon-button,
+body.sm-v2[data-theme-mode="light"] .now-playing-panel .icon-button {
+  color: #1e293b !important;
+}
+body.sm-v2[data-theme-mode="light"] .player-bar .control-button:hover,
+body.sm-v2[data-theme-mode="light"] .player-bar .player-extra button:hover {
+  color: #0f172a !important;
+}
+body.sm-v2[data-theme-mode="light"] .player-bar .main-play {
+  background: #0f172a !important;
+  color: #ffffff !important;
+}
+body.sm-v2[data-theme-mode="light"] .rights-pill,
+body.sm-v2[data-theme-mode="light"] .now-panel-rights,
+body.sm-v2[data-theme-mode="light"] .meta-chip {
+  background: rgba(15, 23, 42, 0.08) !important;
+  color: #334155 !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+}
+body.sm-v2[data-theme-mode="light"] .now-playing-panel,
+body.sm-v2[data-theme-mode="light"] .now-playing-panel h2,
+body.sm-v2[data-theme-mode="light"] .now-playing-panel h3,
+body.sm-v2[data-theme-mode="light"] .now-playing-panel b {
+  color: #0f172a !important;
+}
+body.sm-v2[data-theme-mode="light"] .now-playing-panel p,
+body.sm-v2[data-theme-mode="light"] .now-playing-panel small,
+body.sm-v2[data-theme-mode="light"] .now-playing-panel .subtitle {
+  color: #475569 !important;
+}
+body.sm-v2[data-theme-mode="light"] .tg-pl-filter-chip {
+  background: rgba(15, 23, 42, 0.06);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #334155;
+}
+body.sm-v2[data-theme-mode="light"] .tg-pl-filter-chip.selected {
+  background: var(--sm-accent, #e11d48);
+  border-color: var(--sm-accent, #e11d48);
+  color: #ffffff;
+}
 
 @media (max-width: 760px) {
   .site-footer {
@@ -16713,6 +16788,98 @@ body.sm-v2[data-theme-mode="light"] .site-footer-bottom { border-top-color: rgba
   margin-top: 8px;
   font-size: 12px;
   color: #9ca3af;
+}
+
+/* Final light-theme contrast overrides. Keep these last so component styles
+   declared later in this file cannot restore light text on pale surfaces. */
+body.sm-v2[data-theme-mode="light"] .player-bar,
+body.sm-v2[data-theme-mode="light"] .player-bar .track-meta,
+body.sm-v2[data-theme-mode="light"] .player-bar #playerTitle {
+  color: #111827 !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .player-bar #playerArtist,
+body.sm-v2[data-theme-mode="light"] .player-bar .track-meta > span,
+body.sm-v2[data-theme-mode="light"] .player-bar .progress-row,
+body.sm-v2[data-theme-mode="light"] .player-bar .progress-row span {
+  color: #475569 !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .player-bar .control-button,
+body.sm-v2[data-theme-mode="light"] .player-bar .icon-button,
+body.sm-v2[data-theme-mode="light"] .player-bar .player-extra button,
+body.sm-v2[data-theme-mode="light"] .player-bar .heart-button,
+body.sm-v2[data-theme-mode="light"] .topbar .header-icon-button,
+body.sm-v2[data-theme-mode="light"] .topbar .icon-button,
+body.sm-v2[data-theme-mode="light"] .now-playing-panel .icon-button {
+  color: #1e293b !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .player-bar .control-button.selected,
+body.sm-v2[data-theme-mode="light"] .player-bar .heart-button.favorited {
+  color: var(--sm-accent, #e11d48) !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .player-bar .main-play {
+  background: #111827 !important;
+  color: #ffffff !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .track-row.spotify-track-row .row-title-line,
+body.sm-v2[data-theme-mode="light"] .track-row.spotify-track-row .row-title-line span,
+body.sm-v2[data-theme-mode="light"] .track-row.spotify-track-row .row-title-cell,
+body.sm-v2[data-theme-mode="light"] .track-row.spotify-track-row .row-artist-links,
+body.sm-v2[data-theme-mode="light"] .track-row.spotify-track-row .row-artist-link {
+  color: #111827 !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .track-row.spotify-track-row .row-meta small,
+body.sm-v2[data-theme-mode="light"] .track-row.spotify-track-row .row-album,
+body.sm-v2[data-theme-mode="light"] .track-row.spotify-track-row .row-added-date,
+body.sm-v2[data-theme-mode="light"] .track-row.spotify-track-row .row-time,
+body.sm-v2[data-theme-mode="light"] .track-row.spotify-track-row .row-listen-count {
+  color: #475569 !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .track-row.spotify-track-row .row-actions button,
+body.sm-v2[data-theme-mode="light"] .track-row.spotify-track-row .row-favorite-action,
+body.sm-v2[data-theme-mode="light"] .track-row.spotify-track-row .row-offline-btn,
+body.sm-v2[data-theme-mode="light"] .track-row.spotify-track-row .row-more-dots {
+  color: #334155 !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .track-row.spotify-track-row.is-playing .row-title-line,
+body.sm-v2[data-theme-mode="light"] .track-row.spotify-track-row.is-playing .row-number {
+  color: var(--sm-accent, #e11d48) !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .connect-active-strip:not(.connect-bottom-bar) {
+  color: #111827 !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .connect-active-strip:not(.connect-bottom-bar) :is(b, strong, span, small, p, a, button, svg) {
+  color: #1e293b !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .guest-preview-bar :is(h1, h2, h3, b, strong, label),
+body.sm-v2[data-theme-mode="light"] .profile-stat-card b {
+  color: #111827 !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .guest-preview-bar :is(p, small),
+body.sm-v2[data-theme-mode="light"] .profile-stat-card :is(small, .profile-stat-label) {
+  color: #475569 !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .guest-preview-bar .guest-preview-google {
+  background: #111827 !important;
+  color: #ffffff !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .guest-preview-bar .guest-preview-signup {
+  background: rgba(15, 23, 42, 0.06) !important;
+  border-color: rgba(15, 23, 42, 0.24) !important;
+  color: #111827 !important;
 }
 
 

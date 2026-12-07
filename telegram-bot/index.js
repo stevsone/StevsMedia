@@ -418,6 +418,83 @@ function decorateDownloadItem(item, baseUrl = '') {
   };
 }
 
+function mapTelegramBotPlaylists(user) {
+  return (Array.isArray(user?.playlists) ? user.playlists : []).map((playlist) => {
+    const tracks = (playlist.tracks || []).map((track) => {
+      const id = track.catalogId || `telegram-bot-track:${playlist.id}:${track.id}`;
+      const audioUrl = track.audioId && liveApiUrl
+        ? `${liveApiUrl.replace(/\/+$/, '')}/api/audio/${encodeURIComponent(track.audioId)}`
+        : track.streamUrl || '';
+      return {
+        ...track,
+        id,
+        title: track.title || 'Трек из Telegram',
+        artist: track.artist || 'Telegram',
+        duration: Number(track.duration) || 0,
+        cover: track.thumbUrl || track.cover || '',
+        src: audioUrl,
+        skipAutoVersions: true,
+      };
+    });
+    return {
+      id: `telegram-bot:${playlist.id}`,
+      source: 'telegram-bot',
+      name: playlist.name || 'Плейлист Telegram',
+      subtitle: `Плейлист Telegram · ${tracks.length} треков`,
+      trackIds: tracks.map((track) => track.id),
+      tracks,
+      trackAddedAt: {},
+      createdAt: playlist.createdAt || Date.now(),
+    };
+  });
+}
+
+async function syncTelegramFavoriteToCloud(tgId, track, saved) {
+  const user = getUser(tgId);
+  const trackId = String(track?.catalogId || '');
+  if (!trackId || !user.cloud?.accessToken || !user.cloud?.userId) return false;
+  try {
+    const remote = await fetchCloudLibrary(user.cloud);
+    if (remote.session) user.cloud = remote.session;
+    if (!remote.ok) return false;
+    const favorites = new Set(remote.favorites || []);
+    if (saved) favorites.add(trackId);
+    else favorites.delete(trackId);
+    const existingMeta = { ...(remote.syncMeta || {}) };
+    delete existingMeta.id;
+    delete existingMeta.kind;
+    delete existingMeta.name;
+    delete existingMeta.trackIds;
+    const telegramMeta = {
+      ...existingMeta,
+      telegramUser: {
+        id: user.id,
+        username: user.username || '',
+        firstName: user.firstName || '',
+        displayName: user.displayName || user.firstName || '',
+      },
+      telegramOwnerUserId: user.cloud.userId,
+      telegramDownloads: (user.telegramDownloads || []).slice(0, 150).map((item) => decorateDownloadItem(item, liveApiUrl)),
+      botApiUrl: liveApiUrl || existingMeta.botApiUrl || '',
+    };
+    const regularPlaylists = (remote.playlists || []).filter((playlist) => playlist?.source !== 'telegram-bot');
+    const result = await pushCloudLibrary(
+      user.cloud,
+      [...favorites],
+      [...regularPlaylists, ...mapTelegramBotPlaylists(user)],
+      telegramMeta,
+    );
+    if (result.session) user.cloud = result.session;
+    user.cloudFavorites = [...favorites];
+    user.cloudPlaylists = [...regularPlaylists, ...mapTelegramBotPlaylists(user)];
+    scheduleSave();
+    return result.ok;
+  } catch (err) {
+    console.warn('[bot] syncTelegramFavoriteToCloud failed:', err.message);
+    return false;
+  }
+}
+
 async function syncTelegramDownloadsToCloud(tgId) {
   const user = getUser(tgId);
   if (!user.cloud?.accessToken || !user.cloud?.userId) return false;
@@ -441,6 +518,7 @@ async function syncTelegramDownloadsToCloud(tgId) {
         firstName: user.firstName || '',
         displayName: user.displayName || user.firstName || '',
       },
+      telegramOwnerUserId: user.cloud.userId,
       // Sync Telegram downloads for the optional "Скачанное в Telegram" card in Home ("Только для тебя") + Mini App
       telegramDownloads: (user.telegramDownloads || []).slice(0, 150).map((d) => decorateDownloadItem(d, liveApiUrl)),
       botApiUrl: liveApiUrl || existingMeta.botApiUrl || '',
@@ -449,7 +527,13 @@ async function syncTelegramDownloadsToCloud(tgId) {
       accentColor: user.accentColor || existingMeta.accentColor || '#e11d48',
     };
 
-    const pushed = await pushCloudLibrary(user.cloud, remote.favorites, remote.playlists, mergedMeta);
+    const regularPlaylists = (remote.playlists || []).filter((playlist) => playlist?.source !== 'telegram-bot');
+    const pushed = await pushCloudLibrary(
+      user.cloud,
+      remote.favorites,
+      [...regularPlaylists, ...mapTelegramBotPlaylists(user)],
+      mergedMeta,
+    );
     if (pushed.session) user.cloud = pushed.session;
     scheduleSave();
 
@@ -783,6 +867,7 @@ async function handleIncomingUrl(chatId, tgId, rawUrl, addToPlaylistId = null) {
           url: info.track.url,
           thumbUrl: info.track.thumb || '',
         });
+        if (res.ok) void syncTelegramDownloadsToCloud(tgId);
         setPending(tgId, null);
         if (res.ok) {
           await editMessageText(
@@ -859,6 +944,7 @@ async function handleIncomingUrl(chatId, tgId, rawUrl, addToPlaylistId = null) {
           source: info.platform.id,
           url: info.track.url,
         });
+        if (res.ok) void syncTelegramDownloadsToCloud(tgId);
         setPending(tgId, null);
         if (res.ok) {
           await editMessageText(
@@ -1425,6 +1511,7 @@ async function handleMessage(msg) {
       if (cmd === '/newplaylist') {
         if (arg) {
           const pl = createUserPlaylist(tgId, arg);
+          void syncTelegramDownloadsToCloud(tgId);
           await sendUserPlaylistDetail(chatId, tgId, pl.id);
         } else {
           setPending(tgId, { action: 'new_playlist_name' });
@@ -1483,6 +1570,7 @@ async function handleMessage(msg) {
         setPending(tgId, null);
         const pl = createUserPlaylist(tgId, text, p.initialTrack ? [p.initialTrack] : []);
         if (pl) {
+          void syncTelegramDownloadsToCloud(tgId);
           await sendUserPlaylistDetail(chatId, tgId, pl.id);
         }
         return;
@@ -1662,6 +1750,7 @@ async function handleCallback(cb) {
         await answerCallbackQuery(cb.id, 'Плейлист не найден.');
         return;
       }
+      void syncTelegramDownloadsToCloud(tgId);
       await answerCallbackQuery(
         cb.id,
         res.duplicate ? 'Трек уже есть в этом плейлисте!' : `Добавлено в «${res.playlist.name}»!`
@@ -1706,6 +1795,7 @@ async function handleCallback(cb) {
         return;
       }
       const pl = createUserPlaylist(tgId, payload.title || 'Плейлист', payload.tracks.slice(0, 60));
+      void syncTelegramDownloadsToCloud(tgId);
       await answerCallbackQuery(cb.id, `Сохранено: ${pl.name}!`);
       await sendUserPlaylistDetail(chatId, tgId, pl.id, msgId);
       return;
@@ -1720,6 +1810,7 @@ async function handleCallback(cb) {
       }
       if (act === 'del') {
         deleteUserPlaylist(tgId, plId);
+        void syncTelegramDownloadsToCloud(tgId);
         await sendPlaylistsView(chatId, tgId, msgId);
         return;
       }
@@ -2389,6 +2480,7 @@ function startApiServer() {
           recordUserPlay(tgId, body.track);
         } else if (body.type === 'fav' && body.track) {
           const favRes = toggleUserMiniFavorite(tgId, body.track);
+          void syncTelegramFavoriteToCloud(tgId, body.track, favRes.saved);
           return sendJson(res, 200, { ok: true, saved: favRes.saved, miniFavorites: favRes.list });
         }
         return sendJson(res, 200, { ok: true, stats30d: computeListeningChart30d(tgId) });
