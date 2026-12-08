@@ -571,8 +571,15 @@
         if (userProfile.signedIn || (typeof cloudUser !== 'undefined' && cloudUser)) {
           window.stevsPlayerApi?.pauseLocal?.();
           if (typeof storeCloudSession === 'function') storeCloudSession(null);
+          try {
+            localStorage.removeItem('stevsmedia-linked-tg-v1');
+            localStorage.removeItem('stevsmedia-linked-tg-owner-v1');
+            localStorage.removeItem('stevsmedia-telegram-downloads-v1');
+            localStorage.removeItem('stevsmedia-telegram-saved-v1');
+          } catch {}
           userProfile.signedIn = false;
           saveProfile();
+          window.stevsMergeTelegramDownloads?.([], null);
           if ($('#page-profile')?.classList.contains('active')) renderProfilePage();
           toast('Ты вышел из аккаунта');
           openAuthModal('signin');

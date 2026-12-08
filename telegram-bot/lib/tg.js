@@ -54,6 +54,14 @@ export async function editMessageText(chatId, messageId, text, extra = {}) {
   }).catch(() => null);
 }
 
+export async function editMessageReplyMarkup(chatId, messageId, reply_markup) {
+  return callApi('editMessageReplyMarkup', {
+    chat_id: chatId,
+    message_id: messageId,
+    reply_markup,
+  }).catch(() => null);
+}
+
 export async function deleteMessage(chatId, messageId) {
   return callApi('deleteMessage', { chat_id: chatId, message_id: messageId }).catch(() => null);
 }

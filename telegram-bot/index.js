@@ -49,7 +49,7 @@ import {
   detectPlatform,
   downloadAudioMp3,
   extractFirstUrl,
-  inspectUrl,
+  safeInspectUrl as inspectUrl,
   normalizeSourceKey,
   searchExternal,
 } from './lib/downloader.js';
@@ -70,6 +70,7 @@ import {
   editMessageText,
   escHtml,
   sendAudioFile,
+  editMessageReplyMarkup,
   sendChatAction,
   sendMessage,
   sendPhotoFile,
@@ -553,14 +554,19 @@ async function syncTelegramDownloadsToCloud(tgId) {
 // ---------------------------------------------------------------------------
 // Audio Delivery Helpers (Photo 9: Clean Audio FIRST, Title + Buttons BELOW!)
 // ---------------------------------------------------------------------------
-function buildTrackAudioMarkup(trackPayload, lang = 'ru', highlightId = '') {
+function buildTrackAudioMarkup(trackPayload, lang = 'ru', highlightId = '', isFav = false) {
   const s = getBotStrings(lang);
+  const targetId = highlightId || trackPayload.catalogId || trackPayload.id || '';
+  const favTok = putCallbackPayload({ type: 'fav_track', track: trackPayload, highlightId: targetId });
   const tok = putCallbackPayload({ type: 'addpl_pick', track: trackPayload });
   return {
     inline_keyboard: [
       [
+        { text: isFav ? s.btnFavSaved : s.btnFavAdd, callback_data: `fv:${favTok}` },
         { text: s.btnAddToPlaylist, callback_data: `ap:${tok}` },
-        webAppButton(s.btnOpenMiniAppTrack, { tab: 'library', view: 'downloads', highlight: highlightId || trackPayload.catalogId || trackPayload.id || '' }),
+      ],
+      [
+        webAppButton(s.btnOpenMiniAppTrack, { tab: 'library', view: 'downloads', highlight: targetId }),
       ],
     ],
   };
@@ -569,8 +575,12 @@ function buildTrackAudioMarkup(trackPayload, lang = 'ru', highlightId = '') {
 async function sendTrackFooterCard(chatId, tgId, trackPayload, savedItem) {
   const user = getUser(tgId);
   const label = `🎵 <b>${escHtml(trackPayload.title)}</b> — ${escHtml(trackPayload.artist)}`;
+  const tid = savedItem?.id || trackPayload.catalogId || trackPayload.id || '';
+  const isFav = Boolean(
+    tid && (user.miniFavorites || []).some((x) => (x.catalogId || x.id) === tid || (x.title === trackPayload.title && x.artist === trackPayload.artist))
+  );
   await sendMessage(chatId, label, {
-    reply_markup: buildTrackAudioMarkup(trackPayload, user.lang || 'ru', savedItem?.id || ''),
+    reply_markup: buildTrackAudioMarkup(trackPayload, user.lang || 'ru', savedItem?.id || '', isFav),
   });
 }
 
@@ -1718,6 +1728,36 @@ async function handleCallback(cb) {
       return;
     }
 
+    if (data.startsWith('fv:')) {
+      const tok = data.slice(3);
+      const payload = getCallbackPayload(tok);
+      if (!payload?.track) {
+        await answerCallbackQuery(cb.id, 'Данные устарели.');
+        return;
+      }
+      const s = getBotStrings(user.lang || 'ru');
+      const res = toggleUserMiniFavorite(tgId, payload.track);
+      const accountKey = user.cloud?.userId ? `user:${user.cloud.userId}` : `tg:${tgId}`;
+      broadcastEvent(`tg:${tgId}`, 'library_updated', {
+        favoritesCount: (res.list || []).length,
+        miniFavorites: res.list || [],
+      });
+      if (accountKey !== `tg:${tgId}`) {
+        broadcastEvent(accountKey, 'library_updated', {
+          favoritesCount: (res.list || []).length,
+          miniFavorites: res.list || [],
+        });
+      }
+      void syncTelegramFavoriteToCloud(tgId, payload.track, res.saved);
+      await answerCallbackQuery(cb.id, res.saved ? s.favAddedToast : s.favRemovedToast);
+      await editMessageReplyMarkup(
+        chatId,
+        msgId,
+        buildTrackAudioMarkup(payload.track, user.lang || 'ru', payload.highlightId || '', res.saved)
+      );
+      return;
+    }
+
     if (data.startsWith('ap:')) {
       const tok = data.slice(3);
       const payload = getCallbackPayload(tok);
@@ -1750,6 +1790,7 @@ async function handleCallback(cb) {
         await answerCallbackQuery(cb.id, 'Плейлист не найден.');
         return;
       }
+      broadcastEvent(`tg:${tgId}`, 'library_updated', { playlists: user.playlists || [] });
       void syncTelegramDownloadsToCloud(tgId);
       await answerCallbackQuery(
         cb.id,
@@ -1795,6 +1836,7 @@ async function handleCallback(cb) {
         return;
       }
       const pl = createUserPlaylist(tgId, payload.title || 'Плейлист', payload.tracks.slice(0, 60));
+      broadcastEvent(`tg:${tgId}`, 'library_updated', { playlists: user.playlists || [] });
       void syncTelegramDownloadsToCloud(tgId);
       await answerCallbackQuery(cb.id, `Сохранено: ${pl.name}!`);
       await sendUserPlaylistDetail(chatId, tgId, pl.id, msgId);
@@ -1810,6 +1852,7 @@ async function handleCallback(cb) {
       }
       if (act === 'del') {
         deleteUserPlaylist(tgId, plId);
+        broadcastEvent(`tg:${tgId}`, 'library_updated', { playlists: user.playlists || [] });
         void syncTelegramDownloadsToCloud(tgId);
         await sendPlaylistsView(chatId, tgId, msgId);
         return;

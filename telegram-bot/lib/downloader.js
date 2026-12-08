@@ -657,11 +657,30 @@ export function downloadAudioMp3(rawUrlOrSearch, fallbackMeta = {}) {
       } catch (firstErr) {
         const isYt = /youtube\.com|youtu\.be|^ytsearch/i.test(target);
         if (isYt) {
-          await runBin(
-            config.ytdlpPath,
-            buildArgs(['--extractor-args', 'youtube:player_client=android,tv_embedded,ios']),
-            { timeoutMs: 180000 }
-          );
+          try {
+            await runBin(
+              config.ytdlpPath,
+              buildArgs(['--extractor-args', 'youtube:player_client=android,tv_embedded,ios']),
+              { timeoutMs: 180000 }
+            );
+          } catch (secondErr) {
+            // Fallback via public YouTube oEmbed metadata -> SoundCloud search if YouTube blocks direct download
+            const ytMeta = /^https?:\/\//i.test(target) ? await fetchYoutubeOembedMeta(target).catch(() => null) : null;
+            const qTitle = ytMeta?.title || fallbackMeta.overrideTitle || fallbackMeta.title || '';
+            const qArtist = ytMeta?.artist || fallbackMeta.overrideArtist || fallbackMeta.artist || '';
+            const q = `${qArtist} ${qTitle}`.trim();
+            if (!q) throw secondErr;
+            if (ytMeta?.title && !fallbackMeta.overrideTitle) fallbackMeta.overrideTitle = ytMeta.title;
+            if (ytMeta?.artist && !fallbackMeta.overrideArtist) fallbackMeta.overrideArtist = ytMeta.artist;
+            if (ytMeta?.thumbUrl && !fallbackMeta.thumb) {
+              fallbackMeta.thumb = ytMeta.thumbUrl;
+              fallbackMeta.preferOriginalThumb = true;
+            }
+            const scTarget = `scsearch1:${q}`;
+            const scArgs = buildArgs();
+            scArgs[scArgs.length - 1] = scTarget;
+            await runBin(config.ytdlpPath, scArgs, { timeoutMs: 180000 });
+          }
         } else {
           throw firstErr;
         }
@@ -751,4 +770,224 @@ export function downloadAudioMp3(rawUrlOrSearch, fallbackMeta = {}) {
       throw err;
     }
   });
+}
+
+function extractYoutubeVideoId(rawUrl = '') {
+  try {
+    const u = new URL(String(rawUrl));
+    if (/youtu\.be$/i.test(u.hostname)) return u.pathname.replace(/^\/+/, '').split('/')[0] || '';
+    const v = u.searchParams.get('v');
+    if (v) return v;
+    const m = u.pathname.match(/\/(?:shorts|live|embed)\/([A-Za-z0-9_-]{6,})/);
+    return m ? m[1] : '';
+  } catch {
+    return '';
+  }
+}
+
+function extractYoutubePlaylistId(rawUrl = '') {
+  try {
+    const u = new URL(String(rawUrl));
+    return u.searchParams.get('list') || '';
+  } catch {
+    return '';
+  }
+}
+
+function decodeXmlEntities(str = '') {
+  return String(str)
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'");
+}
+
+async function fetchYoutubeOembedMeta(rawUrl) {
+  const vid = extractYoutubeVideoId(rawUrl);
+  const canonicalUrl = vid ? `https://www.youtube.com/watch?v=${vid}` : String(rawUrl);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 7000);
+  try {
+    const res = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(canonicalUrl)}&format=json`, {
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    if (!data?.title) return null;
+    const rawAuthor = String(data.author_name || '').replace(/\s*-\s*Topic$/i, '').trim();
+    const cleaned = cleanTrackMeta(data.title, rawAuthor);
+    const thumbUrl = vid ? `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` : data.thumbnail_url || '';
+    return {
+      title: cleaned.title || data.title,
+      artist: cleaned.artist || rawAuthor || 'YouTube',
+      thumbUrl,
+      canonicalUrl,
+      videoId: vid,
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchYoutubePlaylistFeed(listId, cleanUrl) {
+  if (!listId) return null;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const res = await fetch(`https://www.youtube.com/feeds/videos.xml?playlist_id=${encodeURIComponent(listId)}`, {
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return null;
+    const xml = await res.text();
+    const feedTitleMatch = xml.match(/<title>([^<]+)<\/title>/);
+    const playlistTitle = feedTitleMatch ? decodeXmlEntities(feedTitleMatch[1]) : 'Плейлист YouTube';
+    const entries = [];
+    const entryMatches = xml.match(/<entry>[\s\S]*?<\/entry>/g) || [];
+    for (const block of entryMatches.slice(0, 40)) {
+      const vidMatch = block.match(/<yt:videoId>([^<]+)<\/yt:videoId>/);
+      const tMatch = block.match(/<title>([^<]+)<\/title>/);
+      const aMatch = block.match(/<author>[\s\S]*?<name>([^<]+)<\/name>/);
+      if (!vidMatch || !tMatch) continue;
+      const vid = vidMatch[1].trim();
+      const rawTitle = decodeXmlEntities(tMatch[1].trim());
+      const rawAuthor = aMatch ? decodeXmlEntities(aMatch[1].trim()).replace(/\s*-\s*Topic$/i, '') : 'YouTube';
+      const cleaned = cleanTrackMeta(rawTitle, rawAuthor);
+      entries.push({
+        id: vid,
+        title: cleaned.title || rawTitle,
+        artist: cleaned.artist || rawAuthor,
+        duration: 0,
+        thumb: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+        thumbUrl: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+        url: /music\.youtube\.com/i.test(cleanUrl)
+          ? `https://music.youtube.com/watch?v=${vid}`
+          : `https://www.youtube.com/watch?v=${vid}`,
+        source: /music\.youtube\.com/i.test(cleanUrl) ? 'ytmusic' : 'youtube',
+      });
+    }
+    if (!entries.length) return null;
+    const isYtm = /music\.youtube\.com/i.test(cleanUrl);
+    return {
+      ok: true,
+      kind: 'playlist',
+      type: 'playlist',
+      platform: { id: isYtm ? 'ytmusic' : 'youtube', label: isYtm ? 'YouTube Music' : 'YouTube' },
+      title: playlistTitle,
+      artist: entries[0]?.artist || 'YouTube',
+      uploader: entries[0]?.artist || (isYtm ? 'YouTube Music' : 'YouTube'),
+      totalCount: entries.length,
+      thumb: entries[0]?.thumb || '',
+      thumbUrl: entries[0]?.thumbUrl || '',
+      url: cleanUrl,
+      tracks: entries,
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function safeInspectUrl(rawUrl) {
+  const checked = validateMediaUrl(rawUrl);
+  if (checked && typeof checked === 'object' && checked.ok === false) {
+    throw new Error(checked.error || 'Некорректная ссылка.');
+  }
+  const clean = typeof checked === 'string' ? checked : checked?.url || String(rawUrl || '').trim();
+  const platform = detectPlatform(clean);
+  const isYt = platform.id === 'youtube' || platform.id === 'ytmusic';
+  const listId = isYt ? extractYoutubePlaylistId(rawUrl) : '';
+  const vid = isYt ? extractYoutubeVideoId(clean) : '';
+
+  // For explicit playlist URLs on YouTube/YTM, reconstruct canonical playlist URL if mix wasn't stripped
+  const effectiveUrl =
+    isYt && listId && (!vid || /\/playlist\b/i.test(String(rawUrl)) || !/^RD/i.test(listId))
+      ? `https://www.youtube.com/playlist?list=${listId}`
+      : clean;
+
+  // Fast path: single YouTube / YouTube Music tracks use oEmbed + fast iTunes duration lookup (<0.8s)
+  if (isYt && vid && (!listId || /^RD/i.test(listId))) {
+    const meta = await fetchYoutubeOembedMeta(clean);
+    if (meta) {
+      let duration = 0;
+      let hiResThumb = meta.thumbUrl;
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 1600);
+        const term = `${meta.artist} ${meta.title}`.trim();
+        const ir = await fetch(
+          `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=song&limit=3`,
+          { signal: ctrl.signal }
+        );
+        clearTimeout(t);
+        if (ir.ok) {
+          const idata = await ir.json().catch(() => null);
+          const origHasTag = /slow|reverb|sped|nightcore|remix/i.test(meta.title);
+          const hit = (idata?.results || []).find(
+            (x) => Number(x.trackTimeMillis) > 0 && (origHasTag || !/slow|reverb|sped|nightcore|remix/i.test(x.trackName || ''))
+          ) || idata?.results?.[0];
+          if (hit?.trackTimeMillis) duration = Math.round(Number(hit.trackTimeMillis) / 1000);
+          if (hit?.artworkUrl100) hiResThumb = hit.artworkUrl100.replace('100x100bb', '600x600bb');
+        }
+      } catch {}
+      const trackObj = {
+        id: vid,
+        title: meta.title,
+        artist: meta.artist,
+        duration,
+        thumb: hiResThumb,
+        thumbUrl: hiResThumb,
+        url: clean,
+        source: platform.id,
+      };
+      return {
+        ok: true,
+        kind: 'track',
+        type: 'track',
+        platform,
+        title: meta.title,
+        artist: meta.artist,
+        uploader: meta.artist,
+        album: '',
+        duration,
+        thumb: hiResThumb,
+        thumbUrl: hiResThumb,
+        url: clean,
+        tracks: [trackObj],
+      };
+    }
+  }
+
+  try {
+    const res = await inspectUrl(effectiveUrl);
+    if (res) {
+      if (res.kind === 'playlist' && Array.isArray(res.tracks)) {
+        res.tracks = res.tracks.map((t) => ({
+          ...t,
+          thumb: t.thumb || t.thumbUrl || '',
+          thumbUrl: t.thumbUrl || t.thumb || '',
+        }));
+        res.totalCount = res.totalCount || res.tracks.length;
+        res.thumb = res.thumb || res.tracks[0]?.thumb || '';
+        res.thumbUrl = res.thumbUrl || res.thumb || '';
+      } else if (res.kind === 'track') {
+        res.thumbUrl = res.thumbUrl || res.thumb || '';
+        res.thumb = res.thumb || res.thumbUrl || '';
+      }
+      return res;
+    }
+  } catch (err) {
+    if (!isYt) throw err;
+  }
+
+  // Fallback 1: Explicit YouTube playlist via RSS feed if yt-dlp flat-playlist fails
+  if (isYt && listId && !/^RD/i.test(listId)) {
+    const feedRes = await fetchYoutubePlaylistFeed(listId, clean);
+    if (feedRes) return feedRes;
+  }
+
+  throw new Error('Не удалось распознать ссылку. Попробуй другую ссылку или введи название трека.');
 }

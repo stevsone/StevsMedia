@@ -462,7 +462,11 @@
   // -------------------------------------------------------------------------
   // Catalog Normalization
   // -------------------------------------------------------------------------
-  const RAW_CATALOG = Array.isArray(window.IMPORTED_BONES_TRACKS) ? window.IMPORTED_BONES_TRACKS : [];
+  const RAW_CATALOG = Array.isArray(window.BONES_IMPORTED_TRACKS)
+    ? window.BONES_IMPORTED_TRACKS
+    : Array.isArray(window.IMPORTED_BONES_TRACKS)
+    ? window.IMPORTED_BONES_TRACKS
+    : [];
   function resolveAssetUrl(relPath) {
     if (!relPath) return '';
     if (/^(https?:|data:|blob:)/i.test(relPath)) return relPath;
@@ -476,7 +480,7 @@
     album: item.album || '',
     duration: Number(item.duration) || 0,
     cover: resolveAssetUrl(item.cover || ''),
-    src: resolveAssetUrl(item.src || ''),
+    src: resolveAssetUrl(item.src || (item.file ? `./assets/audio/${String(item.file).replace(/^\/+/, '')}` : '')),
     source: 'stevsmedia',
   }));
   const CATALOG_BY_ID = new Map(CATALOG.map((tr) => [tr.id, tr]));
@@ -518,6 +522,10 @@
     cloudEmail: loadJson(k('cloudEmail'), null),
     cloudFavorites: [],
     cloudPlaylists: [],
+    botPlaylists: loadJson(k('botPlaylists'), []),
+    cloudBotApiUrl: loadJson(k('cloudBotApiUrl'), ''),
+    supabaseSession: loadJson(k('sbSession'), null),
+    authModalMode: 'signin',
     accountKeys: TG_USER?.id ? [`tg:${TG_USER.id}`] : ['default'],
     stats30d: { totalPlays: 0, totalMinutes: 0, hours: 0, remMinutes: 0, bars: new Array(24).fill(0) },
     wrapped: null,
@@ -1883,21 +1891,33 @@
   }
 
   async function probeLiveApi() {
-    // Try URL ?api -> cached localStorage URL -> localhost fallback (MacBook Telegram Desktop!)
-    const candidates = [...new Set([paramApi, cachedApi, 'http://127.0.0.1:4380'].filter((u) => u && /^https?:\/\//i.test(u)))];
-    for (const candidate of candidates) {
-      try {
-        const health = await apiFetch('/api/health', { timeoutMs: 3200, base: candidate });
-        if (health?.ok) {
-          // If localhost returned a live public HTTPS tunnel URL, save it too
-          API_BASE = candidate;
-          const bestToSave = (health.apiUrl && /^https:\/\//i.test(health.apiUrl)) ? health.apiUrl.replace(/\/+$/, '') : candidate;
-          try { localStorage.setItem(API_STORAGE_KEY, bestToSave); } catch {}
-          return true;
-        }
-      } catch {}
+    let liveStorageUrl = '';
+    try { liveStorageUrl = localStorage.getItem(API_STORAGE_KEY) || ''; } catch {}
+    const candidates = [
+      ...new Set(
+        [paramApi, cachedApi, state.cloudBotApiUrl, liveStorageUrl, 'http://127.0.0.1:4380', 'http://localhost:4380']
+          .filter((u) => u && /^https?:\/\//i.test(u))
+      ),
+    ];
+    if (!candidates.length) return false;
+    try {
+      const winner = await Promise.any(
+        candidates.map(async (candidate) => {
+          const health = await apiFetch('/api/health', { timeoutMs: 2600, base: candidate });
+          if (!health?.ok) throw new Error('unhealthy');
+          return { candidate, health };
+        })
+      );
+      API_BASE = winner.candidate;
+      const bestToSave =
+        winner.health.apiUrl && /^https:\/\//i.test(winner.health.apiUrl)
+          ? winner.health.apiUrl.replace(/\/+$/, '')
+          : winner.candidate;
+      try { localStorage.setItem(API_STORAGE_KEY, bestToSave); } catch {}
+      return true;
+    } catch {
+      return false;
     }
-    return false;
   }
 
   async function boot() {
@@ -1940,5 +1960,860 @@
     }
   }
 
-  void boot();
+  // -------------------------------------------------------------------------
+  // V11 Enhancements: Auth Modal ("Плашка"), Resolved URL Playlist + Track Cards,
+  // TgSound-Style Green ✓ Checkmarks, Bot Playlists ("11") & Live Supabase Sync
+  // -------------------------------------------------------------------------
+  const SB_URL = 'https://jscitftgeeghztswzbfg.supabase.co';
+  const SB_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpzY2l0ZnRnZWVnaHp0c3d6YmZnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxODE4NTYsImV4cCI6MjExMTc1Nzg1Nn0.4zvAJSSV2kJP70h4ATjUKsz3fabVGNSyb-yoY-V-4HM';
+  const SVG_GREEN_CHECK = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+  const SVG_DL_CHAT = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>';
+
+  function normTrackSig(tr) {
+    return `${String(tr?.artist || '').toLowerCase().trim()}::${String(tr?.title || '').toLowerCase().trim()}`;
+  }
+
+  function isTrackDownloadedV11(tr) {
+    if (!tr) return false;
+    const cid = tr.catalogId || '';
+    const tid = tr.id || '';
+    const url = tr.url ? String(tr.url).replace(/[?&]si=[^&]+/g, '').trim() : '';
+    const sig = normTrackSig(tr);
+    return (state.telegramDownloads || []).some((d) => {
+      if (cid && (d.catalogId === cid || d.id === cid)) return true;
+      if (tid && (d.id === tid || d.catalogId === tid)) return true;
+      if (url && d.url && String(d.url).replace(/[?&]si=[^&]+/g, '').trim() === url) return true;
+      return sig !== '::' && normTrackSig(d) === sig;
+    });
+  }
+
+  function markTrackDownloadedOptimistic(tr) {
+    if (!tr || isTrackDownloadedV11(tr)) return;
+    const item = {
+      id: tr.id || `tg-${Date.now().toString(36)}`,
+      catalogId: tr.catalogId || '',
+      title: tr.title || 'Трек',
+      artist: tr.artist || 'StevsMedia',
+      duration: Number(tr.duration) || 0,
+      thumbUrl: tr.cover || tr.thumbUrl || tr.thumb || '',
+      cover: tr.cover || tr.thumbUrl || tr.thumb || '',
+      url: tr.url || '',
+      source: tr.source || 'telegram',
+      ts: Date.now(),
+    };
+    state.telegramDownloads = [item, ...(state.telegramDownloads || [])].slice(0, 200);
+    saveJson(k('tgDownloads'), state.telegramDownloads);
+  }
+
+  const _origRenderTrackRows = renderTrackRows;
+  renderTrackRows = function (container, tracks, emptyText = 'Ничего не найдено.') {
+    _origRenderTrackRows(container, tracks, emptyText);
+    if (!container || !Array.isArray(tracks) || !tracks.length) return;
+    const rows = container.querySelectorAll('.tg-track-row');
+    rows.forEach((row, idx) => {
+      const tr = tracks[idx];
+      if (!tr) return;
+      const dlBtn = row.querySelector('[data-dl-idx], .tg-row-dl-btn');
+      if (!dlBtn) return;
+      const done = isTrackDownloadedV11(tr);
+      row.classList.toggle('is-downloaded', done);
+      dlBtn.classList.toggle('is-downloaded', done);
+      if (done) {
+        dlBtn.innerHTML = SVG_GREEN_CHECK;
+        dlBtn.title = 'Отправлено в Telegram (нажми для повтора)';
+      } else if (!dlBtn.innerHTML.trim()) {
+        dlBtn.innerHTML = SVG_DL_CHAT;
+      }
+    });
+  };
+
+  const _origDownloadTrackToTelegram = downloadTrackToTelegram;
+  downloadTrackToTelegram = async function (track) {
+    const res = await _origDownloadTrackToTelegram(track);
+    if (track) {
+      markTrackDownloadedOptimistic(track);
+      document.querySelectorAll('.tg-track-row').forEach((row) => {
+        const titleEl = row.querySelector('b');
+        if (titleEl && titleEl.textContent === (track.title || '')) {
+          row.classList.add('is-downloaded');
+          const dlBtn = row.querySelector('[data-dl-idx], .tg-row-dl-btn');
+          if (dlBtn) {
+            dlBtn.classList.add('is-downloaded');
+            dlBtn.innerHTML = SVG_GREEN_CHECK;
+          }
+        }
+      });
+      renderLibraryTab();
+      renderProfileTab();
+    }
+    return res;
+  };
+
+  function normalizeInspectedTrack(item, platformId = 'youtube') {
+    const cover = item?.thumb || item?.thumbUrl || item?.cover || '';
+    const tid = item?.id || `url-${Math.random().toString(36).slice(2, 9)}`;
+    return {
+      id: tid,
+      catalogId: '',
+      title: item?.title || 'Трек',
+      artist: item?.artist || item?.uploader || 'StevsMedia',
+      duration: Number(item?.duration) || 0,
+      cover,
+      thumbUrl: cover,
+      url: item?.url || '',
+      source: item?.source || platformId || 'youtube',
+    };
+  }
+
+  async function clientYoutubeOembedFallback(rawUrl) {
+    if (!/(youtube\.com|youtu\.be|music\.youtube\.com)/i.test(rawUrl)) return null;
+    try {
+      const u = new URL(rawUrl);
+      const vid = /youtu\.be$/i.test(u.hostname)
+        ? u.pathname.replace(/^\/+/, '').split('/')[0]
+        : u.searchParams.get('v') || '';
+      if (!vid) return null;
+      const canonical = `https://www.youtube.com/watch?v=${vid}`;
+      const r = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(canonical)}&format=json`);
+      if (!r.ok) return null;
+      const d = await r.json().catch(() => null);
+      if (!d?.title) return null;
+      const cleanArtist = String(d.author_name || 'YouTube').replace(/\s*-\s*Topic$/i, '').trim();
+      const thumb = `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
+      const isYtm = /music\.youtube\.com/i.test(rawUrl);
+      const tr = {
+        id: vid,
+        title: d.title,
+        artist: cleanArtist,
+        duration: 0,
+        thumb,
+        thumbUrl: thumb,
+        url: rawUrl,
+        source: isYtm ? 'ytmusic' : 'youtube',
+      };
+      return {
+        kind: 'track',
+        platform: { id: isYtm ? 'ytmusic' : 'youtube', label: isYtm ? 'YouTube Music' : 'YouTube' },
+        title: d.title,
+        artist: cleanArtist,
+        uploader: cleanArtist,
+        duration: 0,
+        thumb,
+        thumbUrl: thumb,
+        url: rawUrl,
+        tracks: [tr],
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  const _origRenderInspectedCard = renderInspectedCard;
+  renderInspectedCard = function (info, fallbackUrl = '') {
+    const card = $('#tgInspectCard');
+    if (!card) return _origRenderInspectedCard(info, fallbackUrl);
+    if (!info) {
+      card.hidden = true;
+      card.innerHTML = '';
+      return;
+    }
+    const targetUrl = info.url || fallbackUrl || '';
+    const isPlaylist =
+      info.kind === 'playlist' || info.type === 'playlist' || (Array.isArray(info.tracks) && info.tracks.length > 1);
+    const platformId = info.platform?.id || 'youtube';
+    const rawTracks =
+      Array.isArray(info.tracks) && info.tracks.length
+        ? info.tracks
+        : [
+            {
+              id: info.id || `url-${Date.now().toString(36)}`,
+              title: info.title || 'Трек по ссылке',
+              artist: info.artist || info.uploader || info.platform?.label || 'Telegram',
+              duration: info.duration || 0,
+              thumb: info.thumb || info.thumbUrl || '',
+              url: targetUrl,
+              source: platformId,
+            },
+          ];
+    const normTracks = rawTracks.map((tr) => normalizeInspectedTrack(tr, platformId));
+    const singleTrack = normTracks[0];
+    const coverImg = info.thumb || info.thumbUrl || singleTrack?.cover || '';
+    const badgeLabel = info.platform?.label || (isPlaylist ? 'Плейлист' : 'Трек');
+    const title = info.title || singleTrack?.title || 'Трек по ссылке';
+    const subText = isPlaylist
+      ? `${info.uploader || badgeLabel} · ${pluralTracks(info.totalCount || normTracks.length)}`
+      : `${info.artist || info.uploader || badgeLabel}${singleTrack?.duration ? ` · ${fmtDur(singleTrack.duration)}` : ''}`;
+
+    const isFavSingle = singleTrack && isMiniFavorite(singleTrack.catalogId || singleTrack.id);
+    const isDoneSingle = singleTrack && isTrackDownloadedV11(singleTrack);
+
+    card.hidden = false;
+    card.innerHTML = `
+      <div class="tg-inspect-top">
+        <div class="tg-inspect-cover">
+          ${coverImg ? `<img src="${esc(coverImg)}" alt="">` : '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>'}
+        </div>
+        <div class="tg-inspect-meta">
+          <span class="tg-platform-badge">${esc(badgeLabel)}</span>
+          <b>${esc(title)}</b>
+          <small>${esc(subText)}</small>
+        </div>
+      </div>
+      <div class="tg-inspect-actions">
+        ${
+          isPlaylist
+            ? `
+          <button type="button" class="tg-primary-cta" id="tgInspectBatchBtn">↓ Скачать (${Math.min(10, normTracks.length)})</button>
+          <button type="button" class="tg-soft-btn" id="tgInspectSavePlBtn">+ В медиатеку</button>
+        `
+            : `
+          <button type="button" class="tg-primary-cta" id="tgInspectDlOneBtn">${isDoneSingle ? '✓ Отправлено · Ещё раз' : '↓ Скачать MP3 в чат'}</button>
+          <button type="button" class="tg-soft-btn ${isFavSingle ? 'is-fav' : ''}" id="tgInspectFavBtn">${isFavSingle ? '♥ В любимых' : '♡ В любимые'}</button>
+        `
+        }
+      </div>
+      ${
+        isPlaylist
+          ? `<div class="tg-inspect-tracks-wrap"><div class="tg-inspect-tracks-scroll" id="tgInspectTracksScroll"></div></div>`
+          : ''
+      }
+    `;
+
+    if (isPlaylist) {
+      const listHost = card.querySelector('#tgInspectTracksScroll');
+      if (listHost) renderTrackRows(listHost, normTracks.slice(0, 40));
+      const batchBtn = card.querySelector('#tgInspectBatchBtn');
+      if (batchBtn) {
+        batchBtn.onclick = async () => {
+          batchBtn.disabled = true;
+          try {
+            if (state.apiLive) {
+              const r = await apiFetch('/api/download-batch', {
+                method: 'POST',
+                body: { title, tracks: normTracks.slice(0, 10) },
+              });
+              toast(r?.ok ? '⏳ Плейлист отправляется в чат!' : 'Ошибка отправки');
+            } else {
+              openBotDeepLink(`u_${encodeBase64Url(targetUrl)}`);
+            }
+          } catch (err) {
+            toast(err?.message || 'Ошибка скачивания');
+          } finally {
+            batchBtn.disabled = false;
+          }
+        };
+      }
+      const savePlBtn = card.querySelector('#tgInspectSavePlBtn');
+      if (savePlBtn) {
+        savePlBtn.onclick = async () => {
+          if (!state.apiLive) {
+            openBotDeepLink(`u_${encodeBase64Url(targetUrl)}`);
+            return;
+          }
+          savePlBtn.disabled = true;
+          try {
+            const r = await apiFetch('/api/playlists', {
+              method: 'POST',
+              body: { name: title.slice(0, 50), tracks: normTracks.slice(0, 50) },
+            });
+            if (r?.playlists) {
+              state.botPlaylists = r.playlists;
+              saveJson(k('botPlaylists'), state.botPlaylists);
+              renderLibraryTab();
+              toast(`✅ Плейлист «${title.slice(0, 24)}» сохранён!`);
+            }
+          } catch (err) {
+            toast(err?.message || 'Не удалось сохранить плейлист');
+          } finally {
+            savePlBtn.disabled = false;
+          }
+        };
+      }
+    } else if (singleTrack) {
+      const dlOne = card.querySelector('#tgInspectDlOneBtn');
+      if (dlOne) {
+        dlOne.onclick = async () => {
+          dlOne.disabled = true;
+          dlOne.textContent = '⏳ Скачиваю…';
+          try {
+            await downloadTrackToTelegram(singleTrack);
+            dlOne.textContent = '✓ Отправлено в чат';
+          } catch {
+            dlOne.textContent = '↓ Скачать MP3 в чат';
+          } finally {
+            dlOne.disabled = false;
+          }
+        };
+      }
+      const favBtn = card.querySelector('#tgInspectFavBtn');
+      if (favBtn) {
+        favBtn.onclick = () => {
+          toggleFavorite(singleTrack);
+          const nowFav = isMiniFavorite(singleTrack.catalogId || singleTrack.id);
+          favBtn.classList.toggle('is-fav', nowFav);
+          favBtn.textContent = nowFav ? '♥ В любимых' : '♡ В любимые';
+        };
+      }
+    }
+  };
+
+  runLinkInspect = async function (rawUrl) {
+    const cleanUrl = String(rawUrl || '').trim();
+    if (!cleanUrl) return;
+    if ($('#tgDiscoverIdle')) $('#tgDiscoverIdle').hidden = true;
+    if ($('#tgSearchBlock')) $('#tgSearchBlock').hidden = true;
+
+    const card = $('#tgInspectCard');
+    if (card) {
+      card.hidden = false;
+      card.innerHTML = `<div class="tg-empty-card">⏳ Определяю трек или плейлист…</div>`;
+    }
+
+    if (!state.apiLive) {
+      const ok = await probeLiveApi();
+      state.apiLive = ok;
+      if (ok && $('#tgConnPill')) {
+        $('#tgConnPill').textContent = '● Live + Shazam';
+        $('#tgConnPill').classList.add('is-live');
+      }
+    }
+    if (state.apiLive) {
+      try {
+        const res = await apiFetch('/api/inspect-url', { method: 'POST', body: { url: cleanUrl }, timeoutMs: 32000 });
+        if (res?.info) {
+          renderInspectedCard(res.info, cleanUrl);
+          return;
+        }
+      } catch {}
+    }
+
+    const fb = await clientYoutubeOembedFallback(cleanUrl);
+    if (fb) {
+      renderInspectedCard(fb, cleanUrl);
+      return;
+    }
+
+    renderInspectedCard(
+      {
+        kind: 'track',
+        platform: { id: 'web', label: 'Ссылка' },
+        title: 'Скачать через @StevsMedia_bot',
+        artist: cleanUrl,
+        url: cleanUrl,
+      },
+      cleanUrl
+    );
+  };
+
+  const _origRenderLibraryTab = renderLibraryTab;
+  renderLibraryTab = function () {
+    _origRenderLibraryTab();
+    const sec = $('#tgEcoPlaylistsSection');
+    const list = $('#tgEcoPlList');
+    if (!sec || !list) return;
+    if (state.libFilter !== 'all') return;
+
+    const botPls = Array.isArray(state.botPlaylists) ? state.botPlaylists : [];
+    const cloudPls = Array.isArray(state.cloudPlaylists) ? state.cloudPlaylists : [];
+    if (!botPls.length && !cloudPls.length) {
+      sec.hidden = true;
+      return;
+    }
+
+    sec.hidden = false;
+    list.innerHTML = '';
+
+    botPls.forEach((pl) => {
+      const tracks = Array.isArray(pl.tracks) ? pl.tracks : [];
+      const firstCover = tracks.find((x) => x.thumbUrl || x.cover)?.thumbUrl || tracks.find((x) => x.cover)?.cover || '';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tg-pl-card';
+      btn.innerHTML = `
+        <span class="tg-pl-thumb" style="${firstCover ? `background-image:url('${esc(firstCover)}');background-size:cover;background-position:center;` : ''}">${firstCover ? '' : '♫'}</span>
+        <span class="tg-pl-meta">
+          <b>${esc(pl.name || 'Плейлист')}</b>
+          <small>${esc(pluralTracks(tracks.length))}</small>
+        </span>
+        <span class="tg-pl-pill-badge">Telegram</span>
+      `;
+      btn.onclick = () => {
+        const mapped = tracks.map((x) => ({
+          id: x.id || x.catalogId || x.audioId || `bpl-${Math.random().toString(36).slice(2, 8)}`,
+          catalogId: x.catalogId || '',
+          title: x.title || 'Трек',
+          artist: x.artist || 'StevsMedia',
+          duration: Number(x.duration) || 0,
+          cover: x.thumbUrl || x.cover || '',
+          thumbUrl: x.thumbUrl || x.cover || '',
+          url: x.url || '',
+          source: x.source || 'telegram',
+          audioId: x.audioId || '',
+        }));
+        openLibCollection('bot_playlist', { id: pl.id, name: pl.name, tracks: mapped });
+      };
+      list.appendChild(btn);
+    });
+
+    cloudPls.forEach((cp) => {
+      const tracks = (cp.trackIds || []).map((id) => CATALOG_BY_ID.get(id)).filter(Boolean);
+      const cover = tracks.find((t) => t.cover)?.cover || '';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tg-pl-card';
+      btn.innerHTML = `
+        <span class="tg-pl-thumb" style="${cover ? `background-image:url('${esc(cover)}');background-size:cover;background-position:center;` : ''}">${cover ? '' : '☁️'}</span>
+        <span class="tg-pl-meta">
+          <b>${esc(cp.name || 'Плейлист')}</b>
+          <small>${esc(pluralTracks(tracks.length))}</small>
+        </span>
+        <span class="tg-chevron">›</span>
+      `;
+      btn.onclick = () => openLibCollection('cloud_playlist', { ...cp, tracks });
+      list.appendChild(btn);
+    });
+  };
+
+  const _origOpenLibCollection = openLibCollection;
+  openLibCollection = function (kind, plObj = null) {
+    if (kind === 'bot_playlist' && plObj) {
+      state.activeLibDetail = { kind, plObj };
+      const ov = $('#tgLibOverview');
+      const det = $('#tgLibDetail');
+      if (ov) ov.hidden = true;
+      if (det) det.hidden = false;
+      if ($('#tgLibDetailTitle')) $('#tgLibDetailTitle').textContent = plObj.name || 'Плейлист';
+      const sendAllBtn = $('#tgLibDetailSendAll');
+      if (sendAllBtn) {
+        sendAllBtn.hidden = !(plObj.tracks || []).length;
+        sendAllBtn.onclick = async () => {
+          if (!state.apiLive) {
+            toast('Дождись подключения live-бота');
+            return;
+          }
+          sendAllBtn.disabled = true;
+          try {
+            await apiFetch('/api/playlists/send', { method: 'POST', body: { playlistId: plObj.id } });
+            toast('⏳ Отправляю плейлист в чат Telegram!');
+          } catch {
+            toast('Не удалось отправить плейлист');
+          } finally {
+            sendAllBtn.disabled = false;
+          }
+        };
+      }
+      renderTrackRows($('#tgLibDetailList'), plObj.tracks || [], 'Плейлист пока пуст.');
+      return;
+    }
+    return _origOpenLibCollection(kind, plObj);
+  };
+
+  async function pullSupabaseCloudLibrary() {
+    const sess = state.supabaseSession;
+    if (!sess?.access_token || !sess?.user?.id) return false;
+    try {
+      const r = await fetch(
+        `${SB_URL}/rest/v1/user_library?user_id=eq.${encodeURIComponent(sess.user.id)}&select=data,updated_at`,
+        { headers: { apikey: SB_ANON, Authorization: `Bearer ${sess.access_token}` } }
+      );
+      if (!r.ok) return false;
+      const rows = await r.json().catch(() => []);
+      const row = Array.isArray(rows) ? rows[0] : null;
+      const data = row?.data;
+      if (!data) return false;
+      if (Array.isArray(data.favorites)) state.cloudFavorites = data.favorites;
+      const playlists = Array.isArray(data.playlists) ? data.playlists : [];
+      const meta = playlists.find((p) => p?.id === '__sync_meta__' || p?.kind === '__sync_meta__');
+      state.cloudPlaylists = playlists.filter((p) => p?.id !== '__sync_meta__' && p?.kind !== '__sync_meta__');
+      if (meta?.botApiUrl && /^https?:\/\//i.test(meta.botApiUrl)) {
+        state.cloudBotApiUrl = meta.botApiUrl.replace(/\/+$/, '');
+        saveJson(k('cloudBotApiUrl'), state.cloudBotApiUrl);
+        if (!state.apiLive) {
+          void probeLiveApi().then((ok) => {
+            if (ok) {
+              state.apiLive = true;
+              if ($('#tgConnPill')) {
+                $('#tgConnPill').textContent = '● Live + Shazam';
+                $('#tgConnPill').classList.add('is-live');
+              }
+              void loadServerProfile();
+            }
+          });
+        }
+      }
+      if (Array.isArray(meta?.telegramDownloads) && meta.telegramDownloads.length) {
+        const mergedMap = new Map();
+        [...meta.telegramDownloads, ...(state.telegramDownloads || [])].forEach((d) => {
+          const key = d?.catalogId || d?.id;
+          if (key && !mergedMap.has(key)) mergedMap.set(key, d);
+        });
+        state.telegramDownloads = [...mergedMap.values()].slice(0, 200);
+        saveJson(k('tgDownloads'), state.telegramDownloads);
+      }
+      refreshAllViews();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function renderAuthModalState() {
+    const loggedIn = Boolean(state.cloudEmail || state.supabaseSession?.user?.email);
+    const outBox = $('#tgModalLoggedOutBody');
+    const inBox = $('#tgModalLinkedBody');
+    if (outBox) outBox.hidden = loggedIn;
+    if (inBox) inBox.hidden = !loggedIn;
+    if (loggedIn && $('#tgModalLinkedEmail')) {
+      $('#tgModalLinkedEmail').textContent = state.cloudEmail || state.supabaseSession?.user?.email || '';
+    }
+    if ($('#tgCloudSignedOutBox')) $('#tgCloudSignedOutBox').hidden = loggedIn;
+    if ($('#tgCloudSignedInBox')) $('#tgCloudSignedInBox').hidden = !loggedIn;
+    if (loggedIn && $('#tgCloudLinkedEmail')) {
+      $('#tgCloudLinkedEmail').textContent = state.cloudEmail || state.supabaseSession?.user?.email || '';
+    }
+    const statusEl = $('#tgModalAuthStatus');
+    if (statusEl) statusEl.textContent = '';
+
+    const mode = state.authModalMode || 'signin';
+    $$('[data-modal-auth]').forEach((b) => b.classList.toggle('selected', b.dataset.modalAuth === mode));
+    const pwForm = $('#tgModalAuthForm');
+    const otpBox = $('#tgModalOtpBox');
+    const pwInput = $('#tgModalPassword');
+    const submitBtn = $('#tgModalAuthSubmit');
+    if (mode === 'otp') {
+      if (pwForm) pwForm.hidden = true;
+      if (otpBox) otpBox.hidden = false;
+    } else {
+      if (pwForm) pwForm.hidden = false;
+      if (otpBox) otpBox.hidden = true;
+      if (pwInput) pwInput.setAttribute('autocomplete', mode === 'signup' ? 'new-password' : 'current-password');
+      if (submitBtn) submitBtn.textContent = mode === 'signup' ? 'Создать аккаунт' : 'Войти';
+    }
+  }
+
+  function openAuthModal(defaultMode = 'signin') {
+    const modal = $('#tgAuthModal');
+    if (!modal) return;
+    closeSettingsSheet();
+    state.authModalMode = defaultMode;
+    renderAuthModalState();
+    modal.hidden = false;
+  }
+
+  function closeAuthModal() {
+    const modal = $('#tgAuthModal');
+    if (modal) modal.hidden = true;
+  }
+
+  function startOAuthProvider(provider) {
+    const redirectTo = `${location.origin}${location.pathname}`;
+    const url = `${SB_URL}/auth/v1/authorize?provider=${encodeURIComponent(provider)}&redirect_to=${encodeURIComponent(redirectTo)}`;
+    if (tg?.openLink) {
+      tg.openLink(url);
+      toast(provider === 'google' ? 'Открой окно входа Google…' : 'Открой окно входа Apple…');
+    } else {
+      window.open(url, '_blank', 'noopener');
+    }
+  }
+
+  async function consumeMiniSupabaseHash() {
+    const rawHash = (location.hash || '').replace(/^#/, '');
+    if (!rawHash.includes('access_token=')) return;
+    const hp = new URLSearchParams(rawHash);
+    const accessToken = hp.get('access_token');
+    if (!accessToken) return;
+    try { history.replaceState(null, '', location.pathname + location.search); } catch {}
+    try {
+      const r = await fetch(`${SB_URL}/auth/v1/user`, { headers: { apikey: SB_ANON, Authorization: `Bearer ${accessToken}` } });
+      if (!r.ok) return;
+      const user = await r.json().catch(() => null);
+      if (!user?.email) return;
+      state.supabaseSession = { access_token: accessToken, refresh_token: hp.get('refresh_token') || '', user };
+      state.cloudEmail = user.email;
+      saveJson(k('sbSession'), state.supabaseSession);
+      saveJson(k('cloudEmail'), state.cloudEmail);
+      await pullSupabaseCloudLibrary();
+      refreshAllViews();
+      toast(`✅ Вход выполнен: ${user.email}`);
+    } catch {}
+  }
+
+  function bindAuthModalAndSettingsEnhancements() {
+    const cardBtn = $('#tgConnectCardBtn');
+    if (cardBtn) cardBtn.onclick = () => openAuthModal('signin');
+    const closeBtn = $('#tgAuthModalClose');
+    if (closeBtn) closeBtn.onclick = closeAuthModal;
+    $('#tgAuthModal')?.addEventListener('click', (e) => {
+      if (e.target?.id === 'tgAuthModal') closeAuthModal();
+    });
+
+    $$('[data-modal-auth]').forEach((btn) => {
+      btn.onclick = () => {
+        state.authModalMode = btn.dataset.modalAuth || 'signin';
+        renderAuthModalState();
+      };
+    });
+
+    $('#tgOAuthGoogleBtn')?.addEventListener('click', () => startOAuthProvider('google'));
+    $('#tgOAuthAppleBtn')?.addEventListener('click', () => startOAuthProvider('apple'));
+
+    $('#tgModalAuthForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = String($('#tgModalEmail')?.value || '').trim().toLowerCase();
+      const password = String($('#tgModalPassword')?.value || '');
+      const statusEl = $('#tgModalAuthStatus');
+      const submitBtn = $('#tgModalAuthSubmit');
+      if (!email || password.length < 6) {
+        if (statusEl) statusEl.textContent = 'Введи e-mail и пароль от 6 символов.';
+        return;
+      }
+      if (submitBtn) submitBtn.disabled = true;
+      if (statusEl) statusEl.textContent = 'Проверяю данные…';
+      try {
+        const isSignup = state.authModalMode === 'signup';
+        if (state.apiLive && INIT_DATA) {
+          const ep = isSignup ? '/api/auth/signup-password' : '/api/auth/login-password';
+          const res = await apiFetch(ep, { method: 'POST', body: { email, password } });
+          if (res?.email) {
+            state.cloudEmail = res.email;
+            state.cloudFavorites = res.cloudFavorites || [];
+            state.cloudPlaylists = res.cloudPlaylists || [];
+            saveJson(k('cloudEmail'), state.cloudEmail);
+            await loadServerProfile();
+            renderAuthModalState();
+            refreshAllViews();
+            closeAuthModal();
+            toast(`✅ Вход выполнен: ${res.email}`);
+            return;
+          }
+          if (res?.needsVerify) {
+            if (statusEl) statusEl.textContent = 'Письмо с подтверждением отправлено на почту!';
+            return;
+          }
+        }
+        const sbUrl = isSignup ? `${SB_URL}/auth/v1/signup` : `${SB_URL}/auth/v1/token?grant_type=password`;
+        const sbRes = await fetch(sbUrl, {
+          method: 'POST',
+          headers: { apikey: SB_ANON, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password }),
+        });
+        const sbJson = await sbRes.json().catch(() => ({}));
+        if (!sbRes.ok) throw new Error(sbJson?.msg || sbJson?.error_description || sbJson?.message || 'Ошибка авторизации');
+        if (!sbJson?.access_token) {
+          if (statusEl) statusEl.textContent = 'Проверь почту для подтверждения регистрации.';
+          return;
+        }
+        state.supabaseSession = sbJson;
+        state.cloudEmail = sbJson.user?.email || email;
+        saveJson(k('sbSession'), state.supabaseSession);
+        saveJson(k('cloudEmail'), state.cloudEmail);
+        await pullSupabaseCloudLibrary();
+        renderAuthModalState();
+        refreshAllViews();
+        closeAuthModal();
+        toast(`✅ Вход выполнен: ${state.cloudEmail}`);
+      } catch (err) {
+        if (statusEl) statusEl.textContent = err?.message || 'Не удалось войти.';
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+      }
+    });
+
+    let modalOtpPendingEmail = '';
+    $('#tgModalSendOtpBtn')?.addEventListener('click', async () => {
+      const email = String($('#tgModalOtpEmail')?.value || '').trim().toLowerCase();
+      const statusEl = $('#tgModalAuthStatus');
+      if (!email || !email.includes('@')) {
+        if (statusEl) statusEl.textContent = 'Укажи корректный Gmail / e-mail.';
+        return;
+      }
+      if (statusEl) statusEl.textContent = 'Отправляю код на почту…';
+      try {
+        if (state.apiLive && INIT_DATA) {
+          await apiFetch('/api/auth/send-otp', { method: 'POST', body: { email } });
+        } else {
+          const r = await fetch(`${SB_URL}/auth/v1/otp`, {
+            method: 'POST',
+            headers: { apikey: SB_ANON, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, create_user: true }),
+          });
+          if (!r.ok) throw new Error('Не удалось отправить код на почту');
+        }
+        modalOtpPendingEmail = email;
+        if (statusEl) statusEl.textContent = `✉️ Код отправлен на ${email}. Введи 6 цифр ниже:`;
+      } catch (err) {
+        if (statusEl) statusEl.textContent = err?.message || 'Ошибка отправки кода.';
+      }
+    });
+
+    $('#tgModalVerifyOtpBtn')?.addEventListener('click', async () => {
+      const code = String($('#tgModalOtpCode')?.value || '').replace(/\s+/g, '').trim();
+      const email = modalOtpPendingEmail || String($('#tgModalOtpEmail')?.value || '').trim().toLowerCase();
+      const statusEl = $('#tgModalAuthStatus');
+      if (!email || code.length < 6) {
+        if (statusEl) statusEl.textContent = 'Введи почту и 6-значный код из письма.';
+        return;
+      }
+      if (statusEl) statusEl.textContent = 'Проверяю код…';
+      try {
+        if (state.apiLive && INIT_DATA) {
+          const res = await apiFetch('/api/auth/verify-otp', { method: 'POST', body: { email, code } });
+          state.cloudEmail = res?.email || email;
+          state.cloudFavorites = res?.cloudFavorites || [];
+          state.cloudPlaylists = res?.cloudPlaylists || [];
+        } else {
+          const r = await fetch(`${SB_URL}/auth/v1/verify`, {
+            method: 'POST',
+            headers: { apikey: SB_ANON, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, token: code, type: 'email' }),
+          });
+          const sbJson = await r.json().catch(() => ({}));
+          if (!r.ok || !sbJson?.access_token) throw new Error(sbJson?.msg || 'Код не подошёл');
+          state.supabaseSession = sbJson;
+          state.cloudEmail = sbJson.user?.email || email;
+          saveJson(k('sbSession'), state.supabaseSession);
+          await pullSupabaseCloudLibrary();
+        }
+        saveJson(k('cloudEmail'), state.cloudEmail);
+        if (state.apiLive) await loadServerProfile();
+        renderAuthModalState();
+        refreshAllViews();
+        closeAuthModal();
+        toast(`✅ Аккаунт подключён: ${state.cloudEmail}`);
+      } catch (err) {
+        if (statusEl) statusEl.textContent = err?.message || 'Неверный или просроченный код.';
+      }
+    });
+
+    const handleLogout = async () => {
+      if (state.apiLive && INIT_DATA) await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+      state.cloudEmail = null;
+      state.supabaseSession = null;
+      state.cloudFavorites = [];
+      state.cloudPlaylists = [];
+      saveJson(k('cloudEmail'), null);
+      saveJson(k('sbSession'), null);
+      renderAuthModalState();
+      refreshAllViews();
+      closeAuthModal();
+      toast('Выход выполнен');
+    };
+    $('#tgModalLogoutBtn')?.addEventListener('click', handleLogout);
+    const oldLogout = $('#tgCloudLogoutBtn');
+    if (oldLogout) oldLogout.onclick = handleLogout;
+
+    const loggedOutSettingsBox = $('#tgCloudSignedOutBox');
+    if (loggedOutSettingsBox && !$('#tgSettingsOpenAuthBtn')) {
+      const ctaRow = document.createElement('div');
+      ctaRow.className = 'tg-settings-auth-cta-row';
+      ctaRow.id = 'tgSettingsAuthCtaRow';
+      ctaRow.innerHTML = `
+        <span class="tg-setting-desc">Google / Gmail, Apple или пароль</span>
+        <button type="button" class="tg-primary-cta" id="tgSettingsOpenAuthBtn">Войти</button>
+      `;
+      loggedOutSettingsBox.appendChild(ctaRow);
+      $('#tgSettingsOpenAuthBtn')?.addEventListener('click', () => {
+        closeSettingsSheet();
+        openAuthModal('signin');
+      });
+    }
+  }
+
+  const _origLoadServerProfile = loadServerProfile;
+  loadServerProfile = async function () {
+    const res = await _origLoadServerProfile();
+    if (state.apiLive) {
+      try {
+        const me = await apiFetch('/api/me');
+        if (Array.isArray(me?.playlists)) {
+          state.botPlaylists = me.playlists;
+          saveJson(k('botPlaylists'), state.botPlaylists);
+        }
+        if (Array.isArray(me?.telegramDownloads)) {
+          state.telegramDownloads = me.telegramDownloads;
+          saveJson(k('tgDownloads'), state.telegramDownloads);
+        }
+        if (Array.isArray(me?.miniFavorites)) {
+          state.miniFavorites = me.miniFavorites;
+          saveJson(k('miniFavorites'), state.miniFavorites);
+        }
+        if (Array.isArray(me?.recentPlayed)) {
+          state.recentPlayed = me.recentPlayed;
+          saveJson(k('recentPlayed'), state.recentPlayed);
+        }
+        refreshAllViews();
+      } catch {}
+    }
+    return res;
+  };
+
+  const _origConnectSse = connectSse;
+  connectSse = function () {
+    _origConnectSse();
+    if (state.sse && !state.sse.__v11Bound) {
+      state.sse.__v11Bound = true;
+      state.sse.addEventListener('library_updated', () => {
+        void loadServerProfile();
+      });
+    }
+  };
+
+  function resetViewportHorizontalScroll() {
+    try {
+      document.documentElement.scrollLeft = 0;
+      document.body.scrollLeft = 0;
+      if ($('#tgShell')) $('#tgShell').scrollLeft = 0;
+      if ($('#tgMain')) $('#tgMain').scrollLeft = 0;
+    } catch {}
+  }
+
+  const _origSwitchTab = switchTab;
+  switchTab = function (tab) {
+    const r = _origSwitchTab(tab);
+    resetViewportHorizontalScroll();
+    return r;
+  };
+
+  async function bootV11() {
+    await consumeMiniSupabaseHash();
+    await boot();
+    bindAuthModalAndSettingsEnhancements();
+    resetViewportHorizontalScroll();
+    void pullSupabaseCloudLibrary();
+    setInterval(() => {
+      if (!state.apiLive) {
+        void probeLiveApi().then((ok) => {
+          if (ok) {
+            state.apiLive = true;
+            if ($('#tgConnPill')) {
+              $('#tgConnPill').textContent = '● Live + Shazam';
+              $('#tgConnPill').classList.add('is-live');
+            }
+            void loadServerProfile();
+            connectSse();
+          }
+        });
+      }
+    }, 12000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        if (!state.apiLive) {
+          void probeLiveApi().then((ok) => {
+            if (ok) {
+              state.apiLive = true;
+              if ($('#tgConnPill')) {
+                $('#tgConnPill').textContent = '● Live + Shazam';
+                $('#tgConnPill').classList.add('is-live');
+              }
+              void loadServerProfile();
+            }
+          });
+        } else {
+          void loadServerProfile();
+        }
+      }
+    });
+  }
+
+  void bootV11();
 })();

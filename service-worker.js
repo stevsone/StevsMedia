@@ -1,4 +1,4 @@
-const CACHE = 'stevsmedia-shell-v173';
+const CACHE = 'stevsmedia-shell-v174';
 const FILES = [
   './',
   './index.html',
