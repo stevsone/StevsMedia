@@ -70,19 +70,19 @@ for (const rel of CORE_FILES) {
 // 2. Build web/index.html from root index.html + inject web-platform.css & web-platform.js
 let html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
 if (html.includes('web-platform.css')) {
-  html = html.replace(/<link\b[^>]*web-platform\.css[^>]*>/, '  <link rel="stylesheet" href="./web-platform.css?v=174">');
+  html = html.replace(/<link\b[^>]*web-platform\.css[^>]*>/, '  <link rel="stylesheet" href="./web-platform.css?v=175">');
 } else {
   html = html.replace(
     '</head>',
-    '  <link rel="stylesheet" href="./web-platform.css?v=174">\n</head>'
+    '  <link rel="stylesheet" href="./web-platform.css?v=175">\n</head>'
   );
 }
 if (html.includes('web-platform.js')) {
-  html = html.replace(/<script\b[^>]*web-platform\.js[^>]*><\/script>/, '  <script src="./web-platform.js?v=174"></script>');
+  html = html.replace(/<script\b[^>]*web-platform\.js[^>]*><\/script>/, '  <script src="./web-platform.js?v=175"></script>');
 } else {
   html = html.replace(
     '</body>',
-    '  <script src="./web-platform.js?v=174"></script>\n</body>'
+    '  <script src="./web-platform.js?v=175"></script>\n</body>'
   );
 }
 fs.writeFileSync(path.join(webDir, 'index.html'), html, 'utf8');

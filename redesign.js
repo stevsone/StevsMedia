@@ -20,16 +20,84 @@
   const THEME_KEY = 'stevsmedia-theme-v2';
   const GLASS_KEY = 'stevsmedia-glass-v2';
   const VALID_ACCENTS = ['#e11d48', '#8b5cf6', '#38bdf8', '#10b981', '#f59e0b', '#f97316', '#e4e6eb'];
+  let currentRawAccent = '#e11d48';
+
+  function parseHexRgb(hex) {
+    const clean = String(hex || '').replace('#', '').trim();
+    if (!/^[0-9a-f]{6}$/i.test(clean)) return { r: 225, g: 29, b: 72 };
+    return {
+      r: parseInt(clean.slice(0, 2), 16),
+      g: parseInt(clean.slice(2, 4), 16),
+      b: parseInt(clean.slice(4, 6), 16),
+    };
+  }
+
+  function relLuminance({ r, g, b }) {
+    const lin = [r, g, b].map(v => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+  }
+
+  function toHex({ r, g, b }) {
+    const ch = n => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+    return `#${ch(r)}${ch(g)}${ch(b)}`;
+  }
+
+  function resolveAccentTokens(rawHex, mode) {
+    const rgb = parseHexRgb(rawHex);
+    const L = relLuminance(rgb);
+    const spread = Math.max(rgb.r, rgb.g, rgb.b) - Math.min(rgb.r, rgb.g, rgb.b);
+    if (mode === 'light') {
+      let uiHex = rawHex;
+      let uiRgb = rgb;
+      // If light/platinum or overly bright accent is selected on light theme, ensure >= 4.5:1 WCAG AA vs white
+      if (spread < 38 && L > 0.36) {
+        uiHex = '#334155';
+        uiRgb = { r: 51, g: 65, b: 85 };
+      } else if (L > 0.22) {
+        let factor = 0.85;
+        while (factor > 0.18) {
+          const candidate = { r: rgb.r * factor, g: rgb.g * factor, b: rgb.b * factor };
+          if ((1.05) / (relLuminance(candidate) + 0.05) >= 4.6) {
+            uiRgb = candidate;
+            uiHex = toHex(candidate);
+            break;
+          }
+          factor -= 0.05;
+        }
+      }
+      return {
+        uiAccent: uiHex,
+        soft: `rgba(${Math.round(uiRgb.r)}, ${Math.round(uiRgb.g)}, ${Math.round(uiRgb.b)}, 0.14)`,
+        glow: `rgba(${Math.round(uiRgb.r)}, ${Math.round(uiRgb.g)}, ${Math.round(uiRgb.b)}, 0.28)`,
+        onAccent: '#ffffff',
+      };
+    }
+    return {
+      uiAccent: rawHex,
+      soft: `${rawHex}38`,
+      glow: `${rawHex}88`,
+      onAccent: L > 0.45 ? '#0b0d14' : '#ffffff',
+    };
+  }
 
   function applyAccentV2(hex, persist = true) {
     const clean = String(hex || '').trim().toLowerCase();
     const color = /^#[0-9a-f]{6}$/.test(clean) ? clean : '#e11d48';
+    currentRawAccent = color;
+    const mode = document.body.dataset.themeMode || 'midnight';
+    const tokens = resolveAccentTokens(color, mode);
     const root = document.documentElement;
-    root.style.setProperty('--sm-accent', color);
-    root.style.setProperty('--sm-accent-soft', `${color}38`);
-    root.style.setProperty('--sm-accent-glow', `${color}88`);
-    root.style.setProperty('--accent', color);
-    root.style.setProperty('--lime', color);
+    root.style.setProperty('--sm-accent-raw', color);
+    root.style.setProperty('--sm-accent', tokens.uiAccent);
+    root.style.setProperty('--sm-accent-on-light', tokens.uiAccent);
+    root.style.setProperty('--sm-accent-soft', tokens.soft);
+    root.style.setProperty('--sm-accent-glow', tokens.glow);
+    root.style.setProperty('--sm-accent-on', tokens.onAccent);
+    root.style.setProperty('--accent', tokens.uiAccent);
+    root.style.setProperty('--lime', tokens.uiAccent);
     $$('[data-accent]').forEach(btn => {
       const active = String(btn.dataset.accent || '').toLowerCase() === color;
       btn.classList.toggle('selected', active);
@@ -38,7 +106,7 @@
     if (persist) {
       try { localStorage.setItem(ACCENT_KEY, color); } catch {}
     }
-    window.dispatchEvent(new CustomEvent('stevsmedia:accent-change', { detail: { color } }));
+    window.dispatchEvent(new CustomEvent('stevsmedia:accent-change', { detail: { color, uiColor: tokens.uiAccent, mode } }));
     window.dispatchEvent(new CustomEvent('stevsmedia:playback-ui'));
     return color;
   }
@@ -55,6 +123,7 @@
     if (persist) {
       try { localStorage.setItem(THEME_KEY, m); } catch {}
     }
+    applyAccentV2(currentRawAccent, false);
     window.dispatchEvent(new CustomEvent('stevsmedia:theme-change', { detail: { mode: m } }));
     return m;
   }
@@ -71,7 +140,8 @@
   }
 
   window.stevsThemeApi = {
-    getAccent: () => getComputedStyle(document.documentElement).getPropertyValue('--sm-accent').trim() || '#e11d48',
+    getAccent: () => currentRawAccent || getComputedStyle(document.documentElement).getPropertyValue('--sm-accent-raw').trim() || '#e11d48',
+    getUiAccent: () => getComputedStyle(document.documentElement).getPropertyValue('--sm-accent').trim() || '#e11d48',
     getTheme: () => document.body.dataset.themeMode || 'midnight',
     getGlass: () => !document.body.classList.contains('no-glass'),
     applyAccent: applyAccentV2,
