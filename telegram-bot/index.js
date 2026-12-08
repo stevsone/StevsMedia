@@ -118,6 +118,7 @@ const recentCallbacks = new Map(); // key -> timestamp
 const inFlightMessages = new Set();
 const recentChatCommands = new Map(); // chatId:text -> timestamp
 const activeBatchByChat = new Set();
+const cancelledBatchByChat = new Set();
 const activeTrackDelivery = new Set(); // chatId:sig
 
 function markUpdateProcessed(updateId) {
@@ -158,7 +159,7 @@ fs.mkdirSync(AVATAR_CACHE_DIR, { recursive: true });
 
 function buildWebAppUrl(params = {}) {
   const u = new URL(config.webappUrl);
-  u.searchParams.set('v', '177');
+  u.searchParams.set('v', '178');
   if (liveApiUrl) u.searchParams.set('api', liveApiUrl);
   u.searchParams.set('bot', config.botUsername);
   for (const [k, v] of Object.entries(params)) {
@@ -755,21 +756,58 @@ async function deliverExternalUrl(chatId, tgId, urlOrSearch, fallbackMeta = {}, 
 // ---------------------------------------------------------------------------
 // Search, URL Handling & Clean Downloader-First Menus
 // ---------------------------------------------------------------------------
-async function renderSearchResults(chatId, query, source = 'yt', editMsgId = null) {
+function prepareTrackDeliveryMeta(tr = {}, fallbackPlatform = '') {
+  const title = tr.overrideTitle || tr.title || '';
+  const artist = tr.overrideArtist || tr.artist || '';
+  const source = tr.source || '';
+  const platformLabel =
+    tr.platformLabel ||
+    (source === 'spotify'
+      ? 'Spotify'
+      : source === 'apple_music'
+        ? 'Apple Music'
+        : source === 'yandex'
+          ? 'Яндекс Музыка'
+          : fallbackPlatform || '');
+  const rawUrl = String(tr.url || '').trim();
+  const resolvedSearchQuery =
+    tr.searchQuery ||
+    (['spotify', 'apple_music', 'yandex'].includes(source) && artist && title ? `${artist} - ${title} audio` : '');
+  const thumb = tr.thumb || tr.thumbUrl || '';
+  const meta = {
+    overrideTitle: title || undefined,
+    overrideArtist: artist || undefined,
+    album: tr.album || '',
+    duration: Number(tr.duration) || 0,
+    thumb,
+    preferOriginalThumb: Boolean(tr.preferOriginalThumb || thumb),
+    searchQuery: resolvedSearchQuery,
+    originalUrl: tr.originalUrl || (rawUrl && /^https?:\/\//i.test(rawUrl) ? rawUrl : ''),
+    source: source || undefined,
+    platformLabel: platformLabel || undefined,
+  };
+  if (meta.originalUrl) meta.sourceKey = tr.sourceKey || normalizeSourceKey(meta.originalUrl);
+  const deliveryTarget =
+    meta.searchQuery && ['spotify', 'apple_music', 'yandex'].includes(source)
+      ? `ytsearch1:${meta.searchQuery}`
+      : rawUrl || (meta.searchQuery ? `ytsearch1:${meta.searchQuery}` : '');
+  return { deliveryTarget, meta };
+}
+
+async function renderSearchResults(chatId, query, source = 'sp', editMsgId = null) {
   const cleanQ = String(query || '').trim();
   if (!cleanQ) {
     await sendMessage(
       chatId,
-      '🔎 Напиши название трека или артиста (например: <code>Kordhell Murder</code>, <code>Gta QMIIR</code>, <code>BONES HDMI</code>) — или скинь ссылку с YouTube / YouTube Music / SoundCloud.'
+      '🔎 Напиши название трека или артиста (например: <code>Kordhell Murder</code>, <code>Gta QMIIR</code>, <code>BONES HDMI</code>) — или скинь ссылку Spotify / YouTube / SoundCloud / Apple Music / Яндекс Музыка.'
     );
     return;
   }
 
-  let activeSource = source;
+  let activeSource = source === 'all' ? 'sp' : source;
   let items = [];
 
   if (activeSource === 'auto') {
-    // Check StevsMedia catalog first for exact hits (e.g. Gta QMIIR / BONES), otherwise default straight to YouTube!
     const smHits = searchCatalog(cleanQ, 8);
     if (smHits.length > 0) {
       activeSource = 'sm';
@@ -782,7 +820,7 @@ async function renderSearchResults(chatId, query, source = 'yt', editMsgId = nul
         source: 'stevsmedia',
       }));
     } else {
-      activeSource = 'yt';
+      activeSource = 'sp';
     }
   } else if (activeSource === 'sm') {
     items = searchCatalog(cleanQ, 8).map((t) => ({
@@ -796,8 +834,10 @@ async function renderSearchResults(chatId, query, source = 'yt', editMsgId = nul
   }
 
   let statusId = editMsgId;
-  if (activeSource === 'yt' || activeSource === 'sc') {
-    const loadingText = `🔍 Ищу «<b>${escHtml(cleanQ)}</b>» в ${activeSource === 'sc' ? 'SoundCloud' : 'YouTube / YT Music'}…`;
+  if (activeSource === 'sp' || activeSource === 'yt' || activeSource === 'sc') {
+    const srcLabel =
+      activeSource === 'sp' ? 'Spotify' : activeSource === 'sc' ? 'SoundCloud' : 'YouTube / YT Music';
+    const loadingText = `🔍 Ищу «<b>${escHtml(cleanQ)}</b>» в ${srcLabel}…`;
     if (statusId) await editMessageText(chatId, statusId, loadingText);
     else {
       const m = await sendMessage(chatId, loadingText);
@@ -810,9 +850,14 @@ async function renderSearchResults(chatId, query, source = 'yt', editMsgId = nul
         id: t.id,
         title: t.title,
         artist: t.artist,
+        album: t.album || '',
         duration: t.duration,
         url: t.url,
+        searchQuery: t.searchQuery || '',
+        thumb: t.thumb || t.thumbUrl || '',
+        preferOriginalThumb: Boolean(t.preferOriginalThumb || t.thumb),
         source: t.source,
+        platformLabel: t.platformLabel || '',
       }));
     } catch (err) {
       const failText = `⚠️ Поиск временно недоступен: <code>${escHtml(err.message.slice(0, 180))}</code>`;
@@ -825,9 +870,11 @@ async function renderSearchResults(chatId, query, source = 'yt', editMsgId = nul
   const srcBadge =
     activeSource === 'sm'
       ? '💎 Каталог StevsMedia'
-      : activeSource === 'sc'
-        ? '🟠 SoundCloud'
-        : '🔴 YouTube / YT Music';
+      : activeSource === 'sp'
+        ? '🟢 Spotify (студийный поиск)'
+        : activeSource === 'sc'
+          ? '🟠 SoundCloud'
+          : '🔴 YouTube / YT Music';
 
   const keyboard = [];
   keyboard.push([webAppButton('⬇️ Открыть в Mini App', { tab: 'download', q: cleanQ, src: activeSource })]);
@@ -841,7 +888,10 @@ async function renderSearchResults(chatId, query, source = 'yt', editMsgId = nul
 
   const qTok = putCallbackPayload({ type: 'search_q', query: cleanQ });
   keyboard.push([
+    { text: activeSource === 'sp' ? '• 🟢 Spotify' : '🟢 Spotify', callback_data: `ss:sp:${qTok}` },
     { text: activeSource === 'yt' ? '• 🔴 YouTube' : '🔴 YouTube', callback_data: `ss:yt:${qTok}` },
+  ]);
+  keyboard.push([
     { text: activeSource === 'sc' ? '• 🟠 SoundCloud' : '🟠 SoundCloud', callback_data: `ss:sc:${qTok}` },
     { text: activeSource === 'sm' ? '• 💎 StevsMedia' : '💎 StevsMedia', callback_data: `ss:sm:${qTok}` },
   ]);
@@ -854,6 +904,74 @@ async function renderSearchResults(chatId, query, source = 'yt', editMsgId = nul
     await editMessageText(chatId, statusId, text, { reply_markup: { inline_keyboard: keyboard } });
   } else {
     await sendMessage(chatId, text, { reply_markup: { inline_keyboard: keyboard } });
+  }
+}
+
+async function renderExternalPlaylistPage(chatId, msgId, plTok, page = 0) {
+  const payload = getCallbackPayload(plTok);
+  const tracks = Array.isArray(payload?.tracks) ? payload.tracks : [];
+  if (!tracks.length) {
+    const expired = '⏳ Срок действия списка истёк — скинь ссылку на плейлист ещё раз.';
+    if (msgId) await editMessageText(chatId, msgId, expired);
+    else await sendMessage(chatId, expired);
+    return;
+  }
+
+  const pageSize = 8;
+  const totalPages = Math.max(1, Math.ceil(tracks.length / pageSize));
+  const curPage = Math.max(0, Math.min(totalPages - 1, Number(page) || 0));
+  const start = curPage * pageSize;
+  const pageTracks = tracks.slice(start, start + pageSize);
+
+  const keyboard = [];
+  for (let i = 0; i < pageTracks.length; i++) {
+    const idx = start + i;
+    const tr = pageTracks[i];
+    const dur = tr.duration ? ` (${formatDuration(tr.duration)})` : '';
+    keyboard.push([
+      {
+        text: `${idx + 1}. 🎵 ${tr.title} — ${tr.artist}${dur}`.slice(0, 60),
+        callback_data: `pt:${idx}:${plTok}`,
+      },
+    ]);
+  }
+
+  if (totalPages > 1) {
+    const navRow = [];
+    if (curPage > 0) navRow.push({ text: '⬅️ Назад', callback_data: `pp:${curPage - 1}:${plTok}` });
+    navRow.push({ text: `📄 ${curPage + 1} / ${totalPages}`, callback_data: 'noop' });
+    if (curPage < totalPages - 1) navRow.push({ text: 'Далее ➡️', callback_data: `pp:${curPage + 1}:${plTok}` });
+    keyboard.push(navRow);
+  }
+
+  if (tracks.length > pageSize) {
+    keyboard.push([
+      { text: `⬇️ Скачать стр. (${pageTracks.length})`, callback_data: `pd:page:${curPage}:${plTok}` },
+      { text: `⬇️ Скачать всё (${Math.min(100, tracks.length)})`, callback_data: `pd:all:${plTok}` },
+    ]);
+  } else {
+    keyboard.push([{ text: `⬇️ Скачать весь плейлист (${tracks.length})`, callback_data: `pd:all:${plTok}` }]);
+  }
+
+  keyboard.push([
+    { text: '📂 Сохранить в боте', callback_data: `ps:${plTok}` },
+    webAppButton('🎧 Весь список в Mini App', { tab: 'search', pl: plTok }),
+  ]);
+
+  const trackLines = pageTracks
+    .map((tr, i) => {
+      const num = start + i + 1;
+      const dur = tr.duration ? ` · <i>${formatDuration(tr.duration)}</i>` : '';
+      return `<b>${num}.</b> ${escHtml(tr.title)} — ${escHtml(tr.artist)}${dur}`;
+    })
+    .join('\n');
+
+  const header = `📂 <b>${escHtml(payload.title || 'Плейлист')}</b>\nИсточник: <b>${escHtml(payload.platform || 'Музыка')}</b> · треков: <b>${tracks.length}</b>${totalPages > 1 ? ` · стр. <b>${curPage + 1}/${totalPages}</b>` : ''}\n\n${trackLines}\n\nНажми на трек, скачай страницу/весь список или открой всё сразу в Mini App:`;
+
+  if (msgId) {
+    await editMessageText(chatId, msgId, header, { reply_markup: { inline_keyboard: keyboard } });
+  } else {
+    await sendMessage(chatId, header, { reply_markup: { inline_keyboard: keyboard } });
   }
 }
 
@@ -927,8 +1045,9 @@ async function handleIncomingUrl(chatId, tgId, rawUrl, addToPlaylistId = null) {
           {
             reply_markup: {
               inline_keyboard: [
+                [{ text: '🟢 Искать студийный трек (Spotify)', callback_data: `ss:sp:${qTok}` }],
                 [
-                  { text: '▶️ Скачать с YouTube', callback_data: `ss:yt:${qTok}` },
+                  { text: '▶️ YouTube', callback_data: `ss:yt:${qTok}` },
                   { text: '☁️ SoundCloud', callback_data: `ss:sc:${qTok}` },
                 ],
                 [{ text: '💎 Искать в StevsMedia', callback_data: `ss:sm:${qTok}` }],
@@ -975,39 +1094,11 @@ async function handleIncomingUrl(chatId, tgId, rawUrl, addToPlaylistId = null) {
         type: 'ext_playlist',
         title: info.title,
         platform: info.platform.label,
+        url: info.url || rawUrl,
+        thumb: info.thumb || info.tracks?.[0]?.thumb || '',
         tracks: info.tracks,
       });
-
-      const keyboard = [
-        [
-          {
-            text: `⬇️ Скачать первые ${Math.min(10, info.tracks.length)} треков`,
-            callback_data: `pd:10:${plTok}`,
-          },
-        ],
-      ];
-      if (info.tracks.length > 10) {
-        keyboard.push([
-          {
-            text: `⬇️ Скачать всё (${Math.min(25, info.tracks.length)} треков)`,
-            callback_data: `pd:25:${plTok}`,
-          },
-        ]);
-      }
-      keyboard.push([{ text: '📂 Сохранить как плейлист в боте', callback_data: `ps:${plTok}` }]);
-
-      for (const tr of info.tracks.slice(0, 6)) {
-        const tTok = putCallbackPayload({ type: 'dl_item', item: { kind: 'url', ...tr } });
-        const dur = tr.duration ? ` (${formatDuration(tr.duration)})` : '';
-        keyboard.push([{ text: `🎵 ${tr.title} — ${tr.artist}${dur}`.slice(0, 58), callback_data: `tr:${tTok}` }]);
-      }
-
-      await editMessageText(
-        chatId,
-        msgId,
-        `📂 <b>${escHtml(info.title)}</b>\nИсточник: <b>${escHtml(info.platform.label)}</b> · треков: <b>${info.tracks.length}</b>\n\nСкачай весь плейлист, сохрани его в боте или выбери трек:`,
-        { reply_markup: { inline_keyboard: keyboard } }
-      );
+      await renderExternalPlaylistPage(chatId, msgId, plTok, 0);
     }
   } catch (err) {
     await editMessageText(
@@ -1304,34 +1395,56 @@ async function syncUserCloud(chatId, tgId, silent = false) {
 
 async function runBatchDownload(chatId, tgId, title, trackList) {
   if (activeBatchByChat.has(chatId)) {
-    await sendMessage(chatId, '⏳ Уже идёт скачивание плейлиста — дождись завершения!');
+    await sendMessage(chatId, '⏳ Уже идёт скачивание плейлиста — дождись завершения или нажми «Остановить»!');
     return;
   }
-  const slice = (trackList || []).slice(0, 25);
+  const slice = (trackList || []).slice(0, 100);
   if (!slice.length) return;
   activeBatchByChat.add(chatId);
-  const prog = await sendMessage(chatId, `⬇️ Скачиваю «<b>${escHtml(title)}</b>» (0/${slice.length})…`);
+  cancelledBatchByChat.delete(chatId);
+  const stopMarkup = {
+    inline_keyboard: [[{ text: '⏹ Остановить скачивание', callback_data: `batch_stop:${chatId}` }]],
+  };
+  const prog = await sendMessage(chatId, `⬇️ Скачиваю «<b>${escHtml(title)}</b>» (0/${slice.length})…`, {
+    reply_markup: stopMarkup,
+  });
   let ok = 0;
+  let processed = 0;
   try {
     for (let i = 0; i < slice.length; i++) {
+      if (cancelledBatchByChat.has(chatId)) break;
       const tr = slice[i];
-      await editMessageText(
-        chatId,
-        prog?.message_id,
-        `⬇️ Скачиваю «<b>${escHtml(title)}</b>» (${i + 1}/${slice.length}): ${escHtml(tr.title || 'трек')}…`
-      );
-      const sent = tr.catalogId
-        ? await deliverCatalogTrack(chatId, tgId, getCatalogTrackById(tr.catalogId))
-        : await deliverExternalUrl(chatId, tgId, tr.url, tr, null);
+      if (i === 0 || i === slice.length - 1 || i % 2 === 0 || slice.length <= 15) {
+        await editMessageText(
+          chatId,
+          prog?.message_id,
+          `⬇️ Скачиваю «<b>${escHtml(title)}</b>» (${i + 1}/${slice.length}): ${escHtml(tr.title || 'трек')}…`,
+          { reply_markup: stopMarkup }
+        );
+      }
+      let sent = false;
+      if (tr.catalogId) {
+        sent = await deliverCatalogTrack(chatId, tgId, getCatalogTrackById(tr.catalogId));
+      } else {
+        const { deliveryTarget, meta } = prepareTrackDeliveryMeta(tr);
+        if (deliveryTarget) sent = await deliverExternalUrl(chatId, tgId, deliveryTarget, meta, null);
+      }
+      processed++;
       if (sent) ok++;
+      if (cancelledBatchByChat.has(chatId)) break;
+      if (i < slice.length - 1) await new Promise((r) => setTimeout(r, 320));
     }
+    const stopped = cancelledBatchByChat.has(chatId);
     await editMessageText(
       chatId,
       prog?.message_id,
-      `✅ Готово! Из «<b>${escHtml(title)}</b>» отправлено <b>${ok}/${slice.length}</b> треков.`
+      stopped
+        ? `⏹ Скачивание «<b>${escHtml(title)}</b>» остановлено: отправлено <b>${ok}/${processed}</b> треков.`
+        : `✅ Готово! Из «<b>${escHtml(title)}</b>» отправлено <b>${ok}/${slice.length}</b> треков.`
     );
   } finally {
     activeBatchByChat.delete(chatId);
+    cancelledBatchByChat.delete(chatId);
   }
 }
 
@@ -1361,7 +1474,7 @@ async function handleMessage(msg) {
           return;
         }
         if (payload.action === 'search' && payload.query) {
-          await renderSearchResults(chatId, payload.query, payload.source || 'yt');
+          await renderSearchResults(chatId, payload.query, payload.source || 'sp');
           return;
         }
       } catch {}
@@ -1423,7 +1536,7 @@ async function handleMessage(msg) {
         if (arg.startsWith('s_')) {
           try {
             const decoded = Buffer.from(arg.slice(2), 'base64url').toString('utf8');
-            await renderSearchResults(chatId, decoded, 'yt');
+            await renderSearchResults(chatId, decoded, 'sp');
             return;
           } catch {}
         }
@@ -1510,7 +1623,7 @@ async function handleMessage(msg) {
       }
 
       if (cmd === '/search' || cmd === '/s') {
-        await renderSearchResults(chatId, arg, 'yt');
+        await renderSearchResults(chatId, arg, 'sp');
         return;
       }
 
@@ -1699,6 +1812,38 @@ async function handleCallback(cb) {
       return;
     }
 
+    if (data === 'noop') {
+      await answerCallbackQuery(cb.id);
+      return;
+    }
+
+    if (data.startsWith('batch_stop:')) {
+      cancelledBatchByChat.add(chatId);
+      await answerCallbackQuery(cb.id, '⏹ Останавливаю скачивание…');
+      return;
+    }
+
+    if (data.startsWith('pp:')) {
+      const [, pageStr, plTok] = data.split(':');
+      await answerCallbackQuery(cb.id);
+      await renderExternalPlaylistPage(chatId, msgId, plTok, Number(pageStr) || 0);
+      return;
+    }
+
+    if (data.startsWith('pt:')) {
+      const [, idxStr, plTok] = data.split(':');
+      const payload = getCallbackPayload(plTok);
+      const tr = payload?.tracks?.[Number(idxStr)];
+      if (!tr) {
+        await answerCallbackQuery(cb.id, 'Плейлист устарел — скинь ссылку ещё раз.');
+        return;
+      }
+      await answerCallbackQuery(cb.id, `Скачиваю «${tr.title || 'трек'}»…`);
+      const { deliveryTarget, meta } = prepareTrackDeliveryMeta(tr, payload.platform);
+      if (deliveryTarget) await deliverExternalUrl(chatId, tgId, deliveryTarget, meta);
+      return;
+    }
+
     if (data.startsWith('ss:')) {
       const [, src, tok] = data.split(':');
       const payload = getCallbackPayload(tok);
@@ -1722,9 +1867,10 @@ async function handleCallback(cb) {
       if (item.kind === 'catalog') {
         await answerCallbackQuery(cb.id, `Отправляю «${item.title}»…`);
         await deliverCatalogTrack(chatId, tgId, getCatalogTrackById(item.id));
-      } else if (item.url) {
+      } else if (item.url || item.searchQuery) {
         await answerCallbackQuery(cb.id, `Скачиваю «${item.title}»…`);
-        await deliverExternalUrl(chatId, tgId, item.url, item);
+        const { deliveryTarget, meta } = prepareTrackDeliveryMeta(item);
+        if (deliveryTarget) await deliverExternalUrl(chatId, tgId, deliveryTarget, meta);
       }
       return;
     }
@@ -1817,15 +1963,27 @@ async function handleCallback(cb) {
     }
 
     if (data.startsWith('pd:')) {
-      const [, limitStr, tok] = data.split(':');
+      const parts = data.split(':');
+      const mode = parts[1];
+      const tok = mode === 'page' ? parts[3] : parts[2];
       const payload = getCallbackPayload(tok);
       if (!payload?.tracks?.length) {
         await answerCallbackQuery(cb.id, 'Плейлист устарел — скинь ссылку ещё раз.');
         return;
       }
-      const maxCount = Math.min(25, Math.max(1, Number(limitStr) || 10));
-      await answerCallbackQuery(cb.id, `Скачиваю ${Math.min(maxCount, payload.tracks.length)} треков…`);
-      await runBatchDownload(chatId, tgId, payload.title, payload.tracks.slice(0, maxCount));
+      let tracksToDl = [];
+      if (mode === 'page') {
+        const page = Math.max(0, Number(parts[2]) || 0);
+        const pageSize = 8;
+        tracksToDl = payload.tracks.slice(page * pageSize, page * pageSize + pageSize);
+      } else if (mode === 'all') {
+        tracksToDl = payload.tracks.slice(0, 100);
+      } else {
+        const maxCount = Math.min(100, Math.max(1, Number(mode) || 10));
+        tracksToDl = payload.tracks.slice(0, maxCount);
+      }
+      await answerCallbackQuery(cb.id, `Скачиваю ${tracksToDl.length} треков…`);
+      await runBatchDownload(chatId, tgId, payload.title, tracksToDl);
       return;
     }
 
@@ -1836,7 +1994,7 @@ async function handleCallback(cb) {
         await answerCallbackQuery(cb.id, 'Ссылка устарела.');
         return;
       }
-      const pl = createUserPlaylist(tgId, payload.title || 'Плейлист', payload.tracks.slice(0, 60));
+      const pl = createUserPlaylist(tgId, payload.title || 'Плейлист', payload.tracks.slice(0, 150));
       broadcastEvent(`tg:${tgId}`, 'library_updated', { playlists: user.playlists || [] });
       void syncTelegramDownloadsToCloud(tgId);
       await answerCallbackQuery(cb.id, `Сохранено: ${pl.name}!`);
@@ -1866,7 +2024,7 @@ async function handleCallback(cb) {
       if (act === 'dlall') {
         const pl = user.playlists.find((p) => p.id === plId);
         if (!pl || !pl.tracks.length) return;
-        await runBatchDownload(chatId, tgId, pl.name, pl.tracks.slice(0, 20));
+        await runBatchDownload(chatId, tgId, pl.name, pl.tracks.slice(0, 100));
         return;
       }
     }
@@ -2424,22 +2582,23 @@ function startApiServer() {
       });
     }
 
-    // Live search across YouTube, SoundCloud, or StevsMedia catalog
+    // Live search across Spotify, YouTube, SoundCloud, or StevsMedia catalog
     if (u.pathname === '/api/search' && req.method === 'GET') {
       const q = u.searchParams.get('q') || '';
-      const src = u.searchParams.get('source') || 'yt';
+      const src = u.searchParams.get('source') || 'sp';
       try {
         if (src === 'sm') {
           return sendJson(res, 200, { ok: true, source: 'sm', items: searchCatalog(q, 14) });
         }
-        const items = await searchExternal(q, src === 'sc' ? 'sc' : 'yt', 10);
-        return sendJson(res, 200, { ok: true, source: src === 'sc' ? 'sc' : 'yt', items });
+        const normSrc = src === 'sc' ? 'sc' : src === 'yt' ? 'yt' : 'sp';
+        const items = await searchExternal(q, normSrc, 12);
+        return sendJson(res, 200, { ok: true, source: normSrc, items });
       } catch (err) {
         return sendJson(res, 500, { ok: false, error: err.message });
       }
     }
 
-    // Inspect any YouTube / SoundCloud / Spotify / Apple Music / TikTok / Reels URL right inside Mini App!
+    // Inspect any Spotify / YouTube / SoundCloud / Apple Music / Yandex Music / TikTok / Reels URL right inside Mini App!
     if (u.pathname === '/api/inspect-url' && req.method === 'POST') {
       try {
         const body = await readJsonBody(req);
@@ -2450,6 +2609,27 @@ function startApiServer() {
       } catch (err) {
         return sendJson(res, 400, { ok: false, error: err.message });
       }
+    }
+
+    // Load cached playlist inspection payload for deep links from Telegram chat (?pl=<tok>)
+    if (u.pathname === '/api/inspect-payload' && req.method === 'GET') {
+      const tok = String(u.searchParams.get('tok') || '').trim();
+      const payload = tok ? getCallbackPayload(tok) : null;
+      if (!payload || payload.type !== 'ext_playlist' || !Array.isArray(payload.tracks)) {
+        return sendJson(res, 404, { ok: false, error: 'Список устарел — вставь ссылку в поиск.' });
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        info: {
+          kind: 'playlist',
+          title: payload.title || 'Плейлист',
+          platform: { id: payload.tracks[0]?.source || 'playlist', label: payload.platform || 'Playlist' },
+          url: payload.url || '',
+          thumb: payload.thumb || payload.tracks[0]?.thumb || '',
+          totalCount: payload.tracks.length,
+          tracks: payload.tracks,
+        },
+      });
     }
 
     // Authenticated Mini App actions -> verified by Telegram initData HMAC-SHA256
@@ -2654,19 +2834,9 @@ function startApiServer() {
         const rawUrl = String(body.url || '').trim();
         if (!rawUrl) return sendJson(res, 400, { ok: false, error: 'Укажи ссылку.' });
         const meta = body.meta && typeof body.meta === 'object' ? body.meta : {};
-        if (meta.searchQuery && (meta.source === 'spotify' || meta.source === 'apple_music')) {
-          void deliverExternalUrl(tgId, tgId, `ytsearch1:${meta.searchQuery}`, {
-            overrideTitle: meta.title,
-            overrideArtist: meta.artist,
-            album: meta.album || '',
-            duration: meta.duration || 0,
-            thumb: meta.thumb || '',
-            preferOriginalThumb: true,
-            originalUrl: rawUrl,
-            source: meta.source,
-            platformLabel: meta.source === 'spotify' ? 'Spotify' : 'Apple Music',
-            sourceKey: normalizeSourceKey(rawUrl),
-          });
+        if (meta.searchQuery && ['spotify', 'apple_music', 'yandex'].includes(meta.source)) {
+          const { deliveryTarget, meta: dMeta } = prepareTrackDeliveryMeta({ ...meta, url: rawUrl });
+          void deliverExternalUrl(tgId, tgId, deliveryTarget, dMeta);
         } else if (body.directTrack) {
           void deliverExternalUrl(tgId, tgId, rawUrl, meta);
         } else {
@@ -2680,7 +2850,7 @@ function startApiServer() {
         const tracks = Array.isArray(body.tracks) ? body.tracks : [];
         if (!tracks.length) return sendJson(res, 400, { ok: false, error: 'Нет треков для скачивания.' });
         void runBatchDownload(tgId, tgId, String(body.title || 'Плейлист'), tracks);
-        return sendJson(res, 200, { ok: true, message: `Начинаю скачивание ${Math.min(25, tracks.length)} треков в чат!` });
+        return sendJson(res, 200, { ok: true, message: `Начинаю скачивание ${Math.min(100, tracks.length)} треков в чат!` });
       }
 
       if (u.pathname === '/api/playlists' && req.method === 'GET') {

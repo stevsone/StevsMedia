@@ -13,23 +13,31 @@ export function escHtml(str = '') {
     .replace(/"/g, '&quot;');
 }
 
-export async function callApi(method, payload = {}, { timeoutMs = 45000 } = {}) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(`${API_BASE()}/${method}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
-    const data = await res.json().catch(() => ({ ok: false, description: `HTTP ${res.status}` }));
-    if (!data.ok) {
-      throw new Error(`Telegram ${method}: ${data.description || res.status}`);
+export async function callApi(method, payload = {}, { timeoutMs = 45000, retry429 = 2 } = {}) {
+  for (let attempt = 0; attempt <= retry429; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(`${API_BASE()}/${method}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      const data = await res.json().catch(() => ({ ok: false, description: `HTTP ${res.status}` }));
+      if (!data.ok) {
+        const waitSec = Number(data?.parameters?.retry_after || 0);
+        if ((res.status === 429 || waitSec > 0) && attempt < retry429) {
+          const delayMs = Math.min(16000, Math.max(1000, (waitSec || 2) * 1000 + 250));
+          await new Promise((r) => setTimeout(r, delayMs));
+          continue;
+        }
+        throw new Error(`Telegram ${method}: ${data.description || res.status}`);
+      }
+      return data.result;
+    } finally {
+      clearTimeout(timer);
     }
-    return data.result;
-  } finally {
-    clearTimeout(timer);
   }
 }
 

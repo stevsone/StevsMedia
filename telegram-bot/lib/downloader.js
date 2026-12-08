@@ -71,6 +71,12 @@ export function detectPlatform(url) {
   if (host.includes('music.apple.com') || host.includes('itunes.apple.com')) {
     return { id: 'apple_music', label: 'Apple Music' };
   }
+  if (host.includes('music.yandex.') || host.includes('yandex.ru/music')) {
+    return { id: 'yandex', label: 'Яндекс Музыка' };
+  }
+  if (host.includes('deezer.com')) {
+    return { id: 'spotify', label: 'Spotify' };
+  }
   if (host.includes('bandcamp.com')) return { id: 'bandcamp', label: 'Bandcamp' };
   if (host.includes('tiktok.com')) return { id: 'tiktok', label: 'TikTok' };
   if (host.includes('instagram.com')) return { id: 'instagram', label: 'Instagram' };
@@ -104,6 +110,13 @@ export function normalizeSourceKey(rawUrl) {
     }
     if (host.includes('soundcloud.com')) {
       return `sc:${u.pathname.replace(/\/+$/, '').toLowerCase()}`;
+    }
+    if (host.includes('music.yandex.')) {
+      return `ym:${u.pathname.replace(/\/+$/, '').toLowerCase()}`;
+    }
+    if (host.includes('deezer.com')) {
+      const m = u.pathname.match(/\/track\/(\d+)/);
+      if (m) return `dz:${m[1]}`;
     }
     return `url:${crypto.createHash('sha1').update(`${u.origin}${u.pathname}${u.search}`).digest('hex')}`;
   } catch {
@@ -363,9 +376,424 @@ export async function resolveAppleMusicMetadata(appleUrl) {
   };
 }
 
-export async function searchExternal(query, source = 'yt', limit = 8) {
+// Smart Resolver for Spotify albums & playlists (up to 100+ tracks via Spotify Embed JSON, zero API key!)
+export async function resolveSpotifyCollection(spotifyUrl) {
+  const m = String(spotifyUrl || '').match(/\/(playlist|album)\/([A-Za-z0-9]+)/i);
+  if (!m) return null;
+  const kind = m[1].toLowerCase();
+  const colId = m[2];
+  const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+
+  let entity = null;
+  try {
+    const res = await fetch(`https://open.spotify.com/embed/${kind}/${colId}`, { headers: { 'User-Agent': UA } });
+    if (res.ok) {
+      const html = await res.text();
+      const mNext = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/i);
+      if (mNext) {
+        const parsed = JSON.parse(mNext[1]);
+        entity = parsed?.props?.pageProps?.state?.data?.entity || null;
+      }
+    }
+  } catch {}
+
+  if (!entity || !Array.isArray(entity.trackList) || !entity.trackList.length) return null;
+
+  let coverThumb = '';
+  const visImages = Array.isArray(entity.visualIdentity?.image) ? entity.visualIdentity.image : [];
+  if (visImages.length) coverThumb = visImages[visImages.length - 1]?.url || visImages[0]?.url || '';
+  if (!coverThumb && Array.isArray(entity.coverArt?.sources) && entity.coverArt.sources.length) {
+    coverThumb = entity.coverArt.sources[0]?.url || '';
+  }
+  if (!coverThumb) {
+    try {
+      const oe = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(spotifyUrl)}`, { headers: { 'User-Agent': UA } });
+      if (oe.ok) {
+        const od = await oe.json();
+        coverThumb = String(od?.thumbnail_url || '').trim();
+      }
+    } catch {}
+  }
+
+  const colTitle = String(entity.name || entity.title || `Spotify ${kind === 'album' ? 'Album' : 'Playlist'}`).trim();
+  const colUploader = String(
+    entity.subtitle ||
+      (Array.isArray(entity.authors) && entity.authors.map((a) => a.name).filter(Boolean).join(', ')) ||
+      'Spotify'
+  ).trim();
+
+  const tracks = entity.trackList
+    .filter((tr) => tr && tr.title)
+    .map((tr, idx) => {
+      const uriMatch = String(tr.uri || '').match(/spotify:track:([A-Za-z0-9]+)/i);
+      const trackId = uriMatch ? uriMatch[1] : `${colId}-${idx}`;
+      const trackUrl = uriMatch ? `https://open.spotify.com/track/${trackId}` : spotifyUrl;
+      const artist = String(tr.subtitle || colUploader || 'Spotify').replace(/\u00a0/g, ' ').trim();
+      const title = String(tr.title || '').replace(/\u00a0/g, ' ').trim();
+      const duration = Math.round((Number(tr.duration) || 0) / 1000);
+      return {
+        id: `sp_${trackId}`,
+        title,
+        artist,
+        album: kind === 'album' ? colTitle : '',
+        duration,
+        url: trackUrl,
+        searchQuery: `${artist} - ${title} audio`,
+        thumb: coverThumb,
+        thumbUrl: coverThumb,
+        source: 'spotify',
+        preferOriginalThumb: Boolean(coverThumb),
+      };
+    });
+
+  return {
+    ok: true,
+    kind: 'playlist',
+    type: 'playlist',
+    platform: { id: 'spotify', label: 'Spotify' },
+    title: colTitle,
+    uploader: colUploader,
+    url: spotifyUrl,
+    totalCount: tracks.length,
+    thumb: coverThumb,
+    thumbUrl: coverThumb,
+    tracks,
+  };
+}
+
+// Smart Resolver for Apple Music albums/playlists -> full tracklist via iTunes API
+export async function resolveAppleMusicCollection(appleUrl) {
+  try {
+    const u = new URL(appleUrl);
+    const isAlbum = u.pathname.includes('/album/') && !u.searchParams.get('i');
+    if (!isAlbum) return null;
+    const colId = u.pathname.split('/').filter(Boolean).pop() || '';
+    if (!/^\d+$/.test(colId)) return null;
+    const res = await fetch(`https://itunes.apple.com/lookup?id=${encodeURIComponent(colId)}&entity=song&limit=200`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const results = Array.isArray(data.results) ? data.results : [];
+    const colInfo = results.find((r) => r.wrapperType === 'collection') || results[0];
+    const songItems = results.filter((r) => r.wrapperType === 'track' && r.trackName);
+    if (songItems.length <= 1) return null;
+    const colCover = String(colInfo?.artworkUrl100 || '').replace(/100x100bb/i, '600x600bb');
+    const colTitle = String(colInfo?.collectionName || 'Apple Music Album').trim();
+    const tracks = songItems.map((it) => {
+      const thumb = String(it.artworkUrl100 || colInfo?.artworkUrl100 || '').replace(/100x100bb/i, '600x600bb');
+      const title = String(it.trackName || '').trim();
+      const artist = String(it.artistName || colInfo?.artistName || 'Apple Music').trim();
+      return {
+        id: `am_${it.trackId}`,
+        title,
+        artist,
+        album: colTitle,
+        duration: Math.round((Number(it.trackTimeMillis) || 0) / 1000),
+        url: it.trackViewUrl || appleUrl,
+        searchQuery: `${artist} - ${title} audio`,
+        thumb,
+        thumbUrl: thumb,
+        source: 'apple_music',
+        preferOriginalThumb: Boolean(thumb),
+      };
+    });
+    return {
+      ok: true,
+      kind: 'playlist',
+      type: 'playlist',
+      platform: { id: 'apple_music', label: 'Apple Music' },
+      title: colTitle,
+      uploader: String(colInfo?.artistName || 'Apple Music').trim(),
+      url: appleUrl,
+      totalCount: tracks.length,
+      thumb: colCover || tracks[0]?.thumb || '',
+      thumbUrl: colCover || tracks[0]?.thumb || '',
+      tracks,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// Smart Resolver for Yandex Music (tracks, albums & playlists via API or SSR HTML fallback)
+export async function resolveYandexMusicMetadata(ymUrl) {
+  const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+  const u = new URL(ymUrl);
+  const trackMatch = u.pathname.match(/\/track\/(\d+)/i);
+  const albumMatch = u.pathname.match(/\/album\/(\d+)/i);
+  const plMatch = u.pathname.match(/\/users\/([^/]+)\/playlists\/(\d+)/i);
+
+  const fmtCover = (uri) => (uri ? `https://${String(uri).replace(/%%/g, '600x600')}` : '');
+  const mapYmTrack = (tr, albumFallback = '') => {
+    const title = String(tr?.title || '').trim();
+    const artist = Array.isArray(tr?.artists) ? tr.artists.map((a) => a.name).filter(Boolean).join(', ') : 'Яндекс Музыка';
+    const aid = tr?.albums?.[0]?.id || albumMatch?.[1] || '';
+    const tid = tr?.id || '';
+    const thumb = fmtCover(tr?.coverUri || tr?.ogImage);
+    const url = aid && tid ? `https://music.yandex.ru/album/${aid}/track/${tid}` : ymUrl;
+    return {
+      id: `ym_${tid || Date.now()}`,
+      title,
+      artist,
+      album: String(tr?.albums?.[0]?.title || albumFallback || '').trim(),
+      duration: Math.round((Number(tr?.durationMs) || 0) / 1000),
+      url,
+      searchQuery: `${artist} - ${title} audio`,
+      thumb,
+      thumbUrl: thumb,
+      source: 'yandex',
+      preferOriginalThumb: Boolean(thumb),
+    };
+  };
+
+  let geoBlocked = false;
+
+  if (trackMatch) {
+    try {
+      const r = await fetch(`https://api.music.yandex.net/tracks/${trackMatch[1]}`, {
+        headers: { 'User-Agent': UA, 'Accept-Language': 'ru-RU,ru;q=0.9' },
+      });
+      if (r.status === 451) geoBlocked = true;
+      if (r.ok) {
+        const j = await r.json().catch(() => null);
+        const tr = j?.result?.[0];
+        if (tr?.title) {
+          return { kind: 'resolved_stream', platform: { id: 'yandex', label: 'Яндекс Музыка' }, track: mapYmTrack(tr) };
+        }
+      }
+    } catch {}
+  } else if (albumMatch && !trackMatch) {
+    try {
+      const r = await fetch(`https://api.music.yandex.net/albums/${albumMatch[1]}/with-tracks`, {
+        headers: { 'User-Agent': UA, 'Accept-Language': 'ru-RU,ru;q=0.9' },
+      });
+      if (r.status === 451) geoBlocked = true;
+      if (r.ok) {
+        const j = await r.json().catch(() => null);
+        const res = j?.result;
+        const vols = Array.isArray(res?.volumes) ? res.volumes.flat() : [];
+        if (vols.length) {
+          const tracks = vols.map((t) => mapYmTrack(t, res?.title));
+          const thumb = fmtCover(res?.coverUri);
+          return {
+            ok: true,
+            kind: 'playlist',
+            type: 'playlist',
+            platform: { id: 'yandex', label: 'Яндекс Музыка' },
+            title: String(res?.title || 'Альбом Яндекс Музыка').trim(),
+            uploader: Array.isArray(res?.artists) ? res.artists.map((a) => a.name).join(', ') : 'Яндекс Музыка',
+            url: ymUrl,
+            totalCount: tracks.length,
+            thumb: thumb || tracks[0]?.thumb || '',
+            thumbUrl: thumb || tracks[0]?.thumb || '',
+            tracks,
+          };
+        }
+      }
+    } catch {}
+  } else if (plMatch) {
+    try {
+      const r = await fetch(`https://api.music.yandex.net/users/${encodeURIComponent(plMatch[1])}/playlists/${plMatch[2]}`, {
+        headers: { 'User-Agent': UA, 'Accept-Language': 'ru-RU,ru;q=0.9' },
+      });
+      if (r.status === 451) geoBlocked = true;
+      if (r.ok) {
+        const j = await r.json().catch(() => null);
+        const res = j?.result;
+        const list = Array.isArray(res?.tracks) ? res.tracks.map((x) => x.track || x).filter((x) => x?.title) : [];
+        if (list.length) {
+          const tracks = list.map((t) => mapYmTrack(t));
+          const thumb = fmtCover(res?.cover?.uri || res?.ogImage);
+          return {
+            ok: true,
+            kind: 'playlist',
+            type: 'playlist',
+            platform: { id: 'yandex', label: 'Яндекс Музыка' },
+            title: String(res?.title || 'Плейлист Яндекс Музыка').trim(),
+            uploader: String(res?.owner?.name || res?.owner?.login || 'Яндекс Музыка').trim(),
+            url: ymUrl,
+            totalCount: tracks.length,
+            thumb: thumb || tracks[0]?.thumb || '',
+            thumbUrl: thumb || tracks[0]?.thumb || '',
+            tracks,
+          };
+        }
+      }
+    } catch {}
+  }
+
+  // Fallback OpenGraph HTML metadata
+  try {
+    const r = await fetch(ymUrl, {
+      redirect: 'follow',
+      headers: { 'User-Agent': UA, 'Accept-Language': 'ru-RU,ru;q=0.9' },
+    });
+    if (r.ok) {
+      const html = await r.text();
+      const ogTitle = extractMetaTag(html, 'og:title');
+      const ogImg = extractMetaTag(html, 'og:image');
+      if (ogTitle && !/Яндекс\s*Музыка/i.test(ogTitle)) {
+        const m = ogTitle.match(/^(.+?)\s+[—–-]\s+(.+)$/);
+        const title = m ? m[2].trim() : ogTitle.trim();
+        const artist = m ? m[1].trim() : 'Яндекс Музыка';
+        return {
+          kind: 'resolved_stream',
+          platform: { id: 'yandex', label: 'Яндекс Музыка' },
+          track: {
+            id: normalizeSourceKey(ymUrl),
+            title,
+            artist,
+            album: '',
+            duration: 0,
+            url: ymUrl,
+            searchQuery: `${artist} - ${title} audio`,
+            thumb: ogImg || '',
+            thumbUrl: ogImg || '',
+            source: 'yandex',
+            preferOriginalThumb: Boolean(ogImg),
+          },
+        };
+      }
+    }
+  } catch {}
+
+  if (geoBlocked) {
+    throw new Error('Яндекс Музыка ограничила доступ для IP сервера (HTTP 451). Скинь ссылку Spotify / YT Music / SoundCloud / Apple Music или просто напиши название трека!');
+  }
+  throw new Error('Не удалось прочитать ссылку Яндекс Музыки. Напиши название трека в чат — я найду и скачаю его со Spotify!');
+}
+
+let cachedSpotifyAppToken = { token: '', exp: 0 };
+async function getSpotifyClientTokenIfConfigured() {
+  const cid = process.env.SPOTIFY_CLIENT_ID || '';
+  const csec = process.env.SPOTIFY_CLIENT_SECRET || '';
+  if (!cid || !csec) return '';
+  if (cachedSpotifyAppToken.token && Date.now() < cachedSpotifyAppToken.exp) {
+    return cachedSpotifyAppToken.token;
+  }
+  try {
+    const creds = Buffer.from(`${cid}:${csec}`).toString('base64');
+    const r = await fetch('https://accounts.spotify.com/api/token', {
+      method: 'POST',
+      headers: { Authorization: `Basic ${creds}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'grant_type=client_credentials',
+    });
+    if (!r.ok) return '';
+    const d = await r.json();
+    if (d?.access_token) {
+      cachedSpotifyAppToken = { token: d.access_token, exp: Date.now() + Math.max(60, (d.expires_in || 3600) - 60) * 1000 };
+      return d.access_token;
+    }
+  } catch {}
+  return '';
+}
+
+// Spotify-First studio search: official Spotify API (if configured) + studio catalogs (Deezer + Apple/iTunes), avoiding YouTube video clutter
+export async function searchSpotifyPriority(query, limit = 10) {
   const cleanQ = String(query || '').trim().slice(0, 120);
   if (!cleanQ) return [];
+
+  const spToken = await getSpotifyClientTokenIfConfigured();
+  if (spToken) {
+    try {
+      const r = await fetch(
+        `https://api.spotify.com/v1/search?q=${encodeURIComponent(cleanQ)}&type=track&limit=${Math.min(20, limit)}`,
+        { headers: { Authorization: `Bearer ${spToken}` } }
+      );
+      if (r.ok) {
+        const d = await r.json();
+        const items = (d?.tracks?.items || []).map((t) => {
+          const title = String(t.name || '').trim();
+          const artist = (t.artists || []).map((a) => a.name).filter(Boolean).join(', ') || 'Spotify';
+          const thumb = t.album?.images?.[0]?.url || '';
+          return {
+            id: `sp_${t.id}`,
+            title,
+            artist,
+            album: String(t.album?.name || '').trim(),
+            duration: Math.round((Number(t.duration_ms) || 0) / 1000),
+            url: t.external_urls?.spotify || `https://open.spotify.com/track/${t.id}`,
+            searchQuery: `${artist} - ${title} audio`,
+            source: 'spotify',
+            platformLabel: 'Spotify',
+            thumb,
+            thumbUrl: thumb,
+            preferOriginalThumb: Boolean(thumb),
+          };
+        });
+        if (items.length) return items.slice(0, limit);
+      }
+    } catch {}
+  }
+
+  // Zero-key fast parallel lookup across studio label catalogs (Deezer + iTunes) -> clean studio metadata & covers
+  const [dzRes, itRes] = await Promise.all([
+    fetch(`https://api.deezer.com/search?q=${encodeURIComponent(cleanQ)}&limit=${Math.min(14, limit + 4)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null),
+    fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(cleanQ)}&entity=song&limit=${Math.min(12, limit + 2)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null),
+  ]);
+
+  const seen = new Set();
+  const out = [];
+  const pushStudio = (title, artist, album, duration, thumb, extUrl, idPrefix) => {
+    const cleanT = String(title || '').trim();
+    const cleanA = String(artist || '').trim();
+    if (!cleanT || !cleanA) return;
+    const sig = `${cleanA.toLowerCase()}::${cleanT.toLowerCase().replace(/\s*\((feat|ft)\.[^)]*\)/gi, '').trim()}`;
+    if (seen.has(sig)) return;
+    seen.add(sig);
+    out.push({
+      id: `${idPrefix}_${crypto.createHash('sha1').update(sig).digest('hex').slice(0, 10)}`,
+      title: cleanT,
+      artist: cleanA,
+      album: String(album || '').trim(),
+      duration: Math.round(Number(duration) || 0),
+      url: extUrl,
+      searchQuery: `${cleanA} - ${cleanT} audio`,
+      source: 'spotify',
+      platformLabel: 'Spotify',
+      thumb: thumb || '',
+      thumbUrl: thumb || '',
+      preferOriginalThumb: Boolean(thumb),
+    });
+  };
+
+  for (const d of dzRes?.data || []) {
+    pushStudio(
+      d.title_short || d.title,
+      d.artist?.name,
+      d.album?.title,
+      d.duration,
+      d.album?.cover_big || d.album?.cover_medium || d.artist?.picture_big,
+      d.link || `https://www.deezer.com/track/${d.id}`,
+      'spdz'
+    );
+  }
+  for (const it of itRes?.results || []) {
+    pushStudio(
+      it.trackName,
+      it.artistName,
+      it.collectionName,
+      (Number(it.trackTimeMillis) || 0) / 1000,
+      String(it.artworkUrl100 || '').replace(/100x100bb/i, '600x600bb'),
+      it.trackViewUrl || '',
+      'spit'
+    );
+  }
+
+  return out.slice(0, limit);
+}
+
+export async function searchExternal(query, source = 'sp', limit = 10) {
+  const cleanQ = String(query || '').trim().slice(0, 120);
+  if (!cleanQ) return [];
+  if (source === 'sp' || source === 'spotify') {
+    const spItems = await searchSpotifyPriority(cleanQ, limit).catch(() => []);
+    if (spItems.length) return spItems;
+    // Fallback to YouTube Music search if obscure/unreleased remix isn't in studio catalogs
+  }
   const prefix = source === 'sc' ? `scsearch${limit}:` : `ytsearch${limit}:`;
   const baseArgs = [
     '--flat-playlist',
@@ -425,11 +853,15 @@ export async function inspectUrl(rawUrl) {
   if (!check.ok) throw new Error(check.error);
   const platform = detectPlatform(check.url);
 
-  // Smart resolver for Spotify & Apple Music -> returns ready-to-download resolved track!
+  // Smart resolver for Spotify (single tracks + full playlists/albums up to 100+ tracks!)
   if (platform.id === 'spotify') {
+    if (/\/(playlist|album)\//i.test(check.url)) {
+      const col = await resolveSpotifyCollection(check.url);
+      if (col && col.tracks?.length) return col;
+    }
     const resolved = await resolveSpotifyMetadata(check.url);
     if (!resolved) {
-      throw new Error('Не удалось прочитать трек Spotify. Просто напиши название трека в чат — я найду и скачаю его.');
+      throw new Error('Не удалось прочитать трек или плейлист Spotify. Убедись, что ссылка публичная, или напиши название трека в чат.');
     }
     return {
       kind: 'resolved_stream',
@@ -443,12 +875,16 @@ export async function inspectUrl(rawUrl) {
         url: check.url,
         searchQuery: resolved.query,
         thumb: resolved.thumb || '',
+        thumbUrl: resolved.thumb || '',
         source: 'spotify',
+        preferOriginalThumb: Boolean(resolved.thumb),
       },
     };
   }
 
   if (platform.id === 'apple_music') {
+    const appleCol = await resolveAppleMusicCollection(check.url);
+    if (appleCol && appleCol.tracks?.length) return appleCol;
     const resolved = await resolveAppleMusicMetadata(check.url);
     if (!resolved) {
       throw new Error('Не удалось прочитать трек Apple Music. Напиши название трека в чат — скачаю мгновенно.');
@@ -465,9 +901,15 @@ export async function inspectUrl(rawUrl) {
         url: check.url,
         searchQuery: resolved.query,
         thumb: resolved.thumb || '',
+        thumbUrl: resolved.thumb || '',
         source: 'apple_music',
+        preferOriginalThumb: Boolean(resolved.thumb),
       },
     };
+  }
+
+  if (platform.id === 'yandex') {
+    return await resolveYandexMusicMetadata(check.url);
   }
 
   const args = [
@@ -478,7 +920,7 @@ export async function inspectUrl(rawUrl) {
     '--socket-timeout',
     '15',
     '--playlist-end',
-    '35',
+    '150',
     check.url,
   ];
   const { stdout } = await runBin(config.ytdlpPath, args, { timeoutMs: 45000 });
@@ -603,9 +1045,36 @@ async function embedId3AndCover(mp3Path, thumbPath, { title, artist, album }, jo
 
 export function downloadAudioMp3(rawUrlOrSearch, fallbackMeta = {}) {
   return enqueueDownloadTask(async () => {
-    const isSearchTarget = String(rawUrlOrSearch || '').startsWith('ytsearch') || String(rawUrlOrSearch || '').startsWith('scsearch');
-    let target = String(rawUrlOrSearch || '').trim();
-    if (!isSearchTarget) {
+    const rawStr = String(rawUrlOrSearch || '').trim();
+    const isDirectSearch = rawStr.startsWith('ytsearch') || rawStr.startsWith('scsearch');
+    const needsStreamResolve =
+      !isDirectSearch &&
+      (/(?:open\.spotify\.com|spotify\.link|music\.apple\.com|itunes\.apple\.com|music\.yandex\.|deezer\.com)/i.test(rawStr) ||
+        Boolean(fallbackMeta.searchQuery && ['spotify', 'apple_music', 'yandex'].includes(fallbackMeta.source)));
+
+    let target = rawStr;
+    if (needsStreamResolve) {
+      if (!fallbackMeta.originalUrl && /^https?:\/\//i.test(rawStr)) {
+        fallbackMeta = { ...fallbackMeta, originalUrl: rawStr };
+      }
+      if (!fallbackMeta.overrideTitle && fallbackMeta.title) fallbackMeta.overrideTitle = fallbackMeta.title;
+      if (!fallbackMeta.overrideArtist && fallbackMeta.artist) fallbackMeta.overrideArtist = fallbackMeta.artist;
+      if ((fallbackMeta.thumb || fallbackMeta.thumbUrl) && !fallbackMeta.preferOriginalThumb) {
+        fallbackMeta.thumb = fallbackMeta.thumb || fallbackMeta.thumbUrl;
+        fallbackMeta.preferOriginalThumb = true;
+      }
+      if (!fallbackMeta.platformLabel && fallbackMeta.source === 'spotify') {
+        fallbackMeta.platformLabel = 'Spotify';
+      } else if (!fallbackMeta.platformLabel && fallbackMeta.source === 'yandex') {
+        fallbackMeta.platformLabel = 'Яндекс Музыка';
+      } else if (!fallbackMeta.platformLabel && fallbackMeta.source === 'apple_music') {
+        fallbackMeta.platformLabel = 'Apple Music';
+      }
+      const q =
+        fallbackMeta.searchQuery ||
+        `${fallbackMeta.overrideArtist || fallbackMeta.artist || ''} - ${fallbackMeta.overrideTitle || fallbackMeta.title || ''} audio`.trim();
+      target = `ytsearch1:${q}`;
+    } else if (!isDirectSearch) {
       const check = validateMediaUrl(target);
       if (!check.ok) throw new Error(check.error);
       target = check.url;
@@ -846,7 +1315,7 @@ async function fetchYoutubePlaylistFeed(listId, cleanUrl) {
     const playlistTitle = feedTitleMatch ? decodeXmlEntities(feedTitleMatch[1]) : 'Плейлист YouTube';
     const entries = [];
     const entryMatches = xml.match(/<entry>[\s\S]*?<\/entry>/g) || [];
-    for (const block of entryMatches.slice(0, 40)) {
+    for (const block of entryMatches.slice(0, 150)) {
       const vidMatch = block.match(/<yt:videoId>([^<]+)<\/yt:videoId>/);
       const tMatch = block.match(/<title>([^<]+)<\/title>/);
       const aMatch = block.match(/<author>[\s\S]*?<name>([^<]+)<\/name>/);

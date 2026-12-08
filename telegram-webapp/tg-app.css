@@ -1961,6 +1961,32 @@ html, body {
   transition: transform 0.14s ease, filter 0.14s ease;
 }
 
+.tg-otp-sent-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 2px 0;
+}
+
+.tg-otp-sent-bar small {
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tg-resend-link {
+  align-self: center;
+  margin-top: 2px;
+  font-size: 12px;
+}
+
+.tg-inspect-tracks-scroll {
+  max-height: 58dvh;
+}
+
 .tg-primary-cta:active {
   transform: scale(0.97);
 }
