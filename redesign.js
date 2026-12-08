@@ -87,7 +87,7 @@
     const clean = String(hex || '').trim().toLowerCase();
     const color = /^#[0-9a-f]{6}$/.test(clean) ? clean : '#e11d48';
     currentRawAccent = color;
-    const mode = document.body.dataset.themeMode || 'midnight';
+    const mode = document.body.dataset.themeMode || 'obsidian';
     const tokens = resolveAccentTokens(color, mode);
     const root = document.documentElement;
     root.style.setProperty('--sm-accent-raw', color);
@@ -112,15 +112,15 @@
   }
 
   function applyThemeMode(mode, persist = true) {
-    const valid = ['midnight', 'obsidian', 'graphite', 'light'];
-    const m = valid.includes(mode) ? mode : 'midnight';
+    const valid = ['obsidian', 'graphite', 'light'];
+    const m = valid.includes(mode) ? mode : 'obsidian';
     document.body.dataset.themeMode = m;
     document.documentElement.dataset.themeMode = m;
     document.documentElement.style.colorScheme = m === 'light' ? 'light' : 'dark';
     $$('.theme-mode-card[data-theme-mode]').forEach(btn => {
       btn.classList.toggle('selected', btn.dataset.themeMode === m);
     });
-    if (persist) {
+    if (persist || mode === 'midnight') {
       try { localStorage.setItem(THEME_KEY, m); } catch {}
     }
     applyAccentV2(currentRawAccent, false);
@@ -142,7 +142,7 @@
   window.stevsThemeApi = {
     getAccent: () => currentRawAccent || getComputedStyle(document.documentElement).getPropertyValue('--sm-accent-raw').trim() || '#e11d48',
     getUiAccent: () => getComputedStyle(document.documentElement).getPropertyValue('--sm-accent').trim() || '#e11d48',
-    getTheme: () => document.body.dataset.themeMode || 'midnight',
+    getTheme: () => document.body.dataset.themeMode || 'obsidian',
     getGlass: () => !document.body.classList.contains('no-glass'),
     applyAccent: applyAccentV2,
     applyTheme: applyThemeMode,
@@ -153,7 +153,7 @@
   const savedTheme = (() => { try { return localStorage.getItem(THEME_KEY); } catch { return null; } })();
   const savedGlass = (() => { try { return localStorage.getItem(GLASS_KEY); } catch { return null; } })();
   applyAccentV2(savedAccent || '#e11d48', false);
-  applyThemeMode(savedTheme || 'midnight', false);
+  applyThemeMode(savedTheme || 'obsidian', false);
   applyGlassEffect(savedGlass !== '0', false);
 
   $$('[data-accent]').forEach(btn => {

@@ -3047,7 +3047,7 @@
     const root = $('#settingsPageRoot');
     if (!root) return;
     const activeAccent = window.stevsThemeApi?.getAccent?.() || '#e11d48';
-    const activeTheme = window.stevsThemeApi?.getTheme?.() || 'midnight';
+    const activeTheme = window.stevsThemeApi?.getTheme?.() || 'obsidian';
     const glassOn = window.stevsThemeApi?.getGlass?.() ?? true;
     const cf = window.stevsCrossfadeApi?.get?.() || { enabled: true, seconds: 5 };
     const pinnedSet = typeof getPinnedLibraryKeys === 'function' ? getPinnedLibraryKeys() : new Set();
@@ -3204,14 +3204,14 @@
           </div>
         </section>
 
-        <!-- 2. APPEARANCE, 4 THEMES (INCLUDING LIGHT MODE!), ACCENT & GLASS -->
-        <section class="settings-card" id="st-sec-appearance" data-st-group="appearance" data-settings-section="внешний вид тема светлая тёмная ночная графит цвет акцент стекло палитра">
+        <!-- 2. APPEARANCE, 3 THEMES (OBSIDIAN, GRAPHITE, FROST LIGHT), ACCENT & GLASS -->
+        <section class="settings-card" id="st-sec-appearance" data-st-group="appearance" data-settings-section="внешний вид тема светлая тёмная графит цвет акцент стекло палитра">
           <div class="settings-card-head">
             <div class="st-card-title-group">
               <span class="st-card-icon">${stIcons.palette}</span>
               <div>
                 <h2>Внешний вид и тема</h2>
-                <p class="st-card-sub">4 режима интерфейса, акцентный цвет и матовое стекло</p>
+                <p class="st-card-sub">3 режима интерфейса, акцентный цвет и матовое стекло</p>
               </div>
             </div>
             <div class="active-color-pill" id="settingsActiveColorPill" title="Текущий акцентный цвет">
@@ -3221,12 +3221,7 @@
             </div>
           </div>
 
-          <div class="theme-mode-cards theme-mode-4 settings-theme-grid" role="group" aria-label="Тема оформления">
-            <button type="button" class="theme-mode-card ${activeTheme === 'midnight' ? 'selected' : ''}" data-st-theme="midnight">
-              ${miniThemeMock('tm-midnight')}
-              <span class="tm-title">Ночная</span>
-              <small class="tm-sub">Midnight</small>
-            </button>
+          <div class="theme-mode-cards theme-mode-3 settings-theme-grid" role="group" aria-label="Тема оформления">
             <button type="button" class="theme-mode-card ${activeTheme === 'obsidian' ? 'selected' : ''}" data-st-theme="obsidian">
               ${miniThemeMock('tm-obsidian')}
               <span class="tm-title">Тёмная</span>
