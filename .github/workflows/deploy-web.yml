@@ -35,13 +35,13 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: mobile/package-lock.json
 
       - name: Install mobile dependencies
         working-directory: mobile
-        run: npm ci
+        run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
 
       - name: Export mobile PWA for GitHub Pages
         working-directory: mobile
@@ -67,6 +67,7 @@ jobs:
           touch gh-pages/.nojekyll gh-pages/mobile/.nojekyll
           test -d gh-pages/.git || (echo "ERROR: gh-pages/.git missing!" && exit 1)
           test -f gh-pages/index.html && grep -q "web-platform.js" gh-pages/index.html || (echo "ERROR: root index.html missing web-platform.js!" && exit 1)
+          test -f gh-pages/tg/index.html && grep -q "tg-app.js" gh-pages/tg/index.html || (echo "ERROR: tg/index.html missing tg-app.js!" && exit 1)
           test -f gh-pages/mobile/index.html && grep -q "_expo" gh-pages/mobile/index.html || (echo "ERROR: mobile/index.html missing Expo bundle!" && exit 1)
           git -C gh-pages config user.name "github-actions[bot]"
           git -C gh-pages config user.email "41898282+github-actions[bot]@users.noreply.github.com"
