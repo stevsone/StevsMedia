@@ -120,6 +120,14 @@ const recentChatCommands = new Map(); // chatId:text -> timestamp
 const activeBatchByChat = new Set();
 const cancelledBatchByChat = new Set();
 const activeTrackDelivery = new Set(); // chatId:sig
+const tgOAuthBridges = new Map(); // token -> { tgId, status, email, supabaseSession, expiresAt }
+
+function cleanupExpiredOAuthBridges() {
+  const now = Date.now();
+  for (const [k, v] of tgOAuthBridges.entries()) {
+    if (!v || v.expiresAt < now) tgOAuthBridges.delete(k);
+  }
+}
 
 function markUpdateProcessed(updateId) {
   if (processedUpdates.has(updateId)) return false;
@@ -159,7 +167,7 @@ fs.mkdirSync(AVATAR_CACHE_DIR, { recursive: true });
 
 function buildWebAppUrl(params = {}) {
   const u = new URL(config.webappUrl);
-  u.searchParams.set('v', '179');
+  u.searchParams.set('v', '180');
   if (liveApiUrl) u.searchParams.set('api', liveApiUrl);
   u.searchParams.set('bot', config.botUsername);
   for (const [k, v] of Object.entries(params)) {
@@ -2409,6 +2417,71 @@ function startApiServer() {
       });
     }
 
+    // Complete browser OAuth -> return session immediately into Telegram Mini App WebView!
+    if (u.pathname === '/api/tg-oauth/complete' && req.method === 'POST') {
+      if (!checkRateLimit(clientIp, 'tg_oauth_complete', 20, 300000)) {
+        return sendJson(res, 429, { ok: false, error: 'Слишком много попыток.' });
+      }
+      try {
+        cleanupExpiredOAuthBridges();
+        const body = await readJsonBody(req);
+        const bridge = String(body.bridge || '').trim();
+        const rec = bridge ? tgOAuthBridges.get(bridge) : null;
+        if (!rec || rec.expiresAt < Date.now()) {
+          return sendJson(res, 400, { ok: false, error: 'Сессия входа устарела. Открой вход в Telegram заново.' });
+        }
+        const accessToken = String(body.accessToken || body.supabaseSession?.access_token || '').trim();
+        if (!accessToken) {
+          return sendJson(res, 400, { ok: false, error: 'Не передан access_token.' });
+        }
+        const checkRes = await fetch(`${config.supabaseUrl}/auth/v1/user`, {
+          headers: {
+            apikey: config.supabaseAnonKey,
+            Authorization: `Bearer ${accessToken}`,
+          },
+        });
+        if (!checkRes.ok) {
+          return sendJson(res, 401, { ok: false, error: 'Не удалось подтвердить сессию Google/Apple.' });
+        }
+        const sbUser = await checkRes.json().catch(() => null);
+        if (!sbUser?.id) {
+          return sendJson(res, 401, { ok: false, error: 'Некорректный пользователь.' });
+        }
+        const refreshToken = String(body.refreshToken || body.supabaseSession?.refresh_token || '');
+        const expiresAt = Number(body.expiresAt || body.supabaseSession?.expires_at) || Math.floor(Date.now() / 1000) + 3500;
+        const user = getUser(rec.tgId);
+        user.cloud = {
+          email: String(sbUser.email || ''),
+          userId: String(sbUser.id),
+          accessToken,
+          refreshToken,
+          expiresAt,
+        };
+        scheduleSave();
+        await syncUserCloud(rec.tgId, rec.tgId, true).catch(() => {});
+        await syncTelegramDownloadsToCloud(rec.tgId).catch(() => {});
+        notifyUserLibraryUpdated(rec.tgId);
+
+        const clientSession = {
+          access_token: accessToken,
+          refresh_token: refreshToken,
+          expires_at: expiresAt,
+          user: sbUser,
+        };
+        rec.status = 'linked';
+        rec.email = String(sbUser.email || '');
+        rec.supabaseSession = clientSession;
+
+        return sendJson(res, 200, {
+          ok: true,
+          email: rec.email,
+          botDeepLink: `https://t.me/${config.botUsername}?startapp=profile`,
+        });
+      } catch (err) {
+        return sendJson(res, 500, { ok: false, error: err.message });
+      }
+    }
+
     // Cross-Device QR Login (Desktop/Web QR -> Mobile/Mini App Scan -> Instant Login)
     if (u.pathname === '/api/qr-login/create' && req.method === 'POST') {
       if (!checkRateLimit(clientIp, 'qr_create', 20, 300000)) {
@@ -2647,6 +2720,21 @@ function startApiServer() {
         if (user.cloud?.accessToken) {
           void syncUserCloud(tgId, tgId, true).catch(() => {});
         }
+        const linkedSession =
+          user.cloud?.accessToken && user.cloud?.userId
+            ? {
+                access_token: user.cloud.accessToken,
+                refresh_token: user.cloud.refreshToken || '',
+                expires_at: Number(user.cloud.expiresAt) || Math.floor(Date.now() / 1000) + 3500,
+                user: {
+                  id: user.cloud.userId,
+                  email: user.cloud.email || '',
+                  user_metadata: {
+                    full_name: user.displayName || user.firstName || tgUser.first_name || '',
+                  },
+                },
+              }
+            : null;
         return sendJson(res, 200, {
           ok: true,
           user: {
@@ -2664,6 +2752,7 @@ function startApiServer() {
           accountKeys: getAccountKeysForUser(user),
           linkedEmail: user.cloud?.email || null,
           linkedUserId: user.cloud?.userId || null,
+          linkedSession,
           searchHistory: user.searchHistory || [],
           miniFavorites: (user.miniFavorites || []).map((d) => decorateDownloadItem(d, publicBase)),
           recentPlayed: (user.recentPlayed || []).map((d) => decorateDownloadItem(d, publicBase)),
@@ -2674,6 +2763,69 @@ function startApiServer() {
           stats30d: computeListeningChart30d(tgId),
           wrapped: computeYearWrapped(tgId),
           recapSeasonActive: isNewYearRecapSeason(),
+        });
+      }
+
+      if (u.pathname === '/api/tg-oauth/start' && req.method === 'POST') {
+        cleanupExpiredOAuthBridges();
+        const bridge = crypto.randomBytes(24).toString('hex');
+        tgOAuthBridges.set(bridge, {
+          tgId,
+          status: 'pending',
+          email: '',
+          supabaseSession: null,
+          expiresAt: Date.now() + 10 * 60 * 1000,
+        });
+        return sendJson(res, 200, { ok: true, bridge });
+      }
+
+      if (u.pathname === '/api/tg-oauth/poll' && req.method === 'GET') {
+        cleanupExpiredOAuthBridges();
+        const bridge = String(u.searchParams.get('bridge') || '').trim();
+        const rec = bridge ? tgOAuthBridges.get(bridge) : null;
+        if (!rec || rec.tgId !== tgId) {
+          return sendJson(res, 200, { ok: true, status: 'expired' });
+        }
+        if (rec.status !== 'linked') {
+          return sendJson(res, 200, { ok: true, status: 'pending' });
+        }
+        const sess = rec.supabaseSession;
+        const email = rec.email;
+        tgOAuthBridges.delete(bridge);
+        return sendJson(res, 200, { ok: true, status: 'linked', email, supabaseSession: sess });
+      }
+
+      if (u.pathname === '/api/auth/attach-session' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const accessToken = String(body.accessToken || body.supabaseSession?.access_token || '').trim();
+        if (!accessToken) {
+          return sendJson(res, 400, { ok: false, error: 'Missing accessToken' });
+        }
+        const checkRes = await fetch(`${config.supabaseUrl}/auth/v1/user`, {
+          headers: {
+            apikey: config.supabaseAnonKey,
+            Authorization: `Bearer ${accessToken}`,
+          },
+        });
+        if (!checkRes.ok) return sendJson(res, 401, { ok: false, error: 'Invalid Supabase session' });
+        const sbUser = await checkRes.json().catch(() => null);
+        if (!sbUser?.id) return sendJson(res, 401, { ok: false, error: 'Invalid user' });
+        const user = getUser(tgId, tgUser);
+        user.cloud = {
+          email: String(sbUser.email || ''),
+          userId: String(sbUser.id),
+          accessToken,
+          refreshToken: String(body.refreshToken || body.supabaseSession?.refresh_token || ''),
+          expiresAt: Number(body.expiresAt || body.supabaseSession?.expires_at) || Math.floor(Date.now() / 1000) + 3500,
+        };
+        scheduleSave();
+        await syncUserCloud(tgId, tgId, true).catch(() => {});
+        await syncTelegramDownloadsToCloud(tgId).catch(() => {});
+        return sendJson(res, 200, {
+          ok: true,
+          email: user.cloud.email,
+          cloudFavorites: user.cloudFavorites,
+          cloudPlaylists: user.cloudPlaylists,
         });
       }
 

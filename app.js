@@ -245,10 +245,9 @@ const panelSizes={library:316,nowPlaying:312};
 try{const saved=JSON.parse(localStorage.getItem('stevsmedia-panel-sizes-v1')||'{}');if(Number.isFinite(saved.library))panelSizes.library=Math.max(236,Math.round(saved.library)===284?316:saved.library);if(Number.isFinite(saved.nowPlaying))panelSizes.nowPlaying=saved.nowPlaying;}catch{}
 const layoutPrefsKey='stevsmedia-layout-v1';let layoutPrefs={};try{layoutPrefs=JSON.parse(localStorage.getItem(layoutPrefsKey)||'{}');}catch{}
 const isDesktopElectronApp=Boolean(window.stevsmediaDesktop)||/\bElectron\b/i.test(navigator.userAgent||'')||location.protocol==='file:';
-const isStandaloneMobileApp=Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches||window.matchMedia?.('(display-mode: fullscreen)')?.matches||window.matchMedia?.('(display-mode: minimal-ui)')?.matches||window.navigator?.standalone===true||window.Capacitor||window.ReactNativeWebView||/\b(StevsMediaApp|wv)\b/i.test(navigator.userAgent||''));
+const isStandaloneMobileApp=Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches||window.matchMedia?.('(display-mode: minimal-ui)')?.matches||window.navigator?.standalone===true||window.Capacitor||window.ReactNativeWebView||/\b(StevsMediaApp|wv)\b/i.test(navigator.userAgent||''));
 if(isDesktopElectronApp){document.body.classList.add('desktop-mac','desktop-app','is-native-app');}
-if(isStandaloneMobileApp){document.body.classList.add('is-native-app');}
-if(isDesktopElectronApp||isStandaloneMobileApp){document.getElementById('siteFooter')?.remove();}
+if(isStandaloneMobileApp){document.body.classList.add('is-mobile-pwa');}
 function setSidebarCollapsed(collapsed,persist=true){document.body.classList.toggle('sidebar-collapsed',collapsed);const button=$('#sidebarCollapse');if(button){button.innerHTML=collapsed?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M10 4v16M15 4v16M18.5 5.5 21 7v10l-2.5 1.5"></path></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2.5"></rect><path d="M9 4v16M15 9.5 12 12l3 2.5"></path></svg>';button.title=collapsed?'Развернуть медиатеку':'Свернуть медиатеку';button.setAttribute('aria-label',button.title);button.setAttribute('aria-expanded',String(!collapsed));}if(persist){layoutPrefs.sidebarCollapsed=collapsed;localStorage.setItem(layoutPrefsKey,JSON.stringify(layoutPrefs));}}
 
 const nowPanelExpandChevronSvg='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5.5 8.5 12l6.5 6.5"></path></svg>';
@@ -1192,6 +1191,111 @@ function renderHomeArtists(){
   });
   syncAllContextPlayButtons();
 }
+
+const HOME_VIBE_STATIONS=[
+  {
+    id:'chill-vibes',
+    title:'Chill Vibes',
+    subtitle:'Спокойный звук на каждый день',
+    cover:'./assets/stations/chill-vibes.jpg',
+    glow:'rgba(212,216,228,0.38)',
+    artists:['BONES','Xavier Wulf','Chris Travis'],
+    keywords:['slowed','chill','cloud','rain','dream','night','smoke']
+  },
+  {
+    id:'night-drive',
+    title:'Night Drive',
+    subtitle:'Атмосферные треки для ночных поездок',
+    cover:'./assets/stations/night-drive.jpg',
+    glow:'rgba(168,85,247,0.45)',
+    artists:['QMIIR','Chris Travis','BONES'],
+    keywords:['drive','night','drift','midnight','speed','turbo','road']
+  },
+  {
+    id:'drift-phonk',
+    title:'Drift Phonk',
+    subtitle:'Жёсткий фонк и дрифт-атмосфера',
+    cover:'./assets/stations/drift-phonk.jpg',
+    glow:'rgba(225,29,72,0.42)',
+    artists:['QMIIR'],
+    keywords:['phonk','montagem','drift','gta','brasil','favela']
+  },
+  {
+    id:'underground',
+    title:'Underground',
+    subtitle:'Редкий звук с андеграунд сцены',
+    cover:'./assets/stations/underground.jpg',
+    glow:'rgba(148,163,184,0.36)',
+    artists:['eliozie','Brevin Kim','BONES'],
+    keywords:['sesh','broken','dead','error','crt','basement']
+  },
+  {
+    id:'dark-cloud',
+    title:'Dark Cloud',
+    subtitle:'Мрачная атмосфера и глубокий звук',
+    cover:'./assets/stations/dark-cloud.jpg',
+    glow:'rgba(148,163,184,0.36)',
+    artists:['BONES','Xavier Wulf'],
+    keywords:['dark','grave','shadow','skull','forest','ash','storm']
+  }
+];
+
+function getVibeStationTracks(station){
+  const list=allTracks();
+  return [...list].sort((a,b)=>{
+    const scoreTrack=tr=>{
+      const hay=`${tr.title||''} ${tr.artist||''} ${tr.album||''} ${tr.style||''}`.toLowerCase();
+      let s=0;
+      station.artists.forEach((ar,idx)=>{if(String(tr.artist||'').toLowerCase().includes(ar.toLowerCase()))s+=40-idx*8;});
+      station.keywords.forEach(kw=>{if(hay.includes(kw))s+=16;});
+      return s;
+    };
+    return (scoreTrack(b)-scoreTrack(a))||((b.plays||0)-(a.plays||0));
+  }).slice(0,28);
+}
+
+let stationsGridExpanded=false;
+function renderHomeStations(){
+  const rail=$('#homeStationsRail');
+  const sec=$('#homeStationsSection');
+  const toggleBtn=$('#showAllStationsBtn');
+  if(!rail)return;
+  if(sec)sec.hidden=false;
+  rail.classList.toggle('is-expanded',stationsGridExpanded);
+  if(toggleBtn){
+    toggleBtn.textContent=stationsGridExpanded?'Свернуть ↑':'Показать все →';
+    toggleBtn.onclick=()=>{
+      stationsGridExpanded=!stationsGridExpanded;
+      renderHomeStations();
+    };
+  }
+  rail.innerHTML=HOME_VIBE_STATIONS.map(st=>`
+    <article class="vibe-station-card" style="--station-glow:${st.glow}" data-station-id="${esc(st.id)}">
+      <button type="button" class="vibe-station-hit" data-play-station="${esc(st.id)}" aria-label="Слушать станцию ${esc(st.title)}">
+        <img class="vibe-station-bg" src="${esc(st.cover)}" alt="" loading="lazy" decoding="async">
+        <span class="vibe-station-scrim" aria-hidden="true"></span>
+        <span class="vibe-station-brand" aria-hidden="true">SM</span>
+        <span class="vibe-station-bottom">
+          <span class="vibe-station-copy">
+            <b>${esc(st.title)}</b>
+            <small>${esc(st.subtitle)}</small>
+          </span>
+          <span class="vibe-station-play" aria-hidden="true">${playIconSvg}</span>
+        </span>
+      </button>
+    </article>
+  `).join('');
+  rail.querySelectorAll('[data-play-station]').forEach(btn=>{
+    btn.onclick=()=>{
+      const st=HOME_VIBE_STATIONS.find(x=>x.id===btn.dataset.playStation);
+      if(!st)return;
+      const tracks=getVibeStationTracks(st);
+      if(!tracks.length)return;
+      toggleContextPlayback(tracks,{contextKey:`station:${st.id}`,sourceLabel:`Станция · ${st.title}`});
+    };
+  });
+}
+
 function renderHomeRails(){
  const recentIds=(()=>{try{return JSON.parse(localStorage.getItem('stevsmedia-recently-played-v1')||'[]');}catch{return [];}})();
  const recent=recentIds.map(trackById).filter(Boolean);
@@ -1252,6 +1356,7 @@ function renderHomeRails(){
  $('#personalizedSubtitle').textContent='Любимые треки и персональные подборки';
  renderQuick();
  renderHomeArtists();
+ renderHomeStations();
 }
 function isUserAuthedForViews(){
   if(typeof window.isStevsAuthenticated==='function')return window.isStevsAuthenticated();

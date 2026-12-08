@@ -2504,3 +2504,30 @@ body[data-theme-mode="light"] .tg-soft-btn {
   border-color: var(--border-strong);
   color: #111827;
 }
+
+
+.tg-modal-linked-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tg-transfer-tg-btn {
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 10px;
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  background: rgba(52, 211, 153, 0.14);
+  color: #34d399;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+body[data-theme-mode="light"] .tg-transfer-tg-btn {
+  background: rgba(5, 150, 105, 0.12);
+  border-color: rgba(5, 150, 105, 0.3);
+  color: #047857;
+}

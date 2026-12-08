@@ -7,9 +7,6 @@ import {
   ArtistAlbum,
   artistNames,
   BONES_AVATAR,
-  BREVIN_KIM_AVATAR,
-  CHRIS_TRAVIS_AVATAR,
-  ELIOZIE_AVATAR,
   FAVORITES_COVER,
   getArtistAvatar,
   getArtistProfile,
@@ -21,7 +18,6 @@ import {
   RELEASE_RADAR_ID,
   WEEKLY_COVER,
   WEEKLY_DISCOVERIES_ID,
-  XAVIER_WULF_AVATAR,
 } from '../../src/data/tracks';
 import { useMusic } from '../../src/providers/MusicProvider';
 import { accentTextColor, hexToRgba, theme, trackCountLabel } from '../../src/theme';
@@ -29,52 +25,67 @@ import { AppIcon, SmLogoMark } from '../../components/Icons';
 
 type HomeFilter = 'all' | 'recap' | 'music' | 'followed';
 
-type RadioStationDef = {
+type VibeStationDef = {
   id: string;
-  artist: string;
-  bg: string;
-  centerImg: any;
-  leftImg: any;
-  rightImg: any;
+  title: string;
   subtitle: string;
+  cover: any;
+  glowColor: string;
+  artists: string[];
+  keywords: string[];
 };
 
-const RECOMMENDED_STATIONS: RadioStationDef[] = [
+const STATION_CHILL_COVER = require('../../assets/stations/chill-vibes.jpg');
+const STATION_NIGHT_COVER = require('../../assets/stations/night-drive.jpg');
+const STATION_DRIFT_COVER = require('../../assets/stations/drift-phonk.jpg');
+const STATION_UNDERGROUND_COVER = require('../../assets/stations/underground.jpg');
+const STATION_DARK_COVER = require('../../assets/stations/dark-cloud.jpg');
+
+const RECOMMENDED_STATIONS: VibeStationDef[] = [
   {
-    id: 'radio-qmiir',
-    artist: 'QMIIR',
-    bg: '#f5a078',
-    centerImg: QMIIR_AVATAR,
-    leftImg: XAVIER_WULF_AVATAR,
-    rightImg: BONES_AVATAR,
-    subtitle: 'QMIIR, Brazilian Phonk, Montagem, Drift Slowed, Night Drive...',
+    id: 'chill-vibes',
+    title: 'Chill Vibes',
+    subtitle: 'Спокойный звук на каждый день',
+    cover: STATION_CHILL_COVER,
+    glowColor: '#d4d8e4',
+    artists: ['BONES', 'Xavier Wulf', 'Chris Travis'],
+    keywords: ['slowed', 'chill', 'cloud', 'rain', 'dream', 'night', 'smoke'],
   },
   {
-    id: 'radio-bones',
-    artist: 'BONES',
-    bg: '#f29ad4',
-    centerImg: BONES_AVATAR,
-    leftImg: CHRIS_TRAVIS_AVATAR,
-    rightImg: XAVIER_WULF_AVATAR,
-    subtitle: 'BONES, TeamSESH, Xavier Wulf, Chris Travis, Brevin Kim...',
+    id: 'night-drive',
+    title: 'Night Drive',
+    subtitle: 'Атмосферные треки для ночных поездок',
+    cover: STATION_NIGHT_COVER,
+    glowColor: '#a855f7',
+    artists: ['QMIIR', 'Chris Travis', 'BONES'],
+    keywords: ['drive', 'night', 'drift', 'midnight', 'speed', 'turbo', 'road'],
   },
   {
-    id: 'radio-xavier',
-    artist: 'Xavier Wulf',
-    bg: '#c7f06c',
-    centerImg: XAVIER_WULF_AVATAR,
-    leftImg: BONES_AVATAR,
-    rightImg: ELIOZIE_AVATAR,
-    subtitle: 'Xavier Wulf, Hollow Squad, Chris Travis, BONES, eliozie...',
+    id: 'drift-phonk',
+    title: 'Drift Phonk',
+    subtitle: 'Жёсткий фонк и дрифт-атмосфера',
+    cover: STATION_DRIFT_COVER,
+    glowColor: '#e11d48',
+    artists: ['QMIIR'],
+    keywords: ['phonk', 'montagem', 'drift', 'gta', 'brasil', 'favela'],
   },
   {
-    id: 'radio-chris',
-    artist: 'Chris Travis',
-    bg: '#7dc9f7',
-    centerImg: CHRIS_TRAVIS_AVATAR,
-    leftImg: BREVIN_KIM_AVATAR,
-    rightImg: QMIIR_AVATAR,
-    subtitle: 'Chris Travis, Waterboyz, BONES, Xavier Wulf, Dark Trap...',
+    id: 'underground',
+    title: 'Underground',
+    subtitle: 'Редкий звук с андеграунд сцены',
+    cover: STATION_UNDERGROUND_COVER,
+    glowColor: '#94a3b8',
+    artists: ['eliozie', 'Brevin Kim', 'BONES'],
+    keywords: ['sesh', 'broken', 'dead', 'error', 'crt', 'basement'],
+  },
+  {
+    id: 'dark-cloud',
+    title: 'Dark Cloud',
+    subtitle: 'Мрачная атмосфера и глубокий звук',
+    cover: STATION_DARK_COVER,
+    glowColor: '#64748b',
+    artists: ['BONES', 'Xavier Wulf'],
+    keywords: ['dark', 'grave', 'shadow', 'skull', 'forest', 'ash', 'storm'],
   },
 ];
 
@@ -119,6 +130,7 @@ export default function HomeScreen() {
   } = useMusic();
 
   const [filter, setFilter] = useState<HomeFilter>('all');
+  const [stationsExpanded, setStationsExpanded] = useState(false);
   const [previewReleaseKey, setPreviewReleaseKey] = useState<string | null>(null);
   const showRecapPill = recapStoriesEnabled && isYearRecapSeasonActive();
   const targetYear = getYearRecapTargetYear();
@@ -151,17 +163,27 @@ export default function HomeScreen() {
   const similarAnchorArtist = followedArtists[0] || 'QMIIR';
   const similarAnchorAvatar = getArtistAvatar(similarAnchorArtist, allTracks) || QMIIR_AVATAR;
 
-  const playRadioStation = (station: RadioStationDef) => {
-    const primary = allTracks.filter((t) =>
-      t.artist.toLowerCase().includes(station.artist.toLowerCase())
-    );
-    const others = allTracks.filter(
-      (t) => !t.artist.toLowerCase().includes(station.artist.toLowerCase())
-    );
-    const mix = [...primary.slice(0, 18), ...others.slice(0, 12)];
+  const playVibeStation = (station: VibeStationDef) => {
+    const scored = allTracks
+      .map((t) => {
+        const hay = `${t.title} ${t.artist} ${t.album} ${t.style}`.toLowerCase();
+        let score = 0;
+        for (let i = 0; i < station.artists.length; i += 1) {
+          if (t.artist.toLowerCase().includes(station.artists[i].toLowerCase())) {
+            score += 40 - i * 8;
+          }
+        }
+        for (const kw of station.keywords) {
+          if (hay.includes(kw)) score += 16;
+        }
+        return { track: t, score };
+      })
+      .sort((a, b) => b.score - a.score || (b.track.plays || 0) - (a.track.plays || 0));
+
+    const mix = scored.slice(0, 26).map((x) => x.track);
     if (!mix.length) return;
     play(mix[0], mix);
-    showToast(`Радио «${station.artist}» запущено`);
+    showToast(`Станция «${station.title}»`);
   };
 
   const toggleReleasePreview = (alb: ArtistAlbum) => {
@@ -537,47 +559,109 @@ export default function HomeScreen() {
         </View>
       )}
 
-      {/* Spotify-Style «Рекомендуемые станции» (Photo 1 — 3 overlapping circular portraits + pastel radio cards) */}
+      {/* StevsMedia «Рекомендуемые станции» (5 Atmospheric Vibe Cards + SM Mark + Play CTA) */}
       {filter === 'all' && (
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Рекомендуемые станции</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
-            {RECOMMENDED_STATIONS.map((station) => (
+          <View style={styles.stationsHeaderBlock}>
+            <View style={styles.stationsHeaderRow}>
+              <View style={styles.stationsHeaderLeft}>
+                <AppIcon name="sparkles" size={17} color="#f4f6fa" />
+                <Text numberOfLines={1} style={styles.stationsTitle}>Рекомендуемые станции</Text>
+              </View>
               <Pressable
-                key={station.id}
-                onPress={() => playRadioStation(station)}
-                style={({ pressed }) => [styles.radioCardWrap, { width: cardWidth + 14 }, pressed && styles.pressed]}
+                onPress={() => setStationsExpanded((prev) => !prev)}
+                style={({ pressed }) => [styles.stationsShowAllBtn, pressed && styles.pressed]}
               >
-                <View style={[styles.radioCardArt, { width: cardWidth + 14, height: cardWidth + 14, backgroundColor: station.bg }]}>
-                  <View style={styles.radioTopRow}>
-                    <View style={styles.radioBrandDot}>
-                      <Text style={styles.radioBrandDotText}>SM</Text>
-                    </View>
-                    <Text style={styles.radioBadgeLabel}>РАДИО</Text>
-                  </View>
-
-                  <View style={styles.radioCirclesStage}>
-                    <View style={styles.radioSideCircleLeft}>
-                      <Image source={station.leftImg} style={styles.coverImg} />
-                    </View>
-                    <View style={styles.radioSideCircleRight}>
-                      <Image source={station.rightImg} style={styles.coverImg} />
-                    </View>
-                    <View style={styles.radioCenterCircle}>
-                      <Image source={station.centerImg} style={styles.coverImg} />
-                    </View>
-                  </View>
-
-                  <Text numberOfLines={1} style={styles.radioTitle}>
-                    {station.artist}
-                  </Text>
-                </View>
-                <Text numberOfLines={2} style={styles.radioSub}>
-                  {station.subtitle}
+                <Text style={styles.stationsShowAllText}>
+                  {stationsExpanded ? 'Свернуть ↑' : 'Показать все →'}
                 </Text>
               </Pressable>
-            ))}
-          </ScrollView>
+            </View>
+            <Text style={styles.stationsHeaderSub}>
+              Автоматические подборки на основе твоего вкуса
+            </Text>
+          </View>
+
+          {stationsExpanded ? (
+            <View style={styles.stationsExpandedGrid}>
+              {RECOMMENDED_STATIONS.map((station) => {
+                const cols = windowWidth >= 768 ? 3 : 2;
+                const gridW = Math.floor((windowWidth - horizontalPad * 2 - 12 * (cols - 1)) / cols);
+                const gridH = Math.round(gridW * 1.24);
+                return (
+                  <Pressable
+                    key={station.id}
+                    onPress={() => playVibeStation(station)}
+                    style={({ pressed }) => [
+                      styles.vibeStationCard,
+                      { width: gridW, height: gridH, borderColor: hexToRgba(station.glowColor, 0.34) },
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Image source={station.cover} style={styles.vibeStationBg} resizeMode="cover" />
+                    <LinearGradient
+                      colors={['rgba(8,10,14,0.16)', 'rgba(8,10,14,0.46)', 'rgba(7,9,13,0.92)']}
+                      locations={[0, 0.48, 1]}
+                      style={StyleSheet.absoluteFill}
+                    />
+                    <Text style={styles.vibeStationBrand}>SM</Text>
+                    <View style={styles.vibeStationFooter}>
+                      <View style={styles.vibeStationTextCol}>
+                        <Text numberOfLines={2} style={styles.vibeStationTitle}>
+                          {station.title}
+                        </Text>
+                        <Text numberOfLines={2} style={styles.vibeStationSub}>
+                          {station.subtitle}
+                        </Text>
+                      </View>
+                      <View style={styles.vibeStationPlayBtn}>
+                        <AppIcon name="play" size={14} color="#090a0e" />
+                      </View>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
+              {RECOMMENDED_STATIONS.map((station) => {
+                const stWidth = windowWidth >= 768 ? 168 : Math.min(182, Math.max(156, Math.round(windowWidth * 0.43)));
+                const stHeight = Math.round(stWidth * 1.26);
+                return (
+                  <Pressable
+                    key={station.id}
+                    onPress={() => playVibeStation(station)}
+                    style={({ pressed }) => [
+                      styles.vibeStationCard,
+                      { width: stWidth, height: stHeight, borderColor: hexToRgba(station.glowColor, 0.34) },
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Image source={station.cover} style={styles.vibeStationBg} resizeMode="cover" />
+                    <LinearGradient
+                      colors={['rgba(8,10,14,0.16)', 'rgba(8,10,14,0.46)', 'rgba(7,9,13,0.92)']}
+                      locations={[0, 0.48, 1]}
+                      style={StyleSheet.absoluteFill}
+                    />
+                    <Text style={styles.vibeStationBrand}>SM</Text>
+                    <View style={styles.vibeStationFooter}>
+                      <View style={styles.vibeStationTextCol}>
+                        <Text numberOfLines={2} style={styles.vibeStationTitle}>
+                          {station.title}
+                        </Text>
+                        <Text numberOfLines={2} style={styles.vibeStationSub}>
+                          {station.subtitle}
+                        </Text>
+                      </View>
+                      <View style={styles.vibeStationPlayBtn}>
+                        <AppIcon name="play" size={14} color="#090a0e" />
+                      </View>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          )}
         </View>
       )}
 
@@ -1400,89 +1484,116 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 
-  /* Photo 1: Recommended Radio Stations */
-  radioCardWrap: {
-    gap: 8,
+  /* StevsMedia Atmospheric Vibe Stations (matching Signature Photo 1) */
+  stationsHeaderBlock: {
+    marginBottom: 14,
   },
-  radioCardArt: {
-    borderRadius: 12,
-    padding: 11,
-    justifyContent: 'space-between',
-    overflow: 'hidden',
-  },
-  radioTopRow: {
+  stationsHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
-  radioBrandDot: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: 'rgba(10,12,16,0.88)',
+  stationsHeaderLeft: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 7,
+    flex: 1,
+    minWidth: 0,
   },
-  radioBrandDotText: {
+  stationsTitle: {
+    color: theme.white,
+    fontSize: 16,
+    fontWeight: '800',
+    letterSpacing: -0.35,
+    flexShrink: 1,
+  },
+  stationsHeaderSub: {
+    color: theme.muted,
+    fontSize: 11.5,
+    marginTop: 3,
+    paddingLeft: 24,
+  },
+  stationsShowAllBtn: {
+    paddingVertical: 5,
+    paddingHorizontal: 0,
+  },
+  stationsShowAllText: {
+    color: 'rgba(235, 238, 248, 0.85)',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  stationsExpandedGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  vibeStationCard: {
+    borderRadius: 16,
+    overflow: 'hidden',
+    justifyContent: 'space-between',
+    padding: 13,
+    backgroundColor: '#121319',
+    borderWidth: 1,
+  },
+  vibeStationBg: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    width: '100%',
+    height: '100%',
+  },
+  vibeStationBrand: {
     color: '#ffffff',
-    fontSize: 8.5,
+    fontSize: 13.5,
     fontWeight: '900',
     fontStyle: 'italic',
+    letterSpacing: -0.6,
+    textShadowColor: 'rgba(0,0,0,0.65)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 6,
   },
-  radioBadgeLabel: {
-    color: '#0b0c10',
-    fontSize: 10.5,
+  vibeStationFooter: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  vibeStationTextCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+  },
+  vibeStationTitle: {
+    color: '#ffffff',
+    fontSize: 20,
+    lineHeight: 22,
     fontWeight: '900',
-    letterSpacing: 1.1,
+    fontStyle: 'italic',
+    letterSpacing: -0.5,
+    textShadowColor: 'rgba(0,0,0,0.6)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 6,
   },
-  radioCirclesStage: {
-    height: 92,
+  vibeStationSub: {
+    color: 'rgba(229, 233, 244, 0.8)',
+    fontSize: 11.5,
+    lineHeight: 14.5,
+    fontWeight: '500',
+  },
+  vibeStationPlayBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#ffffff',
     alignItems: 'center',
     justifyContent: 'center',
-    position: 'relative',
-  },
-  radioSideCircleLeft: {
-    position: 'absolute',
-    left: 2,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    overflow: 'hidden',
-    borderWidth: 2,
-    borderColor: 'rgba(0,0,0,0.2)',
-    backgroundColor: '#121318',
-  },
-  radioSideCircleRight: {
-    position: 'absolute',
-    right: 2,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    overflow: 'hidden',
-    borderWidth: 2,
-    borderColor: 'rgba(0,0,0,0.2)',
-    backgroundColor: '#121318',
-  },
-  radioCenterCircle: {
-    width: 84,
-    height: 84,
-    borderRadius: 42,
-    overflow: 'hidden',
-    borderWidth: 3,
-    borderColor: '#0c0d12',
-    backgroundColor: '#121318',
-    zIndex: 2,
-  },
-  radioTitle: {
-    color: '#090a0e',
-    fontSize: 18,
-    fontWeight: '900',
-    letterSpacing: -0.4,
-  },
-  radioSub: {
-    color: theme.muted,
-    fontSize: 12,
-    lineHeight: 16.5,
+    paddingLeft: 2,
+    shadowColor: '#000',
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
   },
 
   /* Photo 3: Latest Releases Rich Feed Cards */
