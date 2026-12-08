@@ -64,6 +64,90 @@ body.web-platform #snippetPlayer .snippet-topbar {
   text-transform: uppercase;
 }
 
+body.sm-v2[data-theme-mode="light"] .web-brand-tag {
+  background: color-mix(in srgb, var(--sm-accent, #334155) 14%, #ECEEF2) !important;
+  color: var(--sm-accent, #334155) !important;
+  border: 1px solid color-mix(in srgb, var(--sm-accent, #334155) 26%, transparent) !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .web-dl-backdrop {
+  background: rgba(15, 23, 42, 0.35) !important;
+  backdrop-filter: blur(8px) !important;
+}
+body.sm-v2[data-theme-mode="light"] .web-dl-dialog {
+  background: #FFFFFF !important;
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+  box-shadow: 0 24px 68px rgba(15, 23, 42, 0.16) !important;
+  color: #111827 !important;
+}
+body.sm-v2[data-theme-mode="light"] .web-dl-modal-heading h2,
+body.sm-v2[data-theme-mode="light"] .web-dl-hero h1,
+body.sm-v2[data-theme-mode="light"] .web-os-title b,
+body.sm-v2[data-theme-mode="light"] .web-mobile-heading h3 {
+  color: #111827 !important;
+}
+body.sm-v2[data-theme-mode="light"] .web-dl-modal-heading p,
+body.sm-v2[data-theme-mode="light"] .web-dl-hero p,
+body.sm-v2[data-theme-mode="light"] .web-os-title small,
+body.sm-v2[data-theme-mode="light"] .web-os-specs li,
+body.sm-v2[data-theme-mode="light"] .web-dl-section-kicker,
+body.sm-v2[data-theme-mode="light"] .web-dl-modal-footer,
+body.sm-v2[data-theme-mode="light"] .web-dl-modal-footer a {
+  color: #4B5563 !important;
+}
+body.sm-v2[data-theme-mode="light"] .web-dl-hero,
+body.sm-v2[data-theme-mode="light"] .web-os-card {
+  background: #F4F5F7 !important;
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.06) !important;
+}
+body.sm-v2[data-theme-mode="light"] .web-dl-hero-brand img {
+  filter: invert(1) brightness(0.1) !important;
+}
+body.sm-v2[data-theme-mode="light"] .web-dl-close,
+body.sm-v2[data-theme-mode="light"] .web-dl-version-pill,
+body.sm-v2[data-theme-mode="light"] .web-os-icon,
+body.sm-v2[data-theme-mode="light"] .web-os-specs li::before {
+  background: #ECEEF2 !important;
+  border-color: rgba(15, 23, 42, 0.1) !important;
+  color: #111827 !important;
+}
+body.sm-v2[data-theme-mode="light"] .web-rec-badge {
+  background: var(--sm-accent, #334155) !important;
+  color: var(--sm-accent-on, #FFFFFF) !important;
+}
+body.sm-v2[data-theme-mode="light"] .web-os-btn.primary {
+  background: var(--sm-accent, #334155) !important;
+  color: var(--sm-accent-on, #FFFFFF) !important;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.16) !important;
+}
+body.sm-v2[data-theme-mode="light"] .web-os-btn.secondary {
+  background: #ECEEF2 !important;
+  border: 1px solid rgba(15, 23, 42, 0.12) !important;
+  color: #111827 !important;
+}
+body.sm-v2[data-theme-mode="light"] .web-os-btn.secondary:hover {
+  background: #DDE1E8 !important;
+  border-color: rgba(15, 23, 42, 0.22) !important;
+}
+body.sm-v2[data-theme-mode="light"] .web-os-meta-note {
+  color: #4B5563 !important;
+}
+body.sm-v2[data-theme-mode="light"] .web-os-meta-note code {
+  background: #ECEEF2 !important;
+  color: #111827 !important;
+}
+body.sm-v2[data-theme-mode="light"] .web-dl-mini-card {
+  background: #F4F5F7 !important;
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+}
+body.sm-v2[data-theme-mode="light"] .web-dl-mini-card b {
+  color: #111827 !important;
+}
+body.sm-v2[data-theme-mode="light"] .web-dl-mini-card p {
+  color: #4B5563 !important;
+}
+
 /* Topbar Download App CTA Pill */
 .web-download-cta {
   display: inline-flex;
@@ -325,7 +409,7 @@ body.web-download-open { overflow: hidden; }
   padding: 4px 10px;
   border-radius: 999px;
   background: var(--sm-accent);
-  color: #0b0c10;
+  color: var(--sm-accent-on, #0b0c10);
   font-size: 11px;
   font-weight: 800;
   white-space: nowrap;
@@ -387,7 +471,7 @@ body.web-download-open { overflow: hidden; }
 
 .web-os-btn.primary {
   background: var(--sm-accent);
-  color: #0b0c10;
+  color: var(--sm-accent-on, #0b0c10);
   box-shadow: 0 10px 26px color-mix(in srgb, var(--sm-accent) 40%, transparent);
 }
 
@@ -542,5 +626,5 @@ body.sm-v2[data-theme-mode="light"] .web-download-cta {
 body.sm-v2[data-theme-mode="light"] .web-download-cta:hover {
   background: var(--sm-accent);
   border-color: var(--sm-accent);
-  color: #ffffff;
+  color: var(--sm-accent-on, #ffffff);
 }

@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#070709">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http://127.0.0.1:*; media-src 'self' blob: data: https: http://127.0.0.1:*; font-src 'self' data:; connect-src 'self' https://jscitftgeeghztswzbfg.supabase.co https: http://127.0.0.1:*; object-src 'none'; base-uri 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http://127.0.0.1:* http://localhost:*; media-src 'self' blob: data: https: http://127.0.0.1:* http://localhost:*; font-src 'self' data:; connect-src 'self' https://jscitftgeeghztswzbfg.supabase.co https: http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'self'">
   <title>StevsMedia · Telegram Mini App</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="./tg-app.css?v=9">
+  <link rel="stylesheet" href="./tg-app.css?v=16">
 </head>
-<body data-theme-preset="crimson">
+<body data-theme-mode="obsidian" data-theme-preset="crimson">
   <div class="tg-shell" id="tgShell">
     <div class="tg-ambient-glow" aria-hidden="true"></div>
 
@@ -363,33 +363,13 @@
           </div>
         </div>
 
-        <!-- Direct StevsMedia Account Login (Email+Password OR Gmail Code) -->
+        <!-- StevsMedia Cloud Sync (Clean Auth Modal Launcher — matches main app) -->
         <div class="tg-set-section">
-          <h3 data-i18n="accountSyncTitle">Вход в аккаунт StevsMedia</h3>
+          <h3 data-i18n="accountSyncTitle">Аккаунт StevsMedia</h3>
           <div id="tgCloudSignedOutBox">
-            <div class="tg-auth-mode-pills">
-              <button type="button" class="tg-auth-tab selected" data-auth-mode="password" data-i18n="authPassTab">Почта и пароль</button>
-              <button type="button" class="tg-auth-tab" data-auth-mode="otp" data-i18n="authGmailTab">Код на Gmail</button>
-            </div>
-
-            <form id="tgPasswordLoginForm" class="tg-stack-form">
-              <input id="tgPwEmailInput" type="email" placeholder="you@gmail.com" autocomplete="email" required>
-              <input id="tgPwPassInput" type="password" placeholder="Пароль (минимум 6 символов)" autocomplete="current-password" minlength="6" required>
-              <div class="tg-two-col-btns">
-                <button type="submit" class="tg-primary-btn" id="tgPwLoginBtn" data-i18n="signInBtn">Войти</button>
-                <button type="button" class="tg-chrome-btn" id="tgPwSignupBtn" data-i18n="signUpBtn">Создать аккаунт</button>
-              </div>
-            </form>
-
-            <div id="tgOtpLoginBox" hidden>
-              <form id="tgCloudEmailForm" class="tg-inline-form">
-                <input id="tgCloudEmailInput" type="email" placeholder="you@gmail.com" autocomplete="email" required>
-                <button type="submit" class="tg-primary-btn" id="tgCloudSendOtpBtn" data-i18n="sendCode">Код</button>
-              </form>
-              <form id="tgCloudOtpForm" class="tg-inline-form" hidden>
-                <input id="tgCloudOtpInput" type="text" inputmode="numeric" maxlength="8" placeholder="Код из письма" required>
-                <button type="submit" class="tg-primary-btn" data-i18n="verifyCode">Войти</button>
-              </form>
+            <div class="tg-settings-auth-cta-row" id="tgSettingsAuthCtaRow">
+              <span class="tg-setting-desc" data-i18n="authSubtitleSettings">Google / Gmail, Apple или пароль</span>
+              <button type="button" class="tg-primary-cta" id="tgSettingsOpenAuthBtn" data-i18n="openAuthBtn">Войти</button>
             </div>
             <small class="tg-hint-text" id="tgCloudAuthMsg"></small>
           </div>
@@ -403,30 +383,44 @@
           </div>
         </div>
 
-        <!-- Theme Presets -->
+        <!-- Theme Modes (3: Obsidian / Graphite / Frost Light) + 7 Accent Colors -->
         <div class="tg-set-section">
-          <h3 data-i18n="themeTitle">Оформление</h3>
-          <div class="tg-theme-grid" id="tgThemeGrid">
-            <button type="button" class="tg-theme-tile selected" data-preset="crimson" data-accent="#e11d48">
-              <span class="tg-theme-preview p-crimson"></span>
-              <small>Crimson</small>
+          <h3 data-i18n="themeTitle">Внешний вид и тема</h3>
+          <div class="tg-theme-mode-3" id="tgThemeModeGrid" role="group" aria-label="Тема оформления">
+            <button type="button" class="tg-mode-card selected" data-theme-mode="obsidian">
+              <span class="tg-mode-preview tm-obsidian" aria-hidden="true">
+                <i class="tm-m-side"></i>
+                <i class="tm-m-main"><b></b><span></span></i>
+              </span>
+              <span class="tg-mode-title" data-i18n="themeObsidian">Тёмная</span>
+              <small class="tg-mode-sub">Obsidian</small>
             </button>
-            <button type="button" class="tg-theme-tile" data-preset="silver" data-accent="#e4e4e7">
-              <span class="tg-theme-preview p-silver"></span>
-              <small>Silver</small>
+            <button type="button" class="tg-mode-card" data-theme-mode="graphite">
+              <span class="tg-mode-preview tm-graphite" aria-hidden="true">
+                <i class="tm-m-side"></i>
+                <i class="tm-m-main"><b></b><span></span></i>
+              </span>
+              <span class="tg-mode-title" data-i18n="themeGraphite">Графит</span>
+              <small class="tg-mode-sub">Graphite</small>
             </button>
-            <button type="button" class="tg-theme-tile" data-preset="violet" data-accent="#8b5cf6">
-              <span class="tg-theme-preview p-violet"></span>
-              <small>Violet</small>
+            <button type="button" class="tg-mode-card" data-theme-mode="light">
+              <span class="tg-mode-preview tm-light" aria-hidden="true">
+                <i class="tm-m-side"></i>
+                <i class="tm-m-main"><b></b><span></span></i>
+              </span>
+              <span class="tg-mode-title" data-i18n="themeLight">Светлая</span>
+              <small class="tg-mode-sub">Frost Light</small>
             </button>
-            <button type="button" class="tg-theme-tile" data-preset="cobalt" data-accent="#38bdf8">
-              <span class="tg-theme-preview p-cobalt"></span>
-              <small>Cobalt</small>
-            </button>
-            <button type="button" class="tg-theme-tile" data-preset="emerald" data-accent="#10b981">
-              <span class="tg-theme-preview p-emerald"></span>
-              <small>Emerald</small>
-            </button>
+          </div>
+
+          <div class="tg-accent-swatches" id="tgThemeGrid" role="group" aria-label="Акцентный цвет">
+            <button type="button" class="tg-accent-dot selected" data-preset="crimson" data-accent="#e11d48" aria-label="Рубиновый неон" title="Рубиновый неон"><span style="background:#e11d48"></span></button>
+            <button type="button" class="tg-accent-dot" data-preset="violet" data-accent="#8b5cf6" aria-label="Ультрафиолет" title="Ультрафиолет"><span style="background:#8b5cf6"></span></button>
+            <button type="button" class="tg-accent-dot" data-preset="cobalt" data-accent="#38bdf8" aria-label="Ледяной синий" title="Ледяной синий"><span style="background:#38bdf8"></span></button>
+            <button type="button" class="tg-accent-dot" data-preset="emerald" data-accent="#10b981" aria-label="Изумруд" title="Изумруд"><span style="background:#10b981"></span></button>
+            <button type="button" class="tg-accent-dot" data-preset="amber" data-accent="#f59e0b" aria-label="Янтарь" title="Янтарь"><span style="background:#f59e0b"></span></button>
+            <button type="button" class="tg-accent-dot" data-preset="orange" data-accent="#f97316" aria-label="Оранжевый" title="Оранжевый"><span style="background:#f97316"></span></button>
+            <button type="button" class="tg-accent-dot" data-preset="silver" data-accent="#e4e6eb" aria-label="Платина" title="Платина"><span style="background:#e4e6eb"></span></button>
           </div>
         </div>
 
@@ -445,11 +439,71 @@
       </div>
     </div>
 
+    <!-- Clean StevsMedia Account Auth Modal ("Плашка входа": Google/Gmail, Apple, Email + Password) -->
+    <div class="tg-sheet-backdrop tg-auth-modal-backdrop" id="tgAuthModal" hidden>
+      <div class="tg-sheet tg-auth-modal-card" role="dialog" aria-modal="true" aria-labelledby="tgAuthModalTitle">
+        <div class="tg-sheet-head">
+          <b id="tgAuthModalTitle">Вход в StevsMedia</b>
+          <button type="button" class="tg-sheet-close" id="tgAuthModalClose" aria-label="Закрыть">✕</button>
+        </div>
+
+        <div id="tgModalLoggedOutBody" class="tg-auth-modal-body">
+          <p class="tg-setting-desc tg-auth-modal-sub">Синхронизируй «Скачанное в Telegram», плейлисты и любимые треки между Telegram, MacBook, ПК и сайтом.</p>
+
+          <div class="tg-oauth-stack">
+            <button type="button" class="tg-oauth-btn is-google" id="tgOAuthGoogleBtn">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
+              <span>Войти через Gmail / Google</span>
+            </button>
+            <button type="button" class="tg-oauth-btn is-apple" id="tgOAuthAppleBtn">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z"/></svg>
+              <span>Войти через Apple</span>
+            </button>
+          </div>
+
+          <div class="tg-auth-divider"><span>или по почте / паролю</span></div>
+
+          <div class="tg-auth-mode-pills tg-modal-mode-tabs" id="tgModalModeTabs">
+            <button type="button" class="tg-auth-tab selected" data-modal-auth="signin">Вход</button>
+            <button type="button" class="tg-auth-tab" data-modal-auth="signup">Регистрация</button>
+            <button type="button" class="tg-auth-tab" data-modal-auth="otp">Код на Gmail</button>
+          </div>
+
+          <form id="tgModalAuthForm" class="tg-stack-form">
+            <input id="tgModalEmail" type="email" autocomplete="email" placeholder="you@gmail.com" required>
+            <input id="tgModalPassword" type="password" autocomplete="current-password" minlength="6" placeholder="Пароль (минимум 6 символов)" required>
+            <button type="submit" class="tg-primary-cta tg-full-btn" id="tgModalAuthSubmit">Войти</button>
+          </form>
+
+          <div id="tgModalOtpBox" class="tg-stack-form" hidden>
+            <div class="tg-inline-form">
+              <input id="tgModalOtpEmail" type="email" placeholder="you@gmail.com">
+              <button type="button" class="tg-soft-btn" id="tgModalSendOtpBtn">Код</button>
+            </div>
+            <div class="tg-inline-form">
+              <input id="tgModalOtpCode" type="text" inputmode="numeric" maxlength="6" placeholder="6 цифр">
+              <button type="button" class="tg-primary-cta" id="tgModalVerifyOtpBtn">Подтвердить</button>
+            </div>
+          </div>
+
+          <small class="tg-hint-text" id="tgModalAuthStatus" aria-live="polite"></small>
+        </div>
+
+        <div id="tgModalLinkedBody" class="tg-cloud-linked-box" hidden>
+          <div>
+            <b id="tgModalLinkedEmail">email@gmail.com</b>
+            <small data-i18n="syncedAll">● Синхронизировано с Mac, PC, Web и Mobile</small>
+          </div>
+          <button type="button" class="tg-danger-btn" id="tgModalLogoutBtn" data-i18n="logout">Выйти</button>
+        </div>
+      </div>
+    </div>
+
     <div class="tg-toast" id="tgToast" role="status" aria-live="polite"></div>
     <audio id="tgAudio" preload="metadata"></audio>
   </div>
 
-  <script src="../bones-catalog.js?v=170"></script>
-  <script src="./tg-app.js?v=10"></script>
+  <script src="../bones-catalog.js?v=177"></script>
+  <script src="./tg-app.js?v=16"></script>
 </body>
 </html>
