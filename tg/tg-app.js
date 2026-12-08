@@ -126,7 +126,7 @@
       resetTgAvatar: '↺ Из Telegram',
       authPassTab: 'Почта и пароль',
       authGmailTab: 'Код на Gmail',
-      signInBtn: 'Войти',
+      signInBtn: 'Получить код и войти',
       signUpBtn: 'Создать аккаунт',
       sendCode: 'Код',
       verifyCode: 'Войти',
@@ -139,7 +139,7 @@
       authSubtitleSettings: 'Gmail, Google или Apple',
       openAuthBtn: 'Войти',
       authModalTitle: 'Вход в StevsMedia',
-      authModalSub: 'Введи Gmail — мы отправим одноразовый код для синхронизации «Скачанного в Telegram», плейлистов и избранного.',
+      authModalSub: 'Введи Gmail — код придёт на почту, вход завершится прямо здесь внутри Telegram (без перехода в браузер).',
       verifyBtn: 'Подтвердить',
       authOr: 'или',
       langSection: 'Язык интерфейса и бота',
@@ -2027,6 +2027,7 @@
   // -------------------------------------------------------------------------
   // Live Server Discovery & Sync
   // -------------------------------------------------------------------------
+  let _attachedClientSession = false;
   async function loadServerProfile() {
     if (!state.apiLive || !INIT_DATA) return;
     try {
@@ -2049,8 +2050,32 @@
       if (Array.isArray(me.miniFavorites)) { state.miniFavorites = me.miniFavorites; saveJson(k('miniFavorites'), state.miniFavorites); }
       if (Array.isArray(me.recentPlayed)) { state.recentPlayed = me.recentPlayed; saveJson(k('recentPlayed'), state.recentPlayed); }
       if (Array.isArray(me.telegramDownloads)) { state.telegramDownloads = me.telegramDownloads; saveJson(k('tgDownloads'), state.telegramDownloads); }
-      state.cloudEmail = me.linkedEmail || null;
-      saveJson(k('cloudEmail'), state.cloudEmail);
+
+      if (me.linkedSession?.access_token && me.linkedSession?.user?.id) {
+        state.supabaseSession = me.linkedSession;
+        saveJson(k('sbSession'), state.supabaseSession);
+      }
+      if (me.linkedEmail) {
+        state.cloudEmail = me.linkedEmail;
+        saveJson(k('cloudEmail'), state.cloudEmail);
+      } else if (state.supabaseSession?.access_token && state.supabaseSession?.user?.email) {
+        state.cloudEmail = state.supabaseSession.user.email;
+        saveJson(k('cloudEmail'), state.cloudEmail);
+        if (!_attachedClientSession) {
+          _attachedClientSession = true;
+          void apiFetch('/api/auth/attach-session', {
+            method: 'POST',
+            body: {
+              accessToken: state.supabaseSession.access_token,
+              refreshToken: state.supabaseSession.refresh_token || '',
+              expiresAt: state.supabaseSession.expires_at || 0,
+            },
+          })
+            .then(() => pullSupabaseCloudLibrary())
+            .catch(() => {});
+        }
+      }
+
       state.cloudFavorites = Array.isArray(me.cloudFavorites) ? me.cloudFavorites : [];
       state.cloudPlaylists = Array.isArray(me.cloudPlaylists) ? me.cloudPlaylists : [];
       if (me.stats30d) state.stats30d = me.stats30d;
@@ -2673,13 +2698,17 @@
     if (loggedIn && $('#tgModalLinkedEmail')) {
       $('#tgModalLinkedEmail').textContent = state.cloudEmail || state.supabaseSession?.user?.email || '';
     }
+    const transferBtn = $('#tgTransferToBotBtn');
+    if (transferBtn) {
+      transferBtn.hidden = Boolean(!loggedIn || INIT_DATA);
+    }
     if ($('#tgCloudSignedOutBox')) $('#tgCloudSignedOutBox').hidden = loggedIn;
     if ($('#tgCloudSignedInBox')) $('#tgCloudSignedInBox').hidden = !loggedIn;
     if (loggedIn && $('#tgCloudLinkedEmail')) {
       $('#tgCloudLinkedEmail').textContent = state.cloudEmail || state.supabaseSession?.user?.email || '';
     }
     const statusEl = $('#tgModalAuthStatus');
-    if (statusEl && state.authStep !== 'otp') statusEl.textContent = '';
+    if (statusEl && state.authStep !== 'otp' && !oauthBridgePollTimer) statusEl.textContent = '';
 
     const emailForm = $('#tgModalAuthForm');
     const otpBox = $('#tgModalOtpBox');
@@ -2704,18 +2733,80 @@
   }
 
   function closeAuthModal() {
+    if (oauthBridgePollTimer) {
+      clearInterval(oauthBridgePollTimer);
+      oauthBridgePollTimer = null;
+    }
     const modal = $('#tgAuthModal');
     if (modal) modal.hidden = true;
   }
 
-  function startOAuthProvider(provider) {
-    const redirectTo = `${location.origin}${location.pathname}`;
-    const url = `${SB_URL}/auth/v1/authorize?provider=${encodeURIComponent(provider)}&redirect_to=${encodeURIComponent(redirectTo)}`;
+  let oauthBridgePollTimer = null;
+  function stopOAuthBridgePoll() {
+    if (oauthBridgePollTimer) {
+      clearInterval(oauthBridgePollTimer);
+      oauthBridgePollTimer = null;
+    }
+  }
+
+  function startOAuthBridgePoll(bridge) {
+    stopOAuthBridgePoll();
+    const statusEl = $('#tgModalAuthStatus');
+    let tries = 0;
+    oauthBridgePollTimer = setInterval(async () => {
+      tries += 1;
+      if (tries > 150 || !state.apiLive || !INIT_DATA) {
+        stopOAuthBridgePoll();
+        return;
+      }
+      try {
+        const res = await apiFetch(`/api/tg-oauth/poll?bridge=${encodeURIComponent(bridge)}`, { timeoutMs: 4000 });
+        if (res?.status === 'linked' && res.supabaseSession?.access_token) {
+          stopOAuthBridgePoll();
+          state.supabaseSession = res.supabaseSession;
+          state.cloudEmail = res.email || res.supabaseSession.user?.email || '';
+          saveJson(k('sbSession'), state.supabaseSession);
+          saveJson(k('cloudEmail'), state.cloudEmail);
+          await loadServerProfile();
+          await pullSupabaseCloudLibrary();
+          renderAuthModalState();
+          refreshAllViews();
+          closeAuthModal();
+          toast(`✅ Вход выполнен в Telegram: ${state.cloudEmail}`);
+        } else if (res?.status === 'expired') {
+          stopOAuthBridgePoll();
+          if (statusEl) statusEl.textContent = 'Время ожидания истекло — введи Gmail выше или нажми ещё раз.';
+        }
+      } catch {}
+    }, 1200);
+  }
+
+  async function startOAuthProvider(provider) {
+    const statusEl = $('#tgModalAuthStatus');
+    let redirectUrl = `${location.origin}${location.pathname}`;
+    if (INIT_DATA && state.apiLive) {
+      try {
+        if (statusEl) statusEl.textContent = 'Подготавливаю быстрый возврат в Telegram…';
+        const st = await apiFetch('/api/tg-oauth/start', { method: 'POST', timeoutMs: 5000 });
+        if (st?.bridge) {
+          const u = new URL(redirectUrl);
+          u.searchParams.set('oauth_bridge', st.bridge);
+          if (API_BASE) u.searchParams.set('api', API_BASE);
+          if (BOT_USERNAME) u.searchParams.set('bot', BOT_USERNAME);
+          redirectUrl = u.toString();
+          startOAuthBridgePoll(st.bridge);
+          if (statusEl) statusEl.textContent = 'Подтверди вход в окне — аккаунт сам подключится прямо в Telegram…';
+        }
+      } catch {}
+    } else if (tg?.initData) {
+      if (statusEl) statusEl.textContent = 'Совет: вход по Gmail-коду сверху завершается сразу внутри Telegram!';
+    }
+    const url = `${SB_URL}/auth/v1/authorize?provider=${encodeURIComponent(provider)}&redirect_to=${encodeURIComponent(redirectUrl)}`;
     if (tg?.openLink) {
       tg.openLink(url);
-      toast(provider === 'google' ? 'Открой окно входа Google…' : 'Открой окно входа Apple…');
+      toast(provider === 'google' ? 'Подтверди Google — мы вернём тебя в Telegram…' : 'Подтверди Apple — мы вернём тебя в Telegram…');
     } else {
-      window.open(url, '_blank', 'noopener');
+      location.href = url;
     }
   }
 
@@ -2725,6 +2816,9 @@
     const hp = new URLSearchParams(rawHash);
     const accessToken = hp.get('access_token');
     if (!accessToken) return;
+    const curQs = new URLSearchParams(location.search || '');
+    const oauthBridge = curQs.get('oauth_bridge') || '';
+    const bridgeApi = (curQs.get('api') || paramApi || cachedApi || state.cloudBotApiUrl || 'http://127.0.0.1:4380').replace(/\/+$/, '');
     try { history.replaceState(null, '', location.pathname + location.search); } catch {}
     try {
       const r = await fetch(`${SB_URL}/auth/v1/user`, { headers: { apikey: SB_ANON, Authorization: `Bearer ${accessToken}` } });
@@ -2737,6 +2831,35 @@
       saveJson(k('cloudEmail'), state.cloudEmail);
       await pullSupabaseCloudLibrary();
       refreshAllViews();
+
+      // If this OAuth flow was started inside Telegram Mini App, attach to Telegram ID & bounce user straight back into Telegram!
+      if (oauthBridge) {
+        const targetApi = (state.cloudBotApiUrl || bridgeApi || '').replace(/\/+$/, '');
+        if (targetApi) {
+          try {
+            const bridgeRes = await fetch(`${targetApi}/api/tg-oauth/complete`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                bridge: oauthBridge,
+                accessToken,
+                refreshToken: hp.get('refresh_token') || '',
+                expiresAt: Math.floor(Date.now() / 1000) + (Number(hp.get('expires_in')) || 3500),
+              }),
+            });
+            const bridgeJson = await bridgeRes.json().catch(() => ({}));
+            if (bridgeJson?.ok) {
+              toast(`✅ ${user.email} подключён к Telegram! Возвращаю в бот…`);
+              const tgResolve = `tg://resolve?domain=${encodeURIComponent(BOT_USERNAME)}&startapp=profile`;
+              setTimeout(() => {
+                try { location.href = tgResolve; } catch {}
+              }, 350);
+              return;
+            }
+          } catch {}
+        }
+      }
+
       toast(`✅ Вход выполнен: ${user.email}`);
     } catch {}
   }
@@ -2877,6 +3000,33 @@
       toast('Выход выполнен');
     };
     $('#tgModalLogoutBtn')?.addEventListener('click', handleLogout);
+    $('#tgTransferToBotBtn')?.addEventListener('click', async () => {
+      if (!state.supabaseSession?.access_token) return;
+      const apiBase = (API_BASE || state.cloudBotApiUrl || 'http://127.0.0.1:4380').replace(/\/+$/, '');
+      try {
+        const res = await fetch(`${apiBase}/api/tg-connect/start`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId: state.supabaseSession.user?.id || '',
+            email: state.cloudEmail || state.supabaseSession.user?.email || '',
+            supabaseSession: {
+              email: state.cloudEmail || state.supabaseSession.user?.email || '',
+              userId: state.supabaseSession.user?.id || '',
+              accessToken: state.supabaseSession.access_token,
+              refreshToken: state.supabaseSession.refresh_token || '',
+              expiresAt: state.supabaseSession.expires_at || Math.floor(Date.now() / 1000) + 3500,
+            },
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (data?.botDeepLink) {
+          location.href = data.botDeepLink;
+          return;
+        }
+      } catch {}
+      openBotDeepLink('login');
+    });
     const oldLogout = $('#tgCloudLogoutBtn');
     if (oldLogout) oldLogout.onclick = handleLogout;
 
