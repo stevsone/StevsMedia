@@ -118,6 +118,7 @@ export function getUser(tgId, tgUser = null) {
     if (!Array.isArray(u.recentPlayed)) u.recentPlayed = [];
     if (!Array.isArray(u.playHistory)) u.playHistory = [];
     if (!u.themePreset) u.themePreset = 'crimson';
+    if (!u.themeMode || u.themeMode === 'midnight') u.themeMode = 'obsidian';
     if (!u.lang) u.lang = 'ru';
     if (!u.accentColor) u.accentColor = '#e11d48';
     if (typeof u.avatarDataUrl !== 'string') u.avatarDataUrl = '';
@@ -157,7 +158,10 @@ export function updateUserProfile(tgId, patch = {}) {
   if (Array.isArray(patch.interests)) {
     user.interests = [...new Set(patch.interests.map((x) => String(x || '').trim().slice(0, 24)).filter(Boolean))].slice(0, 10);
   }
-  if (typeof patch.themePreset === 'string' && ['crimson', 'silver', 'violet', 'cobalt', 'emerald'].includes(patch.themePreset)) {
+  if (typeof patch.themeMode === 'string' && ['obsidian', 'graphite', 'light'].includes(patch.themeMode)) {
+    user.themeMode = patch.themeMode;
+  }
+  if (typeof patch.themePreset === 'string' && ['crimson', 'silver', 'violet', 'cobalt', 'emerald', 'amber', 'orange', 'platinum'].includes(patch.themePreset)) {
     user.themePreset = patch.themePreset;
   }
   if (typeof patch.accentColor === 'string' && /^#[0-9a-f]{6}$/i.test(patch.accentColor)) {

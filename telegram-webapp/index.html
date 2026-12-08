@@ -8,9 +8,9 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http://127.0.0.1:* http://localhost:*; media-src 'self' blob: data: https: http://127.0.0.1:* http://localhost:*; font-src 'self' data:; connect-src 'self' https://jscitftgeeghztswzbfg.supabase.co https: http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'self'">
   <title>StevsMedia · Telegram Mini App</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="./tg-app.css?v=12">
+  <link rel="stylesheet" href="./tg-app.css?v=16">
 </head>
-<body data-theme-preset="crimson">
+<body data-theme-mode="obsidian" data-theme-preset="crimson">
   <div class="tg-shell" id="tgShell">
     <div class="tg-ambient-glow" aria-hidden="true"></div>
 
@@ -363,33 +363,13 @@
           </div>
         </div>
 
-        <!-- Direct StevsMedia Account Login (Email+Password OR Gmail Code) -->
+        <!-- StevsMedia Cloud Sync (Clean Auth Modal Launcher — matches main app) -->
         <div class="tg-set-section">
-          <h3 data-i18n="accountSyncTitle">Вход в аккаунт StevsMedia</h3>
+          <h3 data-i18n="accountSyncTitle">Аккаунт StevsMedia</h3>
           <div id="tgCloudSignedOutBox">
-            <div class="tg-auth-mode-pills">
-              <button type="button" class="tg-auth-tab selected" data-auth-mode="password" data-i18n="authPassTab">Почта и пароль</button>
-              <button type="button" class="tg-auth-tab" data-auth-mode="otp" data-i18n="authGmailTab">Код на Gmail</button>
-            </div>
-
-            <form id="tgPasswordLoginForm" class="tg-stack-form">
-              <input id="tgPwEmailInput" type="email" placeholder="you@gmail.com" autocomplete="email" required>
-              <input id="tgPwPassInput" type="password" placeholder="Пароль (минимум 6 символов)" autocomplete="current-password" minlength="6" required>
-              <div class="tg-two-col-btns">
-                <button type="submit" class="tg-primary-btn" id="tgPwLoginBtn" data-i18n="signInBtn">Войти</button>
-                <button type="button" class="tg-chrome-btn" id="tgPwSignupBtn" data-i18n="signUpBtn">Создать аккаунт</button>
-              </div>
-            </form>
-
-            <div id="tgOtpLoginBox" hidden>
-              <form id="tgCloudEmailForm" class="tg-inline-form">
-                <input id="tgCloudEmailInput" type="email" placeholder="you@gmail.com" autocomplete="email" required>
-                <button type="submit" class="tg-primary-btn" id="tgCloudSendOtpBtn" data-i18n="sendCode">Код</button>
-              </form>
-              <form id="tgCloudOtpForm" class="tg-inline-form" hidden>
-                <input id="tgCloudOtpInput" type="text" inputmode="numeric" maxlength="8" placeholder="Код из письма" required>
-                <button type="submit" class="tg-primary-btn" data-i18n="verifyCode">Войти</button>
-              </form>
+            <div class="tg-settings-auth-cta-row" id="tgSettingsAuthCtaRow">
+              <span class="tg-setting-desc" data-i18n="authSubtitleSettings">Google / Gmail, Apple или пароль</span>
+              <button type="button" class="tg-primary-cta" id="tgSettingsOpenAuthBtn" data-i18n="openAuthBtn">Войти</button>
             </div>
             <small class="tg-hint-text" id="tgCloudAuthMsg"></small>
           </div>
@@ -403,30 +383,44 @@
           </div>
         </div>
 
-        <!-- Theme Presets -->
+        <!-- Theme Modes (3: Obsidian / Graphite / Frost Light) + 7 Accent Colors -->
         <div class="tg-set-section">
-          <h3 data-i18n="themeTitle">Оформление</h3>
-          <div class="tg-theme-grid" id="tgThemeGrid">
-            <button type="button" class="tg-theme-tile selected" data-preset="crimson" data-accent="#e11d48">
-              <span class="tg-theme-preview p-crimson"></span>
-              <small>Crimson</small>
+          <h3 data-i18n="themeTitle">Внешний вид и тема</h3>
+          <div class="tg-theme-mode-3" id="tgThemeModeGrid" role="group" aria-label="Тема оформления">
+            <button type="button" class="tg-mode-card selected" data-theme-mode="obsidian">
+              <span class="tg-mode-preview tm-obsidian" aria-hidden="true">
+                <i class="tm-m-side"></i>
+                <i class="tm-m-main"><b></b><span></span></i>
+              </span>
+              <span class="tg-mode-title" data-i18n="themeObsidian">Тёмная</span>
+              <small class="tg-mode-sub">Obsidian</small>
             </button>
-            <button type="button" class="tg-theme-tile" data-preset="silver" data-accent="#e4e4e7">
-              <span class="tg-theme-preview p-silver"></span>
-              <small>Silver</small>
+            <button type="button" class="tg-mode-card" data-theme-mode="graphite">
+              <span class="tg-mode-preview tm-graphite" aria-hidden="true">
+                <i class="tm-m-side"></i>
+                <i class="tm-m-main"><b></b><span></span></i>
+              </span>
+              <span class="tg-mode-title" data-i18n="themeGraphite">Графит</span>
+              <small class="tg-mode-sub">Graphite</small>
             </button>
-            <button type="button" class="tg-theme-tile" data-preset="violet" data-accent="#8b5cf6">
-              <span class="tg-theme-preview p-violet"></span>
-              <small>Violet</small>
+            <button type="button" class="tg-mode-card" data-theme-mode="light">
+              <span class="tg-mode-preview tm-light" aria-hidden="true">
+                <i class="tm-m-side"></i>
+                <i class="tm-m-main"><b></b><span></span></i>
+              </span>
+              <span class="tg-mode-title" data-i18n="themeLight">Светлая</span>
+              <small class="tg-mode-sub">Frost Light</small>
             </button>
-            <button type="button" class="tg-theme-tile" data-preset="cobalt" data-accent="#38bdf8">
-              <span class="tg-theme-preview p-cobalt"></span>
-              <small>Cobalt</small>
-            </button>
-            <button type="button" class="tg-theme-tile" data-preset="emerald" data-accent="#10b981">
-              <span class="tg-theme-preview p-emerald"></span>
-              <small>Emerald</small>
-            </button>
+          </div>
+
+          <div class="tg-accent-swatches" id="tgThemeGrid" role="group" aria-label="Акцентный цвет">
+            <button type="button" class="tg-accent-dot selected" data-preset="crimson" data-accent="#e11d48" aria-label="Рубиновый неон" title="Рубиновый неон"><span style="background:#e11d48"></span></button>
+            <button type="button" class="tg-accent-dot" data-preset="violet" data-accent="#8b5cf6" aria-label="Ультрафиолет" title="Ультрафиолет"><span style="background:#8b5cf6"></span></button>
+            <button type="button" class="tg-accent-dot" data-preset="cobalt" data-accent="#38bdf8" aria-label="Ледяной синий" title="Ледяной синий"><span style="background:#38bdf8"></span></button>
+            <button type="button" class="tg-accent-dot" data-preset="emerald" data-accent="#10b981" aria-label="Изумруд" title="Изумруд"><span style="background:#10b981"></span></button>
+            <button type="button" class="tg-accent-dot" data-preset="amber" data-accent="#f59e0b" aria-label="Янтарь" title="Янтарь"><span style="background:#f59e0b"></span></button>
+            <button type="button" class="tg-accent-dot" data-preset="orange" data-accent="#f97316" aria-label="Оранжевый" title="Оранжевый"><span style="background:#f97316"></span></button>
+            <button type="button" class="tg-accent-dot" data-preset="silver" data-accent="#e4e6eb" aria-label="Платина" title="Платина"><span style="background:#e4e6eb"></span></button>
           </div>
         </div>
 
@@ -509,7 +503,7 @@
     <audio id="tgAudio" preload="metadata"></audio>
   </div>
 
-  <script src="../bones-catalog.js?v=174"></script>
-  <script src="./tg-app.js?v=12"></script>
+  <script src="../bones-catalog.js?v=177"></script>
+  <script src="./tg-app.js?v=16"></script>
 </body>
 </html>

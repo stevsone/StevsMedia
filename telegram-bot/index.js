@@ -158,6 +158,7 @@ fs.mkdirSync(AVATAR_CACHE_DIR, { recursive: true });
 
 function buildWebAppUrl(params = {}) {
   const u = new URL(config.webappUrl);
+  u.searchParams.set('v', '177');
   if (liveApiUrl) u.searchParams.set('api', liveApiUrl);
   u.searchParams.set('bot', config.botUsername);
   for (const [k, v] of Object.entries(params)) {
@@ -829,7 +830,7 @@ async function renderSearchResults(chatId, query, source = 'yt', editMsgId = nul
         : '🔴 YouTube / YT Music';
 
   const keyboard = [];
-  keyboard.push([webAppButton('⬇️ Открыть поиск в Mini App', { tab: 'download', q: cleanQ, src: activeSource })]);
+  keyboard.push([webAppButton('⬇️ Открыть в Mini App', { tab: 'download', q: cleanQ, src: activeSource })]);
 
   for (const item of items) {
     const tok = putCallbackPayload({ type: 'dl_item', item });
@@ -1120,7 +1121,7 @@ async function handleIncomingShazamMedia(chatId, tgId, mediaObj, ext = 'ogg') {
         reply_markup: {
           inline_keyboard: [
             [{ text: '⬇️ Скачать MP3 в чат', callback_data: `tr:${dlTok}` }],
-            [webAppButton('🎵 Открыть в Mini App', { tab: 'search', q: `${tr.artist} ${tr.title}` })],
+            [webAppButton('🎵 В Mini App', { tab: 'search', q: `${tr.artist} ${tr.title}` })],
           ],
         },
       }
@@ -2474,6 +2475,7 @@ function startApiServer() {
             username: user.username || tgUser.username || '',
             displayName: user.displayName || user.firstName || tgUser.first_name || 'StevsMedia User',
             avatarDataUrl: user.avatarDataUrl || '',
+            themeMode: user.themeMode === 'midnight' ? 'obsidian' : (user.themeMode || 'obsidian'),
             themePreset: user.themePreset || 'crimson',
             lang: user.lang || 'ru',
             accentColor: user.accentColor || '#e11d48',
@@ -2507,6 +2509,7 @@ function startApiServer() {
             username: updated.username,
             displayName: updated.displayName,
             avatarDataUrl: updated.avatarDataUrl,
+            themeMode: updated.themeMode || 'obsidian',
             themePreset: updated.themePreset,
             lang: updated.lang || 'ru',
             accentColor: updated.accentColor,

@@ -132,7 +132,12 @@
       verifyCode: 'Войти',
       syncedAll: '● Синхронизировано с Mac, ПК, Web и iPhone',
       logout: 'Выйти',
-      themeTitle: 'Оформление',
+      themeTitle: 'Внешний вид и тема',
+      themeObsidian: 'Тёмная',
+      themeGraphite: 'Графит',
+      themeLight: 'Светлая',
+      authSubtitleSettings: 'Google / Gmail, Apple или пароль',
+      openAuthBtn: 'Войти',
       langSection: 'Язык интерфейса и бота',
       offlineAccess: 'офлайн-доступ',
     },
@@ -193,7 +198,12 @@
       verifyCode: 'Verify',
       syncedAll: '● Synced with Mac, PC, Web & Mobile',
       logout: 'Log Out',
-      themeTitle: 'Appearance',
+      themeTitle: 'Appearance & Theme',
+      themeObsidian: 'Dark',
+      themeGraphite: 'Graphite',
+      themeLight: 'Light',
+      authSubtitleSettings: 'Google / Gmail, Apple or password',
+      openAuthBtn: 'Sign In',
       langSection: 'App & Bot Language',
       offlineAccess: 'offline ready',
     },
@@ -254,7 +264,12 @@
       verifyCode: '登录',
       syncedAll: '● 已与 Mac / PC / 网页端同步',
       logout: '退出登录',
-      themeTitle: '主题外观',
+      themeTitle: '外观与主题',
+      themeObsidian: '深色',
+      themeGraphite: '石墨灰',
+      themeLight: '浅色',
+      authSubtitleSettings: 'Google / Gmail、Apple 或密码',
+      openAuthBtn: '登录',
       langSection: '界面与机器人语言',
       offlineAccess: '离线可用',
     },
@@ -315,7 +330,12 @@
       verifyCode: 'Login',
       syncedAll: '● Mit Mac, PC, Web & Handy synchronisiert',
       logout: 'Abmelden',
-      themeTitle: 'Design',
+      themeTitle: 'Design & Thema',
+      themeObsidian: 'Dunkel',
+      themeGraphite: 'Graphit',
+      themeLight: 'Hell',
+      authSubtitleSettings: 'Google / Gmail, Apple oder Passwort',
+      openAuthBtn: 'Anmelden',
       langSection: 'App- & Bot-Sprache',
       offlineAccess: 'Offline-Zugriff',
     },
@@ -376,7 +396,12 @@
       verifyCode: 'Entrar',
       syncedAll: '● Sincronizado con Mac, PC, Web y móvil',
       logout: 'Salir',
-      themeTitle: 'Tema',
+      themeTitle: 'Apariencia y tema',
+      themeObsidian: 'Oscuro',
+      themeGraphite: 'Grafito',
+      themeLight: 'Claro',
+      authSubtitleSettings: 'Google / Gmail, Apple o contraseña',
+      openAuthBtn: 'Entrar',
       langSection: 'Idioma de la app y del bot',
       offlineAccess: 'acceso sin conexión',
     },
@@ -437,7 +462,12 @@
       verifyCode: 'Valider',
       syncedAll: '● Synchronisé avec Mac, PC, Web et mobile',
       logout: 'Déconnexion',
-      themeTitle: 'Thème',
+      themeTitle: 'Apparence et thème',
+      themeObsidian: 'Sombre',
+      themeGraphite: 'Graphite',
+      themeLight: 'Clair',
+      authSubtitleSettings: 'Google / Gmail, Apple ou mot de passe',
+      openAuthBtn: 'Connexion',
       langSection: 'Langue de l’app et du bot',
       offlineAccess: 'hors ligne',
     },
@@ -513,6 +543,7 @@
     username: TG_USER?.username || '',
     avatarDataUrl: loadJson(k('avatar'), ''),
     tgPhotoUrl: TG_USER?.photo_url || '',
+    themeMode: (loadJson(k('themeMode'), 'obsidian') === 'midnight' ? 'obsidian' : loadJson(k('themeMode'), 'obsidian')),
     themePreset: loadJson(k('themePreset'), 'crimson'),
     accentColor: loadJson(k('accentColor'), '#e11d48'),
     searchHistory: loadJson(k('searchHistory'), []),
@@ -589,18 +620,94 @@
     }
   }
 
-  function applyTheme(preset, hex) {
-    const cleanPreset = ['crimson', 'silver', 'violet', 'cobalt', 'emerald'].includes(preset) ? preset : 'crimson';
+  function parseHexMini(hex) {
+    const m = /^#([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+    if (!m) return { r: 225, g: 29, b: 72 };
+    const n = parseInt(m[1], 16);
+    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+  }
+
+  function relLumMini({ r, g, b }) {
+    const ch = [r, g, b].map((v) => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+  }
+
+  const PRESET_HEX_MAP = {
+    crimson: '#e11d48',
+    violet: '#8b5cf6',
+    cobalt: '#38bdf8',
+    emerald: '#10b981',
+    amber: '#f59e0b',
+    orange: '#f97316',
+    silver: '#e4e6eb',
+    platinum: '#e4e6eb',
+  };
+
+  function applyTheme(preset, hex, modeOverride) {
+    const cleanPreset = PRESET_HEX_MAP[preset] ? preset : 'crimson';
+    const rawHex = /^#[0-9a-f]{6}$/i.test(String(hex || '')) ? String(hex).toLowerCase() : PRESET_HEX_MAP[cleanPreset];
+    const requestedMode = modeOverride !== undefined ? modeOverride : state.themeMode;
+    const cleanMode = ['obsidian', 'graphite', 'light'].includes(requestedMode) ? requestedMode : 'obsidian';
+    state.themeMode = cleanMode;
     state.themePreset = cleanPreset;
-    if (hex && /^#[0-9a-f]{6}$/i.test(hex)) state.accentColor = hex;
+    state.accentColor = rawHex;
+
+    let uiHex = rawHex;
+    let rgb = parseHexMini(rawHex);
+    const lum = relLumMini(rgb);
+    let ink = lum > 0.42 ? '#09090b' : '#ffffff';
+
+    if (cleanMode === 'light') {
+      if (lum > 0.56) {
+        uiHex = '#334155';
+        rgb = { r: 51, g: 65, b: 85 };
+        ink = '#ffffff';
+      } else {
+        const sat = Math.max(rgb.r, rgb.g, rgb.b) - Math.min(rgb.r, rgb.g, rgb.b);
+        if (lum > 0.28 && sat > 30) {
+          const factor = 0.72;
+          rgb = { r: Math.round(rgb.r * factor), g: Math.round(rgb.g * factor), b: Math.round(rgb.b * factor) };
+          uiHex = `#${[rgb.r, rgb.g, rgb.b].map((x) => x.toString(16).padStart(2, '0')).join('')}`;
+          ink = '#ffffff';
+        }
+      }
+    }
+
+    document.body.dataset.themeMode = cleanMode;
+    document.documentElement.dataset.themeMode = cleanMode;
     document.body.dataset.themePreset = cleanPreset;
+    document.documentElement.style.colorScheme = cleanMode === 'light' ? 'light' : 'dark';
+    const rootStyle = document.documentElement.style;
+    const bodyStyle = document.body.style;
+    [rootStyle, bodyStyle].forEach((st) => {
+      st.setProperty('--accent', uiHex);
+      st.setProperty('--accent-rgb', `${rgb.r}, ${rgb.g}, ${rgb.b}`);
+      st.setProperty('--accent-ink', ink);
+    });
+
+    const chromeHex = cleanMode === 'light' ? '#F4F5F7' : cleanMode === 'graphite' ? '#12141a' : '#070709';
+    try {
+      tg?.setHeaderColor?.(chromeHex);
+      tg?.setBackgroundColor?.(chromeHex);
+      const metaTheme = $('meta[name="theme-color"]');
+      if (metaTheme) metaTheme.setAttribute('content', chromeHex);
+    } catch {}
+
+    saveJson(k('themeMode'), cleanMode);
     saveJson(k('themePreset'), cleanPreset);
-    saveJson(k('accentColor'), state.accentColor);
-    $$('#tgThemeGrid .tg-theme-tile').forEach((tile) => {
+    saveJson(k('accentColor'), rawHex);
+
+    $$('#tgThemeModeGrid .tg-mode-card').forEach((card) => {
+      card.classList.toggle('selected', card.dataset.themeMode === cleanMode);
+    });
+    $$('#tgThemeGrid [data-preset]').forEach((tile) => {
       tile.classList.toggle('selected', tile.dataset.preset === cleanPreset);
     });
   }
-  applyTheme(state.themePreset, state.accentColor);
+  applyTheme(state.themePreset, state.accentColor, state.themeMode);
   applyLanguage();
 
   // -------------------------------------------------------------------------
@@ -1681,7 +1788,7 @@
   function closeSettingsSheet() { $('#tgSettingsSheet').hidden = true; }
 
   $('#tgOpenSettingsBtn').addEventListener('click', () => openSettingsSheet());
-  $('#tgConnectCardBtn').addEventListener('click', () => openSettingsSheet('#tgCloudSignedOutBox'));
+  $('#tgConnectCardBtn').addEventListener('click', () => openAuthModal('signin'));
   $('#tgTopLangBtn').addEventListener('click', () => openSettingsSheet('#tgLangGrid'));
   $('#tgSettingsClose').addEventListener('click', closeSettingsSheet);
   $('#tgSettingsSheet').addEventListener('click', (e) => { if (e.target === $('#tgSettingsSheet')) closeSettingsSheet(); });
@@ -1702,16 +1809,31 @@
     }
   });
 
-  $$('#tgThemeGrid .tg-theme-tile').forEach((tile) => {
+  $$('#tgThemeModeGrid .tg-mode-card').forEach((card) => {
+    card.addEventListener('click', () => {
+      const nextMode = card.dataset.themeMode || 'obsidian';
+      applyTheme(state.themePreset, state.accentColor, nextMode);
+      if (state.apiLive && INIT_DATA) {
+        apiFetch('/api/profile', {
+          method: 'POST',
+          body: { themeMode: nextMode },
+        }).catch(() => {});
+      }
+      const lbl = card.querySelector('.tg-mode-title')?.textContent?.trim() || nextMode;
+      toast(`Тема: ${lbl}`);
+    });
+  });
+
+  $$('#tgThemeGrid [data-preset]').forEach((tile) => {
     tile.addEventListener('click', () => {
-      applyTheme(tile.dataset.preset, tile.dataset.accent);
+      applyTheme(tile.dataset.preset, tile.dataset.accent, state.themeMode);
       if (state.apiLive && INIT_DATA) {
         apiFetch('/api/profile', {
           method: 'POST',
           body: { themePreset: tile.dataset.preset, accentColor: tile.dataset.accent },
         }).catch(() => {});
       }
-      toast(`Тема: ${tile.textContent.trim()}`);
+      toast(`Цвет: ${tile.getAttribute('aria-label') || tile.dataset.preset}`);
     });
   });
 
@@ -1733,7 +1855,7 @@
     });
   });
 
-  $('#tgPasswordLoginForm').addEventListener('submit', async (e) => {
+  $('#tgPasswordLoginForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const email = $('#tgPwEmailInput').value.trim();
     const password = $('#tgPwPassInput').value;
@@ -1758,7 +1880,7 @@
     }
   });
 
-  $('#tgPwSignupBtn').addEventListener('click', async () => {
+  $('#tgPwSignupBtn')?.addEventListener('click', async () => {
     const email = $('#tgPwEmailInput').value.trim();
     const password = $('#tgPwPassInput').value;
     const msg = $('#tgCloudAuthMsg');
@@ -1786,7 +1908,7 @@
   });
 
   let pendingOtpEmail = '';
-  $('#tgCloudEmailForm').addEventListener('submit', async (e) => {
+  $('#tgCloudEmailForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const email = $('#tgCloudEmailInput').value.trim();
     const msg = $('#tgCloudAuthMsg');
@@ -1803,7 +1925,7 @@
     }
   });
 
-  $('#tgCloudOtpForm').addEventListener('submit', async (e) => {
+  $('#tgCloudOtpForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const code = $('#tgCloudOtpInput').value.trim();
     const msg = $('#tgCloudAuthMsg');
@@ -1822,7 +1944,7 @@
     }
   });
 
-  $('#tgCloudLogoutBtn').addEventListener('click', async () => {
+  $('#tgCloudLogoutBtn')?.addEventListener('click', async () => {
     if (state.apiLive && INIT_DATA) await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     state.cloudEmail = null;
     state.cloudPlaylists = [];
@@ -1870,7 +1992,9 @@
           state.avatarDataUrl = me.user.avatarDataUrl;
           saveJson(k('avatar'), state.avatarDataUrl);
         }
-        if (me.user.themePreset) applyTheme(me.user.themePreset, me.user.accentColor);
+        if (me.user.themeMode || me.user.themePreset) {
+          applyTheme(me.user.themePreset || state.themePreset, me.user.accentColor || state.accentColor, me.user.themeMode || state.themeMode);
+        }
         if (me.user.lang && I18N[me.user.lang]) setLanguage(me.user.lang, false);
       }
       if (Array.isArray(me.accountKeys) && me.accountKeys.length) state.accountKeys = me.accountKeys;
@@ -2702,20 +2826,12 @@
     const oldLogout = $('#tgCloudLogoutBtn');
     if (oldLogout) oldLogout.onclick = handleLogout;
 
-    const loggedOutSettingsBox = $('#tgCloudSignedOutBox');
-    if (loggedOutSettingsBox && !$('#tgSettingsOpenAuthBtn')) {
-      const ctaRow = document.createElement('div');
-      ctaRow.className = 'tg-settings-auth-cta-row';
-      ctaRow.id = 'tgSettingsAuthCtaRow';
-      ctaRow.innerHTML = `
-        <span class="tg-setting-desc">Google / Gmail, Apple или пароль</span>
-        <button type="button" class="tg-primary-cta" id="tgSettingsOpenAuthBtn">Войти</button>
-      `;
-      loggedOutSettingsBox.appendChild(ctaRow);
-      $('#tgSettingsOpenAuthBtn')?.addEventListener('click', () => {
+    const openSettingsAuthBtn = $('#tgSettingsOpenAuthBtn');
+    if (openSettingsAuthBtn) {
+      openSettingsAuthBtn.onclick = () => {
         closeSettingsSheet();
         openAuthModal('signin');
-      });
+      };
     }
   }
 
