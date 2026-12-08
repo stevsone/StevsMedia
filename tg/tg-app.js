@@ -77,7 +77,7 @@
   const I18N = {
     ru: {
       searchPlaceholder: 'Трек, артист или ссылка…',
-      servicesHint: 'YouTube · YT Music · SoundCloud · Spotify · Apple Music · TikTok',
+      servicesHint: 'Spotify · YouTube · SoundCloud · Apple · Яндекс',
       shazamBtn: 'Shazam',
       srcAll: 'Все',
       results: 'Результаты',
@@ -102,7 +102,7 @@
       statPlays: 'прослушиваний',
       statLikes: 'лайков',
       accountSyncTitle: 'Аккаунт StevsMedia',
-      accountSyncDesc: 'Войди по почте и паролю или через Gmail — синхронизируй загрузки и аватар',
+      accountSyncDesc: 'Войди через Gmail или Google / Apple — синхронизируй загрузки и плейлисты',
       signIn: 'Войти ›',
       connected: 'Подключено ›',
       notSignedIn: '○ Не выполнен вход · нажми для входа',
@@ -136,14 +136,18 @@
       themeObsidian: 'Тёмная',
       themeGraphite: 'Графит',
       themeLight: 'Светлая',
-      authSubtitleSettings: 'Google / Gmail, Apple или пароль',
+      authSubtitleSettings: 'Gmail, Google или Apple',
       openAuthBtn: 'Войти',
+      authModalTitle: 'Вход в StevsMedia',
+      authModalSub: 'Введи Gmail — мы отправим одноразовый код для синхронизации «Скачанного в Telegram», плейлистов и избранного.',
+      verifyBtn: 'Подтвердить',
+      authOr: 'или',
       langSection: 'Язык интерфейса и бота',
       offlineAccess: 'офлайн-доступ',
     },
     en: {
       searchPlaceholder: 'Song, artist or link…',
-      servicesHint: 'YouTube · YT Music · SoundCloud · Spotify · Apple Music · TikTok',
+      servicesHint: 'Spotify · YouTube · SoundCloud · Apple · Яндекс',
       shazamBtn: 'Shazam',
       srcAll: 'All',
       results: 'Results',
@@ -168,7 +172,7 @@
       statPlays: 'plays',
       statLikes: 'likes',
       accountSyncTitle: 'StevsMedia Account',
-      accountSyncDesc: 'Sign in with Email & Password or Gmail to sync downloads & avatar',
+      accountSyncDesc: 'Sign in via Gmail, Google or Apple — sync downloads & playlists',
       signIn: 'Sign In ›',
       connected: 'Connected ›',
       notSignedIn: '○ Not signed in · tap to sign in',
@@ -202,14 +206,18 @@
       themeObsidian: 'Dark',
       themeGraphite: 'Graphite',
       themeLight: 'Light',
-      authSubtitleSettings: 'Google / Gmail, Apple or password',
+      authSubtitleSettings: 'Gmail, Google or Apple',
       openAuthBtn: 'Sign In',
+      authModalTitle: 'Sign in to StevsMedia',
+      authModalSub: 'Enter your Gmail — we will send a one-time code to sync Telegram Downloads, playlists, and favorites.',
+      verifyBtn: 'Confirm',
+      authOr: 'or',
       langSection: 'App & Bot Language',
       offlineAccess: 'offline ready',
     },
     zh: {
       searchPlaceholder: '搜索歌名、歌手或粘贴链接…',
-      servicesHint: 'YouTube · YT Music · SoundCloud · Spotify · Apple Music · TikTok',
+      servicesHint: 'Spotify · YouTube · SoundCloud · Apple · Яндекс',
       shazamBtn: '听歌识曲',
       srcAll: '全部',
       results: '搜索结果',
@@ -234,7 +242,7 @@
       statPlays: '次播放',
       statLikes: '个喜欢',
       accountSyncTitle: 'StevsMedia 账号',
-      accountSyncDesc: '使用邮箱密码或 Gmail 登录，自动同步下载和头像',
+      accountSyncDesc: '通过 Gmail、Google 或 Apple 登录，自动同步下载与歌单',
       signIn: '登录 ›',
       connected: '已连接 ›',
       notSignedIn: '○ 未登录 · 点击登录',
@@ -268,14 +276,18 @@
       themeObsidian: '深色',
       themeGraphite: '石墨灰',
       themeLight: '浅色',
-      authSubtitleSettings: 'Google / Gmail、Apple 或密码',
+      authSubtitleSettings: 'Gmail、Google 或 Apple',
       openAuthBtn: '登录',
+      authModalTitle: '登录 StevsMedia',
+      authModalSub: '输入 Gmail 接收一次性验证码，同步 Telegram 下载与歌单。',
+      verifyBtn: '确认',
+      authOr: '或',
       langSection: '界面与机器人语言',
       offlineAccess: '离线可用',
     },
     de: {
       searchPlaceholder: 'Track, Artist oder Link…',
-      servicesHint: 'YouTube · YT Music · SoundCloud · Spotify · Apple Music · TikTok',
+      servicesHint: 'Spotify · YouTube · SoundCloud · Apple · Яндекс',
       shazamBtn: 'Shazam',
       srcAll: 'Alle',
       results: 'Ergebnisse',
@@ -300,7 +312,7 @@
       statPlays: 'Wiedergaben',
       statLikes: 'Likes',
       accountSyncTitle: 'StevsMedia-Konto',
-      accountSyncDesc: 'Mit E-Mail & Passwort oder Gmail anmelden für automatischen Sync',
+      accountSyncDesc: 'Per Gmail, Google oder Apple anmelden für automatischen Sync',
       signIn: 'Anmelden ›',
       connected: 'Verbunden ›',
       notSignedIn: '○ Nicht angemeldet · tippen zum Login',
@@ -334,14 +346,18 @@
       themeObsidian: 'Dunkel',
       themeGraphite: 'Graphit',
       themeLight: 'Hell',
-      authSubtitleSettings: 'Google / Gmail, Apple oder Passwort',
+      authSubtitleSettings: 'Gmail, Google oder Apple',
       openAuthBtn: 'Anmelden',
+      authModalTitle: 'Bei StevsMedia anmelden',
+      authModalSub: 'Gib deine Gmail ein — wir senden einen Einmalcode für deinen Sync.',
+      verifyBtn: 'Bestätigen',
+      authOr: 'oder',
       langSection: 'App- & Bot-Sprache',
       offlineAccess: 'Offline-Zugriff',
     },
     es: {
       searchPlaceholder: 'Canción, artista o enlace…',
-      servicesHint: 'YouTube · YT Music · SoundCloud · Spotify · Apple Music · TikTok',
+      servicesHint: 'Spotify · YouTube · SoundCloud · Apple · Яндекс',
       shazamBtn: 'Shazam',
       srcAll: 'Todo',
       results: 'Resultados',
@@ -366,7 +382,7 @@
       statPlays: 'reprod.',
       statLikes: 'me gusta',
       accountSyncTitle: 'Cuenta StevsMedia',
-      accountSyncDesc: 'Inicia sesión con correo y contraseña o Gmail para sincronizar todo',
+      accountSyncDesc: 'Inicia sesión con Gmail, Google o Apple para sincronizar todo',
       signIn: 'Entrar ›',
       connected: 'Conectado ›',
       notSignedIn: '○ Sin sesión · toca para entrar',
@@ -400,14 +416,18 @@
       themeObsidian: 'Oscuro',
       themeGraphite: 'Grafito',
       themeLight: 'Claro',
-      authSubtitleSettings: 'Google / Gmail, Apple o contraseña',
+      authSubtitleSettings: 'Gmail, Google o Apple',
       openAuthBtn: 'Entrar',
+      authModalTitle: 'Entrar en StevsMedia',
+      authModalSub: 'Introduce tu Gmail y te enviaremos un código único para sincronizar todo.',
+      verifyBtn: 'Confirmar',
+      authOr: 'o',
       langSection: 'Idioma de la app y del bot',
       offlineAccess: 'acceso sin conexión',
     },
     fr: {
       searchPlaceholder: 'Titre, artiste ou lien…',
-      servicesHint: 'YouTube · YT Music · SoundCloud · Spotify · Apple Music · TikTok',
+      servicesHint: 'Spotify · YouTube · SoundCloud · Apple · Яндекс',
       shazamBtn: 'Shazam',
       srcAll: 'Tout',
       results: 'Résultats',
@@ -432,7 +452,7 @@
       statPlays: 'écoutes',
       statLikes: 'likes',
       accountSyncTitle: 'Compte StevsMedia',
-      accountSyncDesc: 'Connectez-vous par e-mail et mot de passe ou Gmail pour tout synchroniser',
+      accountSyncDesc: 'Connectez-vous via Gmail, Google ou Apple pour tout synchroniser',
       signIn: 'Connexion ›',
       connected: 'Connecté ›',
       notSignedIn: '○ Déconnecté · toucher pour entrer',
@@ -466,8 +486,12 @@
       themeObsidian: 'Sombre',
       themeGraphite: 'Graphite',
       themeLight: 'Clair',
-      authSubtitleSettings: 'Google / Gmail, Apple ou mot de passe',
+      authSubtitleSettings: 'Gmail, Google ou Apple',
       openAuthBtn: 'Connexion',
+      authModalTitle: 'Connexion à StevsMedia',
+      authModalSub: 'Entrez votre Gmail — nous enverrons un code unique pour tout synchroniser.',
+      verifyBtn: 'Confirmer',
+      authOr: 'ou',
       langSection: 'Langue de l’app et du bot',
       offlineAccess: 'hors ligne',
     },
@@ -598,6 +622,10 @@
     if (tileVal) tileVal.textContent = meta.native;
     const input = $('#tgOmniInput');
     if (input) input.placeholder = t('searchPlaceholder');
+    const modalEmail = $('#tgModalEmail');
+    if (modalEmail) modalEmail.placeholder = state.lang === 'ru' ? 'Введите Gmail' : 'Enter Gmail';
+    const modalOtp = $('#tgModalOtpCode');
+    if (modalOtp) modalOtp.placeholder = state.lang === 'ru' ? 'Введите код из письма' : 'Enter code from email';
     const shzStatus = $('#tgShazamStatus');
     if (shzStatus && !state.shazamActive) shzStatus.textContent = t('shazamIdle');
     $$('[data-i18n]').forEach((el) => {
@@ -1048,6 +1076,8 @@
     if (track.catalogId) {
       toast('Отправляю трек через @StevsMedia_bot…');
       openBotDeepLink(`t_${track.catalogId}`);
+    } else if (track.source === 'spotify' && track.artist && track.title) {
+      openBotDeepLink(`s_${encodeBase64Url(`${track.artist} ${track.title}`.slice(0, 40))}`);
     } else if (track.url) {
       const mYt = track.url.match(/(?:v=|youtu\.be\/|shorts\/)([A-Za-z0-9_-]{11})/);
       if (mYt) { openBotDeepLink(`yt_${mYt[1]}`); return; }
@@ -1076,7 +1106,15 @@
         const fav = isMiniFavorite(tid);
         const playing = Boolean(curId && curId === tid && !audioEl.paused);
         const isHi = Boolean(hiId && hiId === tid);
-        const srcBadge = tr.source && tr.source !== 'stevsmedia' ? ` · ${tr.source}` : '';
+        const srcLabelMap = {
+          spotify: 'Spotify',
+          yandex: 'Яндекс',
+          soundcloud: 'SoundCloud',
+          youtube: 'YouTube',
+          ytmusic: 'YT Music',
+          apple_music: 'Apple Music',
+        };
+        const srcBadge = tr.source && tr.source !== 'stevsmedia' ? ` · ${srcLabelMap[tr.source] || tr.source}` : '';
         return `
           <div class="tg-track-row ${playing ? 'is-playing' : ''} ${isHi ? 'is-highlighted' : ''}" data-tid="${esc(tid)}">
             <button type="button" class="tg-track-main" data-play-idx="${idx}">
@@ -1214,7 +1252,7 @@
       }
     } catch {}
     omniInput.focus();
-    toast('Вставь ссылку YouTube / SoundCloud / Spotify / Apple Music / TikTok');
+    toast('Вставь ссылку Spotify / YouTube / SoundCloud / Apple Music / Яндекс Музыка');
   });
 
   $$('#tgSourcePills .tg-src-chip').forEach((btn) => {
@@ -1277,7 +1315,7 @@
     searchBlock.hidden = true;
     sourcePills.hidden = true;
     inspectCard.hidden = false;
-    inspectCard.innerHTML = '<div class="tg-empty-card">⏳ Проверяю ссылку (YouTube / YT Music / SoundCloud / Spotify / Apple Music / TikTok)…</div>';
+    inspectCard.innerHTML = '<div class="tg-empty-card">⏳ Проверяю ссылку (Spotify / YouTube / SoundCloud / Apple Music / Яндекс Музыка)…</div>';
     if (state.apiLive) {
       try {
         const res = await apiFetch('/api/inspect-url', { method: 'POST', body: { url: rawUrl }, timeoutMs: 32000 });
@@ -1327,14 +1365,22 @@
     const smMatches = searchLocalCatalog(query);
     if (state.searchSource === 'sm') {
       $('#tgSearchCount').textContent = pluralTracks(smMatches.length);
-      renderTrackRows($('#tgSearchList'), smMatches, 'В каталоге StevsMedia не найдено — выбери YouTube или SoundCloud.');
+      renderTrackRows($('#tgSearchList'), smMatches, 'В каталоге StevsMedia не найдено — выбери Spotify, YouTube или SoundCloud.');
       return;
     }
 
+    const searchStageLabel =
+      state.searchSource === 'sp'
+        ? 'Spotify'
+        : state.searchSource === 'sc'
+          ? 'SoundCloud'
+          : state.searchSource === 'yt'
+            ? 'YouTube'
+            : 'Spotify и каталоге StevsMedia';
     if (smMatches.length && state.searchSource === 'all') {
       renderTrackRows($('#tgSearchList'), smMatches);
     } else {
-      $('#tgSearchList').innerHTML = '<div class="tg-empty-card">🔎 Ищу треки на YouTube и SoundCloud…</div>';
+      $('#tgSearchList').innerHTML = `<div class="tg-empty-card">🔎 Ищу треки в ${searchStageLabel}…</div>`;
     }
 
     if (!state.apiLive) {
@@ -1352,10 +1398,11 @@
 
     try {
       const fetches = [];
-      if (state.searchSource === 'all' || state.searchSource === 'yt') {
+      if (state.searchSource === 'all' || state.searchSource === 'sp') {
+        fetches.push(apiFetch(`/api/search?q=${encodeURIComponent(query)}&source=sp`, { timeoutMs: 28000 }).catch(() => ({ items: [] })));
+      } else if (state.searchSource === 'yt') {
         fetches.push(apiFetch(`/api/search?q=${encodeURIComponent(query)}&source=yt`, { timeoutMs: 28000 }).catch(() => ({ items: [] })));
-      }
-      if (state.searchSource === 'sc') {
+      } else if (state.searchSource === 'sc') {
         fetches.push(apiFetch(`/api/search?q=${encodeURIComponent(query)}&source=sc`, { timeoutMs: 28000 }).catch(() => ({ items: [] })));
       }
       const results = await Promise.all(fetches);
@@ -2066,14 +2113,37 @@
     const initTab = qs.get('tab');
     const initView = qs.get('view');
     const initQ = qs.get('q');
+    const initSrc = qs.get('src');
+    const initPl = qs.get('pl');
     const initShazam = qs.get('shazam');
+    if (initSrc && ['all', 'sp', 'yt', 'sc', 'sm'].includes(initSrc)) {
+      state.searchSource = initSrc;
+      $$('#tgSourcePills .tg-src-chip').forEach((b) => b.classList.toggle('selected', b.dataset.src === initSrc));
+    }
     if (initTab === 'library' || initTab === 'playlists') {
       switchTab('library');
       if (initView === 'downloads' || state.highlightTrackId) openLibCollection('downloads');
     } else if (initTab === 'profile') {
       switchTab('profile');
     }
-    if (initQ) {
+    if (initPl) {
+      switchTab('search');
+      if (discoverIdle) discoverIdle.hidden = true;
+      if (searchBlock) searchBlock.hidden = true;
+      if (inspectCard) {
+        inspectCard.hidden = false;
+        inspectCard.innerHTML = '<div class="tg-empty-card">⏳ Загружаю весь плейлист…</div>';
+      }
+      apiFetch(`/api/inspect-payload?tok=${encodeURIComponent(initPl)}`, { timeoutMs: 18000 })
+        .then((res) => {
+          if (res?.info) renderInspectedCard(res.info);
+        })
+        .catch((err) => {
+          if (inspectCard) {
+            inspectCard.innerHTML = `<div class="tg-empty-card">⏳ ${esc(err?.message || 'Список устарел — вставь ссылку в поиск.')}</div>`;
+          }
+        });
+    } else if (initQ) {
       switchTab('search');
       omniInput.value = initQ;
       void runOmniQuery(initQ);
@@ -2181,9 +2251,13 @@
       catalogId: '',
       title: item?.title || 'Трек',
       artist: item?.artist || item?.uploader || 'StevsMedia',
+      album: item?.album || '',
       duration: Number(item?.duration) || 0,
       cover,
       thumbUrl: cover,
+      preferOriginalThumb: Boolean(item?.preferOriginalThumb || cover),
+      searchQuery: item?.searchQuery || '',
+      platformLabel: item?.platformLabel || '',
       url: item?.url || '',
       source: item?.source || platformId || 'youtube',
     };
@@ -2287,7 +2361,7 @@
         ${
           isPlaylist
             ? `
-          <button type="button" class="tg-primary-cta" id="tgInspectBatchBtn">↓ Скачать (${Math.min(10, normTracks.length)})</button>
+          <button type="button" class="tg-primary-cta" id="tgInspectBatchBtn">↓ Скачать (${Math.min(100, normTracks.length)})</button>
           <button type="button" class="tg-soft-btn" id="tgInspectSavePlBtn">+ В медиатеку</button>
         `
             : `
@@ -2305,7 +2379,7 @@
 
     if (isPlaylist) {
       const listHost = card.querySelector('#tgInspectTracksScroll');
-      if (listHost) renderTrackRows(listHost, normTracks.slice(0, 40));
+      if (listHost) renderTrackRows(listHost, normTracks);
       const batchBtn = card.querySelector('#tgInspectBatchBtn');
       if (batchBtn) {
         batchBtn.onclick = async () => {
@@ -2314,9 +2388,9 @@
             if (state.apiLive) {
               const r = await apiFetch('/api/download-batch', {
                 method: 'POST',
-                body: { title, tracks: normTracks.slice(0, 10) },
+                body: { title, tracks: normTracks.slice(0, 100) },
               });
-              toast(r?.ok ? '⏳ Плейлист отправляется в чат!' : 'Ошибка отправки');
+              toast(r?.message || (r?.ok ? '⏳ Плейлист отправляется в чат!' : 'Ошибка отправки'));
             } else {
               openBotDeepLink(`u_${encodeBase64Url(targetUrl)}`);
             }
@@ -2338,7 +2412,7 @@
           try {
             const r = await apiFetch('/api/playlists', {
               method: 'POST',
-              body: { name: title.slice(0, 50), tracks: normTracks.slice(0, 50) },
+              body: { name: title.slice(0, 50), tracks: normTracks.slice(0, 150) },
             });
             if (r?.playlists) {
               state.botPlaylists = r.playlists;
@@ -2401,6 +2475,7 @@
         $('#tgConnPill').classList.add('is-live');
       }
     }
+    let inspectErr = '';
     if (state.apiLive) {
       try {
         const res = await apiFetch('/api/inspect-url', { method: 'POST', body: { url: cleanUrl }, timeoutMs: 32000 });
@@ -2408,12 +2483,20 @@
           renderInspectedCard(res.info, cleanUrl);
           return;
         }
-      } catch {}
+      } catch (err) {
+        inspectErr = err?.message || '';
+      }
     }
 
     const fb = await clientYoutubeOembedFallback(cleanUrl);
     if (fb) {
       renderInspectedCard(fb, cleanUrl);
+      return;
+    }
+
+    if (inspectErr && card) {
+      card.hidden = false;
+      card.innerHTML = `<div class="tg-empty-card">⚠️ ${esc(inspectErr)}</div>`;
       return;
     }
 
@@ -2596,32 +2679,28 @@
       $('#tgCloudLinkedEmail').textContent = state.cloudEmail || state.supabaseSession?.user?.email || '';
     }
     const statusEl = $('#tgModalAuthStatus');
-    if (statusEl) statusEl.textContent = '';
+    if (statusEl && state.authStep !== 'otp') statusEl.textContent = '';
 
-    const mode = state.authModalMode || 'signin';
-    $$('[data-modal-auth]').forEach((b) => b.classList.toggle('selected', b.dataset.modalAuth === mode));
-    const pwForm = $('#tgModalAuthForm');
+    const emailForm = $('#tgModalAuthForm');
     const otpBox = $('#tgModalOtpBox');
-    const pwInput = $('#tgModalPassword');
-    const submitBtn = $('#tgModalAuthSubmit');
-    if (mode === 'otp') {
-      if (pwForm) pwForm.hidden = true;
-      if (otpBox) otpBox.hidden = false;
-    } else {
-      if (pwForm) pwForm.hidden = false;
-      if (otpBox) otpBox.hidden = true;
-      if (pwInput) pwInput.setAttribute('autocomplete', mode === 'signup' ? 'new-password' : 'current-password');
-      if (submitBtn) submitBtn.textContent = mode === 'signup' ? 'Создать аккаунт' : 'Войти';
+    const sentNote = $('#tgModalSentToNote');
+    const onOtp = state.authStep === 'otp' && Boolean(state.authPendingEmail);
+    if (emailForm) emailForm.hidden = onOtp;
+    if (otpBox) otpBox.hidden = !onOtp;
+    if (sentNote && onOtp) {
+      sentNote.textContent =
+        state.lang === 'ru' ? `Код отправлен на ${state.authPendingEmail}` : `Code sent to ${state.authPendingEmail}`;
     }
   }
 
-  function openAuthModal(defaultMode = 'signin') {
+  function openAuthModal() {
     const modal = $('#tgAuthModal');
     if (!modal) return;
     closeSettingsSheet();
-    state.authModalMode = defaultMode;
+    state.authStep = 'email';
     renderAuthModalState();
     modal.hidden = false;
+    setTimeout(() => $('#tgModalEmail')?.focus(), 40);
   }
 
   function closeAuthModal() {
@@ -2664,93 +2743,27 @@
 
   function bindAuthModalAndSettingsEnhancements() {
     const cardBtn = $('#tgConnectCardBtn');
-    if (cardBtn) cardBtn.onclick = () => openAuthModal('signin');
+    if (cardBtn) cardBtn.onclick = () => openAuthModal();
     const closeBtn = $('#tgAuthModalClose');
     if (closeBtn) closeBtn.onclick = closeAuthModal;
     $('#tgAuthModal')?.addEventListener('click', (e) => {
       if (e.target?.id === 'tgAuthModal') closeAuthModal();
     });
 
-    $$('[data-modal-auth]').forEach((btn) => {
-      btn.onclick = () => {
-        state.authModalMode = btn.dataset.modalAuth || 'signin';
-        renderAuthModalState();
-      };
-    });
-
     $('#tgOAuthGoogleBtn')?.addEventListener('click', () => startOAuthProvider('google'));
     $('#tgOAuthAppleBtn')?.addEventListener('click', () => startOAuthProvider('apple'));
 
-    $('#tgModalAuthForm')?.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const email = String($('#tgModalEmail')?.value || '').trim().toLowerCase();
-      const password = String($('#tgModalPassword')?.value || '');
+    async function sendEmailOtpCode(rawEmail) {
+      const email = String(rawEmail || '').trim().toLowerCase();
       const statusEl = $('#tgModalAuthStatus');
       const submitBtn = $('#tgModalAuthSubmit');
-      if (!email || password.length < 6) {
-        if (statusEl) statusEl.textContent = 'Введи e-mail и пароль от 6 символов.';
+      const resendBtn = $('#tgModalResendOtpBtn');
+      if (!email || !email.includes('@') || !email.includes('.')) {
+        if (statusEl) statusEl.textContent = 'Введи корректный Gmail / e-mail.';
         return;
       }
       if (submitBtn) submitBtn.disabled = true;
-      if (statusEl) statusEl.textContent = 'Проверяю данные…';
-      try {
-        const isSignup = state.authModalMode === 'signup';
-        if (state.apiLive && INIT_DATA) {
-          const ep = isSignup ? '/api/auth/signup-password' : '/api/auth/login-password';
-          const res = await apiFetch(ep, { method: 'POST', body: { email, password } });
-          if (res?.email) {
-            state.cloudEmail = res.email;
-            state.cloudFavorites = res.cloudFavorites || [];
-            state.cloudPlaylists = res.cloudPlaylists || [];
-            saveJson(k('cloudEmail'), state.cloudEmail);
-            await loadServerProfile();
-            renderAuthModalState();
-            refreshAllViews();
-            closeAuthModal();
-            toast(`✅ Вход выполнен: ${res.email}`);
-            return;
-          }
-          if (res?.needsVerify) {
-            if (statusEl) statusEl.textContent = 'Письмо с подтверждением отправлено на почту!';
-            return;
-          }
-        }
-        const sbUrl = isSignup ? `${SB_URL}/auth/v1/signup` : `${SB_URL}/auth/v1/token?grant_type=password`;
-        const sbRes = await fetch(sbUrl, {
-          method: 'POST',
-          headers: { apikey: SB_ANON, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password }),
-        });
-        const sbJson = await sbRes.json().catch(() => ({}));
-        if (!sbRes.ok) throw new Error(sbJson?.msg || sbJson?.error_description || sbJson?.message || 'Ошибка авторизации');
-        if (!sbJson?.access_token) {
-          if (statusEl) statusEl.textContent = 'Проверь почту для подтверждения регистрации.';
-          return;
-        }
-        state.supabaseSession = sbJson;
-        state.cloudEmail = sbJson.user?.email || email;
-        saveJson(k('sbSession'), state.supabaseSession);
-        saveJson(k('cloudEmail'), state.cloudEmail);
-        await pullSupabaseCloudLibrary();
-        renderAuthModalState();
-        refreshAllViews();
-        closeAuthModal();
-        toast(`✅ Вход выполнен: ${state.cloudEmail}`);
-      } catch (err) {
-        if (statusEl) statusEl.textContent = err?.message || 'Не удалось войти.';
-      } finally {
-        if (submitBtn) submitBtn.disabled = false;
-      }
-    });
-
-    let modalOtpPendingEmail = '';
-    $('#tgModalSendOtpBtn')?.addEventListener('click', async () => {
-      const email = String($('#tgModalOtpEmail')?.value || '').trim().toLowerCase();
-      const statusEl = $('#tgModalAuthStatus');
-      if (!email || !email.includes('@')) {
-        if (statusEl) statusEl.textContent = 'Укажи корректный Gmail / e-mail.';
-        return;
-      }
+      if (resendBtn) resendBtn.disabled = true;
       if (statusEl) statusEl.textContent = 'Отправляю код на почту…';
       try {
         if (state.apiLive && INIT_DATA) {
@@ -2761,23 +2774,50 @@
             headers: { apikey: SB_ANON, 'Content-Type': 'application/json' },
             body: JSON.stringify({ email, create_user: true }),
           });
-          if (!r.ok) throw new Error('Не удалось отправить код на почту');
+          if (!r.ok) {
+            const errJ = await r.json().catch(() => ({}));
+            throw new Error(errJ?.msg || errJ?.error_description || 'Не удалось отправить код на почту');
+          }
         }
-        modalOtpPendingEmail = email;
-        if (statusEl) statusEl.textContent = `✉️ Код отправлен на ${email}. Введи 6 цифр ниже:`;
+        state.authPendingEmail = email;
+        state.authStep = 'otp';
+        renderAuthModalState();
+        if (statusEl) statusEl.textContent = `✉️ Введи 6-значный код из письма на ${email}`;
+        setTimeout(() => $('#tgModalOtpCode')?.focus(), 40);
       } catch (err) {
         if (statusEl) statusEl.textContent = err?.message || 'Ошибка отправки кода.';
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+        if (resendBtn) resendBtn.disabled = false;
       }
+    }
+
+    $('#tgModalAuthForm')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      void sendEmailOtpCode($('#tgModalEmail')?.value);
     });
 
-    $('#tgModalVerifyOtpBtn')?.addEventListener('click', async () => {
+    $('#tgModalChangeEmailBtn')?.addEventListener('click', () => {
+      state.authStep = 'email';
+      renderAuthModalState();
+      if ($('#tgModalAuthStatus')) $('#tgModalAuthStatus').textContent = '';
+      setTimeout(() => $('#tgModalEmail')?.focus(), 40);
+    });
+
+    $('#tgModalResendOtpBtn')?.addEventListener('click', () => {
+      void sendEmailOtpCode(state.authPendingEmail || $('#tgModalEmail')?.value);
+    });
+
+    const verifyOtp = async () => {
       const code = String($('#tgModalOtpCode')?.value || '').replace(/\s+/g, '').trim();
-      const email = modalOtpPendingEmail || String($('#tgModalOtpEmail')?.value || '').trim().toLowerCase();
+      const email = state.authPendingEmail || String($('#tgModalEmail')?.value || '').trim().toLowerCase();
       const statusEl = $('#tgModalAuthStatus');
+      const verifyBtn = $('#tgModalVerifyOtpBtn');
       if (!email || code.length < 6) {
-        if (statusEl) statusEl.textContent = 'Введи почту и 6-значный код из письма.';
+        if (statusEl) statusEl.textContent = 'Введи 6-значный код из письма.';
         return;
       }
+      if (verifyBtn) verifyBtn.disabled = true;
       if (statusEl) statusEl.textContent = 'Проверяю код…';
       try {
         if (state.apiLive && INIT_DATA) {
@@ -2798,6 +2838,8 @@
           saveJson(k('sbSession'), state.supabaseSession);
           await pullSupabaseCloudLibrary();
         }
+        state.authStep = 'email';
+        state.authPendingEmail = '';
         saveJson(k('cloudEmail'), state.cloudEmail);
         if (state.apiLive) await loadServerProfile();
         renderAuthModalState();
@@ -2806,6 +2848,18 @@
         toast(`✅ Аккаунт подключён: ${state.cloudEmail}`);
       } catch (err) {
         if (statusEl) statusEl.textContent = err?.message || 'Неверный или просроченный код.';
+      } finally {
+        if (verifyBtn) verifyBtn.disabled = false;
+      }
+    };
+
+    $('#tgModalVerifyOtpBtn')?.addEventListener('click', () => {
+      void verifyOtp();
+    });
+    $('#tgModalOtpCode')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        void verifyOtp();
       }
     });
 
