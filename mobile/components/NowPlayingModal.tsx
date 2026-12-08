@@ -1,5 +1,16 @@
-import { useState } from 'react';
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type GestureResponderEvent,
+  Image,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -15,7 +26,7 @@ export function NowPlayingModal() {
 
 function NowPlayingModalBody() {
   const insets = useSafeAreaInsets();
-  const { height: windowHeight } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { progress, duration } = usePlaybackProgress();
   const {
     current,
@@ -39,9 +50,9 @@ function NowPlayingModalBody() {
     setPlayerSheetOpen,
     setQueueSheetOpen,
     setConnectSheetOpen,
+    setShareSheetTarget,
     play,
     toggle,
-    stop,
     seekTo,
     next,
     cycleShuffle,
@@ -51,24 +62,125 @@ function NowPlayingModalBody() {
     addToPlaylist,
   } = useMusic();
 
-  const [barWidth, setBarWidth] = useState(280);
   const [pickPlOpen, setPickPlOpen] = useState(false);
   const [detailTab, setDetailTab] = useState<'queue' | 'about' | 'similar'>('queue');
+  const [showRemaining, setShowRemaining] = useState(false);
+
+  // Touch/drag scrubbing state so dragging with finger on iOS, Android & Web never snaps back or triggers vertical scroll
+  const [isScrubbing, setIsScrubbing] = useState(false);
+  const [scrubSec, setScrubSec] = useState<number | null>(null);
+  const barRef = useRef<ComponentRef<typeof View>>(null);
+  const barMetricsRef = useRef({ pageX: 22, width: Math.max(200, windowWidth - 44) });
+  const grantOriginXRef = useRef(0);
+  const scrubSecRef = useRef<number | null>(null);
+  const holdReleaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const durationRef = useRef(duration);
+  const seekToRef = useRef(seekTo);
+
+  useEffect(() => {
+    durationRef.current = duration;
+    seekToRef.current = seekTo;
+  }, [duration, seekTo]);
+
+  useEffect(() => {
+    return () => {
+      if (holdReleaseTimerRef.current) clearTimeout(holdReleaseTimerRef.current);
+    };
+  }, []);
+
+  const refreshBarMetrics = useCallback((onMeasured?: () => void) => {
+    try {
+      const node = barRef.current as unknown as {
+        measureInWindow?: (cb: (x: number, y: number, width: number, height: number) => void) => void;
+      } | null;
+      if (typeof node?.measureInWindow === 'function') {
+        node.measureInWindow((x: number, _y: number, width: number) => {
+          if (width > 10) {
+            barMetricsRef.current = { pageX: x, width };
+          }
+          onMeasured?.();
+        });
+        return;
+      }
+    } catch {}
+    onMeasured?.();
+  }, []);
+
+  const computeSecFromPageX = useCallback((pageX: number): number => {
+    const dur = durationRef.current;
+    const { pageX: barLeft, width } = barMetricsRef.current;
+    if (dur <= 0 || width <= 0) return 0;
+    const ratio = Math.max(0, Math.min(1, (pageX - barLeft) / width));
+    return ratio * dur;
+  }, []);
+
+  const handleSeekGrant = (evt: GestureResponderEvent) => {
+    if (holdReleaseTimerRef.current) {
+      clearTimeout(holdReleaseTimerRef.current);
+      holdReleaseTimerRef.current = null;
+    }
+    setIsScrubbing(true);
+    const pageX = evt.nativeEvent.pageX ?? 0;
+    grantOriginXRef.current = pageX;
+    refreshBarMetrics(() => {
+      const target = computeSecFromPageX(pageX);
+      scrubSecRef.current = target;
+      setScrubSec(target);
+    });
+  };
+
+  const handleSeekMove = (evt: GestureResponderEvent) => {
+    const pageX = evt.nativeEvent.pageX;
+    if (!Number.isFinite(pageX) || pageX <= 0) return;
+    const target = computeSecFromPageX(pageX);
+    scrubSecRef.current = target;
+    setScrubSec(target);
+  };
+
+  const handleSeekRelease = (evt: GestureResponderEvent) => {
+    const pageX = evt.nativeEvent.pageX;
+    const target =
+      Number.isFinite(pageX) && pageX > 0
+        ? computeSecFromPageX(pageX)
+        : (scrubSecRef.current ?? computeSecFromPageX(grantOriginXRef.current));
+    scrubSecRef.current = target;
+    setScrubSec(target);
+    seekToRef.current(target);
+    setIsScrubbing(false);
+    holdReleaseTimerRef.current = setTimeout(() => {
+      scrubSecRef.current = null;
+      setScrubSec(null);
+    }, 220);
+  };
+
+  const handleSeekTerminate = () => {
+    if (scrubSecRef.current !== null) {
+      seekToRef.current(scrubSecRef.current);
+    }
+    setIsScrubbing(false);
+    holdReleaseTimerRef.current = setTimeout(() => {
+      scrubSecRef.current = null;
+      setScrubSec(null);
+    }, 220);
+  };
 
   if (!current) return null;
 
-  const pct = duration > 0 ? Math.min(100, (progress / duration) * 100) : 0;
+  const isTablet = windowWidth >= 768;
+  const displayProgress = scrubSec !== null ? scrubSec : progress;
+  const pct = duration > 0 ? Math.max(0, Math.min(100, (displayProgress / duration) * 100)) : 0;
+  const remainingSec = Math.max(0, Math.round(duration - displayProgress));
   const liked = favorites.includes(current.id);
   const activeDev = connectDevices.find((d) => d.id === activeDeviceId);
   const mainArtist = current.artist.split(/,\s*/)[0]?.trim() || current.artist;
 
-  const handleSeek = (locationX: number) => {
-    if (barWidth <= 0 || duration <= 0) return;
-    const ratio = Math.max(0, Math.min(1, locationX / barWidth));
-    seekTo(ratio * duration);
-  };
-
-  const artSize = Math.min(340, Math.max(220, Math.round(windowHeight * 0.37)));
+  const usableHeight = Math.max(540, windowHeight - insets.top - insets.bottom);
+  const artSize = Math.min(
+    isTablet ? 390 : 348,
+    Math.max(216, Math.round(Math.min(windowWidth - 44, usableHeight * 0.41)))
+  );
+  const topTint = current.color || '#4a1728';
+  const midTint = hexToRgba(topTint, 0.42);
 
   return (
     <Modal
@@ -77,37 +189,54 @@ function NowPlayingModalBody() {
       presentationStyle="fullScreen"
       onRequestClose={() => setPlayerSheetOpen(false)}
     >
-      <View style={[styles.root, { paddingTop: Math.max(insets.top, 14), paddingBottom: Math.max(insets.bottom, 18) }]}>
+      <View style={[styles.root, { paddingBottom: Math.max(insets.bottom, 14) }]}>
         <LinearGradient
-          colors={[current.color || '#282026', '#101218', '#07080b']}
-          locations={[0, 0.52, 1]}
+          colors={[topTint, midTint, '#090a0d']}
+          locations={[0, 0.48, 1]}
           style={StyleSheet.absoluteFill}
         />
 
-        <ScrollView style={styles.playerScroll} contentContainerStyle={styles.playerContent} showsVerticalScrollIndicator={false}>
-          {/* Header */}
-          <View style={styles.header}>
-            <Pressable onPress={() => setPlayerSheetOpen(false)} style={styles.headBtn} hitSlop={12}>
-              <AppIcon name="chevron-down" size={24} color="#ffffff" />
-            </Pressable>
-            <Pressable
-              style={styles.headCenter}
-              onPress={() => {
-                setPlayerSheetOpen(false);
-                router.push(`/release/${encodeURIComponent(current.releaseKey)}` as never);
-              }}
-            >
-              <Text style={styles.eyebrow}>ИГРАЕТ ИЗ АЛЬБОМА</Text>
-              <Text numberOfLines={1} style={styles.releaseName}>
-                {current.releaseTitle}
-              </Text>
-            </Pressable>
-            <Pressable onPress={() => setPickPlOpen((v) => !v)} style={styles.headBtn} hitSlop={12}>
-              <AppIcon name="plus" size={22} color="#ffffff" />
-            </Pressable>
-          </View>
+        {/* Pinned Top Header: never overlaps iPhone/Android status bar when scrolling down */}
+        <View
+          style={[
+            styles.header,
+            {
+              paddingTop: Math.max(insets.top + 4, 14),
+              maxWidth: isTablet ? 540 : undefined,
+              alignSelf: isTablet ? 'center' : 'stretch',
+              width: '100%',
+            },
+          ]}
+        >
+          <Pressable onPress={() => setPlayerSheetOpen(false)} style={styles.headBtn} hitSlop={12} accessibilityLabel="Свернуть плеер">
+            <AppIcon name="chevron-down" size={24} color="#ffffff" />
+          </Pressable>
+          <Pressable
+            style={styles.headCenter}
+            onPress={() => {
+              setPlayerSheetOpen(false);
+              router.push(`/release/${encodeURIComponent(current.releaseKey)}` as never);
+            }}
+          >
+            <Text numberOfLines={1} style={styles.releaseName}>
+              {current.releaseTitle || 'StevsMedia'}
+            </Text>
+          </Pressable>
+          <Pressable onPress={() => setPickPlOpen((v) => !v)} style={styles.headBtn} hitSlop={12} accessibilityLabel="Добавить в плейлист">
+            <AppIcon name="more" size={22} color="#ffffff" />
+          </Pressable>
+        </View>
 
-          {/* Artwork */}
+        <ScrollView
+          style={styles.playerScroll}
+          contentContainerStyle={[
+            styles.playerContent,
+            isTablet && styles.playerContentTablet,
+          ]}
+          scrollEnabled={!isScrubbing}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Large Clean Spotify-Style Artwork (no waveform clutter) */}
           <View style={styles.artContainer}>
             <View style={[styles.artBox, { width: artSize, height: artSize, backgroundColor: current.color }]}>
               {current.cover ? (
@@ -116,28 +245,6 @@ function NowPlayingModalBody() {
                 <AppIcon name="music" size={64} color={theme.silver} />
               )}
             </View>
-          </View>
-
-          {/* Waveform */}
-          <View style={styles.waveform} accessibilityLabel="Визуализация аудио">
-            {Array.from({ length: 42 }, (_, index) => {
-              const env = Math.sin((index / 41) * Math.PI);
-              const raw = 5 + ((index * 19 + Math.floor(progress * 2)) % 22);
-              const height = Math.max(4, Math.round(raw * (0.45 + 0.55 * env)));
-              const played = index / 42 <= pct / 100;
-              return (
-                <View
-                  key={index}
-                  style={[
-                    styles.waveBar,
-                    {
-                      height,
-                      backgroundColor: played ? '#ffffff' : 'rgba(255,255,255,0.28)',
-                    },
-                  ]}
-                />
-              );
-            })}
           </View>
 
           {/* Track Meta + Add/Save */}
@@ -151,70 +258,100 @@ function NowPlayingModalBody() {
                   setPlayerSheetOpen(false);
                   router.push(`/artist/${encodeURIComponent(mainArtist)}` as never);
                 }}
+                style={styles.artistLine}
               >
+                {current.explicit && (
+                  <View style={styles.explicitTag}>
+                    <Text style={styles.explicitText}>E</Text>
+                  </View>
+                )}
                 <Text numberOfLines={1} style={styles.artist}>
                   {current.artist}
                 </Text>
               </Pressable>
             </View>
-            <Pressable onPress={() => toggleFavorite(current.id)} style={styles.heartBtn} hitSlop={12}>
+            <Pressable
+              onPress={() => toggleFavorite(current.id)}
+              style={styles.heartBtn}
+              hitSlop={12}
+              accessibilityLabel={liked ? 'Убрать из любимых' : 'Добавить в любимые'}
+            >
               <AppIcon
                 name={liked ? 'check-circle' : 'plus-circle'}
-                size={28}
-                color={liked ? accentColor : 'rgba(255,255,255,0.88)'}
+                size={29}
+                color={liked ? '#ffffff' : 'rgba(255,255,255,0.88)'}
               />
             </Pressable>
           </View>
 
-          {/* Interactive Seek Bar */}
+          {/* Interactive Touch/Drag Seek Bar */}
           <View style={styles.seekSection}>
-            <Pressable
-              onLayout={(e) => setBarWidth(e.nativeEvent.layout.width)}
-              onPress={(e) => handleSeek(e.nativeEvent.locationX)}
-              style={styles.seekHitArea}
+            <View
+              ref={barRef}
+              onLayout={() => refreshBarMetrics()}
+              onStartShouldSetResponder={() => duration > 0}
+              onMoveShouldSetResponder={() => duration > 0}
+              onStartShouldSetResponderCapture={() => duration > 0}
+              onMoveShouldSetResponderCapture={() => duration > 0}
+              onResponderTerminationRequest={() => false}
+              onResponderGrant={handleSeekGrant}
+              onResponderMove={handleSeekMove}
+              onResponderRelease={handleSeekRelease}
+              onResponderTerminate={handleSeekTerminate}
+              style={[
+                styles.seekHitArea,
+                Platform.OS === 'web' ? ({ touchAction: 'none', userSelect: 'none', cursor: 'pointer' } as any) : null,
+              ]}
+              accessibilityRole="adjustable"
+              accessibilityLabel="Перемотка трека"
             >
-              <View style={styles.seekTrack}>
-                <View style={[styles.seekFill, { width: `${pct}%`, backgroundColor: accentColor }]} />
-                <View style={[styles.seekThumb, { left: `${pct}%` }]} />
+              <View style={[styles.seekTrack, isScrubbing && styles.seekTrackActive]}>
+                <View style={[styles.seekFill, { width: `${pct}%` }]} />
+                <View style={[styles.seekThumb, isScrubbing && styles.seekThumbActive, { left: `${pct}%` }]} />
               </View>
-            </Pressable>
+            </View>
             <View style={styles.timeRow}>
-              <Text style={styles.timeText}>{formatSec(progress)}</Text>
-              {current.year ? <Text style={styles.versionTag}>{current.year}</Text> : null}
-              <Text style={styles.timeText}>{formatSec(duration)}</Text>
+              <Text style={styles.timeText}>{formatSec(displayProgress)}</Text>
+              <Pressable onPress={() => setShowRemaining((v) => !v)} hitSlop={10}>
+                <Text style={styles.timeText}>{showRemaining ? `-${formatSec(remainingSec)}` : formatSec(duration)}</Text>
+              </Pressable>
             </View>
           </View>
 
-          {/* Transport Controls */}
+          {/* Spotify-Style Transport Controls */}
           <View style={styles.transport}>
-            <Pressable onPress={cycleShuffle} style={styles.subCtrl} hitSlop={10}>
+            <Pressable onPress={cycleShuffle} style={styles.subCtrl} hitSlop={10} accessibilityLabel="Перемешивание">
               <AppIcon
                 name={shuffleMode === 2 ? 'shuffle-smart' : 'shuffle'}
                 size={22}
-                color={shuffleMode > 0 ? accentColor : theme.silver}
+                color={shuffleMode > 0 ? accentColor : 'rgba(255,255,255,0.72)'}
               />
               {shuffleMode > 0 && <View style={[styles.activeDot, { backgroundColor: accentColor }]} />}
             </Pressable>
-            <Pressable onPress={() => next(-1)} style={styles.skipBtn} hitSlop={10}>
-              <AppIcon name="skip-prev" size={30} color="#ffffff" />
+            <Pressable onPress={() => next(-1)} style={styles.skipBtn} hitSlop={10} accessibilityLabel="Предыдущий трек">
+              <AppIcon name="skip-prev" size={32} color="#ffffff" />
             </Pressable>
-            <Pressable onPress={toggle} style={[styles.playCircle, { backgroundColor: '#ffffff' }]}>
-              <AppIcon name={playing ? 'pause' : 'play'} size={28} color="#08090c" />
+            <Pressable
+              onPress={toggle}
+              style={({ pressed }) => [styles.playCircle, pressed && { transform: [{ scale: 0.95 }] }]}
+              accessibilityLabel={playing ? 'Пауза' : 'Воспроизвести'}
+            >
+              <AppIcon name={playing ? 'pause' : 'play'} size={30} color="#090a0d" />
             </Pressable>
-            <Pressable onPress={() => next(1)} style={styles.skipBtn} hitSlop={10}>
-              <AppIcon name="skip-next" size={30} color="#ffffff" />
+            <Pressable onPress={() => next(1)} style={styles.skipBtn} hitSlop={10} accessibilityLabel="Следующий трек">
+              <AppIcon name="skip-next" size={32} color="#ffffff" />
             </Pressable>
-            <Pressable onPress={cycleRepeat} style={styles.subCtrl} hitSlop={10}>
+            <Pressable onPress={cycleRepeat} style={styles.subCtrl} hitSlop={10} accessibilityLabel="Повтор">
               <AppIcon
                 name={repeatMode === 1 ? 'repeat-one' : 'repeat'}
                 size={22}
-                color={repeatMode > 0 ? accentColor : theme.silver}
+                color={repeatMode > 0 ? accentColor : 'rgba(255,255,255,0.72)'}
               />
               {repeatMode > 0 && <View style={[styles.activeDot, { backgroundColor: accentColor }]} />}
             </Pressable>
           </View>
 
-          {/* Live StevsMedia Connect Banner when another device is playing */}
+          {/* Live StevsMedia Connect Banner when another device is actively playing */}
           {isRemoteControlling && (
             <View
               style={[
@@ -240,34 +377,52 @@ function NowPlayingModalBody() {
             </View>
           )}
 
-          {/* Utility Strip: Connect, Stop, Queue */}
-          <View style={styles.utilityBar}>
+          {/* Clean Spotify-Style Bottom Action Strip (Devices left · Share + Queue right — NO Stop button) */}
+          <View style={styles.bottomActionsRow}>
             <Pressable
               onPress={() => setConnectSheetOpen(true)}
-              style={[
-                styles.utilPill,
-                isRemoteControlling && { borderColor: hexToRgba(accentColor, 0.55) },
-              ]}
+              style={styles.bottomConnectBtn}
+              hitSlop={10}
+              accessibilityLabel="Устройства воспроизведения"
             >
-              <AppIcon name="devices" size={16} color={isRemoteControlling ? accentColor : theme.platinum} />
-              <Text
-                numberOfLines={1}
-                style={[styles.utilText, isRemoteControlling && { color: accentColor }]}
+              <AppIcon name="devices" size={20} color={isRemoteControlling ? accentColor : 'rgba(255,255,255,0.85)'} />
+              {isRemoteControlling && (
+                <Text numberOfLines={1} style={[styles.bottomConnectText, { color: accentColor }]}>
+                  {activeDev?.label ?? activeDeviceLabel}
+                </Text>
+              )}
+            </Pressable>
+
+            <View style={styles.bottomRightTools}>
+              <Pressable
+                onPress={() =>
+                  setShareSheetTarget({
+                    kind: 'track',
+                    id: current.id,
+                    title: current.title,
+                    subtitle: current.artist,
+                    cover: current.cover,
+                    url: `https://stevsone.github.io/StevsMedia/mobile/?track=${encodeURIComponent(current.id)}`,
+                  })
+                }
+                style={styles.bottomIconBtn}
+                hitSlop={10}
+                accessibilityLabel="Поделиться треком"
               >
-                {activeDev?.label ?? activeDeviceLabel ?? 'Connect'}
-              </Text>
-            </Pressable>
-            <Pressable onPress={stop} style={styles.utilPill}>
-              <AppIcon name="stop" size={14} color={theme.platinum} />
-              <Text numberOfLines={1} style={styles.utilText}>Стоп</Text>
-            </Pressable>
-            <Pressable onPress={() => setQueueSheetOpen(true)} style={styles.utilPill}>
-              <AppIcon name="queue" size={16} color={theme.platinum} />
-              <Text numberOfLines={1} style={styles.utilText}>Очередь</Text>
-            </Pressable>
+                <AppIcon name="share" size={20} color="rgba(255,255,255,0.85)" />
+              </Pressable>
+              <Pressable
+                onPress={() => setQueueSheetOpen(true)}
+                style={styles.bottomIconBtn}
+                hitSlop={10}
+                accessibilityLabel="Открыть очередь"
+              >
+                <AppIcon name="queue" size={20} color="rgba(255,255,255,0.85)" />
+              </Pressable>
+            </View>
           </View>
 
-          {/* Single Native Tabs Strip: Очередь | О треке | Похожие */}
+          {/* Compact Artist / Queue / Similar Section Card below */}
           <View style={styles.detailTabs}>
             {(['queue', 'about', 'similar'] as const).map((tab) => {
               const active = detailTab === tab;
@@ -359,7 +514,7 @@ function NowPlayingModalBody() {
         </ScrollView>
 
         {pickPlOpen && (
-          <View style={styles.playlistPicker}>
+          <View style={[styles.playlistPicker, isTablet && { maxWidth: 460, alignSelf: 'center', left: undefined, right: undefined, width: '92%' }]}>
             <View style={styles.pickerHead}>
               <Text style={styles.pickerTitle}>Добавить в плейлист</Text>
               <Pressable onPress={() => setPickPlOpen(false)} hitSlop={10}>
@@ -393,66 +548,73 @@ function NowPlayingModalBody() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#07080b' },
+  root: { flex: 1, backgroundColor: '#090a0d' },
   playerScroll: { flex: 1 },
-  playerContent: { paddingHorizontal: 22, paddingBottom: 32 },
+  playerContent: { paddingHorizontal: 22, paddingTop: 6, paddingBottom: 34 },
+  playerContentTablet: { maxWidth: 540, width: '100%', alignSelf: 'center' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 18,
+    paddingHorizontal: 14,
+    paddingBottom: 8,
+    zIndex: 10,
   },
   headBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headCenter: { flex: 1, alignItems: 'center', paddingHorizontal: 10 },
-  eyebrow: { color: 'rgba(230,232,240,0.6)', fontSize: 10, fontWeight: '800', letterSpacing: 1.2 },
-  releaseName: { color: '#ffffff', fontSize: 13.5, fontWeight: '700', marginTop: 2 },
-  artContainer: { alignItems: 'center', marginBottom: 20 },
+  headCenter: { flex: 1, alignItems: 'center', paddingHorizontal: 8 },
+  releaseName: { color: '#ffffff', fontSize: 13.5, fontWeight: '700', letterSpacing: -0.1 },
+  artContainer: { alignItems: 'center', marginTop: 10, marginBottom: 26 },
   artBox: {
     borderRadius: 14,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 18 },
+    shadowOpacity: 0.45,
+    shadowRadius: 28,
+    elevation: 14,
   },
   artImg: { width: '100%', height: '100%' },
-  waveform: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    height: 30,
-    marginBottom: 18,
-    gap: 2,
-  },
-  waveBar: {
-    flex: 1,
-    borderRadius: 2,
-  },
   metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    marginBottom: 18,
+    marginBottom: 14,
   },
   metaText: { flex: 1, minWidth: 0 },
-  title: { color: '#ffffff', fontSize: 23, fontWeight: '900', letterSpacing: -0.4 },
-  artist: { color: 'rgba(218,222,232,0.78)', fontSize: 15, fontWeight: '600', marginTop: 3 },
+  title: { color: '#ffffff', fontSize: 22, fontWeight: '800', letterSpacing: -0.35, lineHeight: 27 },
+  artistLine: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
+  explicitTag: {
+    width: 16,
+    height: 16,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255,255,255,0.68)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  explicitText: { color: '#090a0d', fontSize: 10, fontWeight: '900' },
+  artist: { color: 'rgba(255,255,255,0.74)', fontSize: 15, fontWeight: '500', flexShrink: 1 },
   heartBtn: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
-  seekSection: { marginBottom: 18 },
-  seekHitArea: { paddingVertical: 10 },
+  seekSection: { marginBottom: 12 },
+  seekHitArea: { height: 34, justifyContent: 'center' },
   seekTrack: {
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    backgroundColor: 'rgba(255,255,255,0.24)',
     position: 'relative',
   },
-  seekFill: { height: 4, borderRadius: 2 },
+  seekTrackActive: {
+    height: 6,
+    borderRadius: 3,
+  },
+  seekFill: { height: '100%', borderRadius: 3, backgroundColor: '#ffffff' },
   seekThumb: {
     position: 'absolute',
     top: -4.5,
@@ -461,27 +623,31 @@ const styles = StyleSheet.create({
     height: 13,
     borderRadius: 6.5,
     backgroundColor: '#ffffff',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.35,
+    shadowRadius: 4,
+    elevation: 4,
   },
-  timeRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 },
-  timeText: { color: theme.muted, fontSize: 11.5, fontWeight: '600' },
-  versionTag: {
-    color: theme.silver,
-    fontSize: 11,
-    fontWeight: '700',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 99,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+  seekThumbActive: {
+    top: -5,
+    marginLeft: -8,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
   },
+  timeRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 2 },
+  timeText: { color: 'rgba(255,255,255,0.68)', fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
   transport: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 22,
+    marginTop: 6,
+    marginBottom: 18,
   },
   subCtrl: {
-    width: 42,
-    height: 42,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
@@ -489,45 +655,64 @@ const styles = StyleSheet.create({
   activeDot: {
     position: 'absolute',
     bottom: 2,
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
+    width: 4.5,
+    height: 4.5,
+    borderRadius: 2.25,
   },
-  skipBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  skipBtn: { width: 50, height: 50, alignItems: 'center', justifyContent: 'center' },
   playCircle: {
     width: 66,
     height: 66,
     borderRadius: 33,
+    backgroundColor: '#ffffff',
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.32,
+    shadowRadius: 16,
+    elevation: 8,
   },
-  utilityBar: {
+  bottomActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 20,
+    paddingHorizontal: 2,
+  },
+  bottomConnectBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginBottom: 18,
+    minHeight: 38,
+    maxWidth: '62%',
+    paddingVertical: 6,
+    paddingHorizontal: 4,
   },
-  utilPill: {
-    flex: 1,
-    height: 38,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.075)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+  bottomConnectText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  bottomRightTools: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
+    gap: 8,
   },
-  utilText: { color: theme.platinum, fontSize: 12, fontWeight: '700', flexShrink: 1 },
+  bottomIconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   detailTabs: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: 'rgba(255,255,255,0.08)',
     borderRadius: 12,
     padding: 4,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.09)',
+    borderColor: 'rgba(255,255,255,0.1)',
     marginBottom: 12,
   },
   detailTab: {
@@ -539,15 +724,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   detailTabActive: {
-    backgroundColor: 'rgba(255,255,255,0.14)',
+    backgroundColor: 'rgba(255,255,255,0.16)',
   },
-  detailTabText: { color: theme.muted, fontSize: 12.5, fontWeight: '700' },
+  detailTabText: { color: 'rgba(255,255,255,0.68)', fontSize: 12.5, fontWeight: '700' },
   detailTabTextActive: { color: '#ffffff' },
   detailContent: {
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderRadius: 16,
+    backgroundColor: 'rgba(18, 20, 26, 0.56)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: 'rgba(255,255,255,0.09)',
     padding: 12,
     gap: 8,
   },
@@ -557,15 +742,15 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingVertical: 4,
   },
-  detailArt: { width: 40, height: 40, borderRadius: 6, overflow: 'hidden' },
+  detailArt: { width: 42, height: 42, borderRadius: 7, overflow: 'hidden' },
   detailTrackTitle: { color: '#ffffff', fontSize: 13.5, fontWeight: '700' },
-  detailTrackArtist: { color: theme.muted, fontSize: 12, marginTop: 1 },
-  detailDur: { color: theme.dim, fontSize: 11.5 },
+  detailTrackArtist: { color: 'rgba(255,255,255,0.65)', fontSize: 12, marginTop: 1 },
+  detailDur: { color: 'rgba(255,255,255,0.52)', fontSize: 11.5 },
   detailInfo: { gap: 5 },
   detailInfoTitle: { color: '#ffffff', fontSize: 15, fontWeight: '800' },
-  detailInfoText: { color: theme.silver, fontSize: 13 },
-  detailEmpty: { color: theme.muted, fontSize: 12.5, textAlign: 'center', paddingVertical: 10 },
-  cfHint: { color: theme.dim, fontSize: 11.5, textAlign: 'center', marginTop: 14 },
+  detailInfoText: { color: 'rgba(255,255,255,0.82)', fontSize: 13 },
+  detailEmpty: { color: 'rgba(255,255,255,0.62)', fontSize: 12.5, textAlign: 'center', paddingVertical: 10 },
+  cfHint: { color: 'rgba(255,255,255,0.5)', fontSize: 11.5, textAlign: 'center', marginTop: 14 },
   connectBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -574,7 +759,7 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     borderRadius: 12,
     borderWidth: 1,
-    marginBottom: 12,
+    marginBottom: 14,
   },
   connectBannerText: {
     flex: 1,

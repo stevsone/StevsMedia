@@ -974,7 +974,7 @@ const styles = StyleSheet.create({
   topbar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
     marginBottom: 16,
   },
   avatarBtn: {
@@ -1004,11 +1004,11 @@ const styles = StyleSheet.create({
   pillRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
   filterPill: {
-    height: 33,
-    paddingHorizontal: 13,
+    height: 32,
+    paddingHorizontal: 11,
     borderRadius: 999,
     backgroundColor: 'rgba(255, 255, 255, 0.09)',
     borderWidth: 1,
@@ -1018,12 +1018,12 @@ const styles = StyleSheet.create({
   },
   filterPillText: {
     color: theme.white,
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '600',
   },
   guestLoginPill: {
-    height: 34,
-    paddingHorizontal: 15,
+    height: 32,
+    paddingHorizontal: 13,
     borderRadius: 999,
     backgroundColor: '#ffffff',
     alignItems: 'center',
@@ -1041,7 +1041,7 @@ const styles = StyleSheet.create({
   },
   guestLoginPillText: {
     color: '#090a0e',
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '800',
   },
 
@@ -1313,8 +1313,8 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   recapPillInner: {
-    height: 31,
-    paddingHorizontal: 14,
+    height: 29,
+    paddingHorizontal: 11,
     borderRadius: 999,
     backgroundColor: '#12141c',
     alignItems: 'center',

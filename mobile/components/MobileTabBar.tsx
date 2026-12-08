@@ -1,4 +1,4 @@
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Tabs } from 'expo-router';
@@ -36,6 +36,11 @@ const VISIBLE_TABS: VisibleTab[] = [
 
 export function MobileTabBar({ state, navigateToTab }: MobileTabBarProps) {
   const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
+  const isTablet = windowWidth >= 768;
+  const tabletBarConstraint = isTablet
+    ? ({ maxWidth: 720, width: '100%', alignSelf: 'center' } as const)
+    : null;
   const {
     current,
     playing,
@@ -71,7 +76,7 @@ export function MobileTabBar({ state, navigateToTab }: MobileTabBarProps) {
       {!isAuthenticated && (
         <Pressable
           onPress={() => setAuthGateContext({ action: 'play' })}
-          style={({ pressed }) => [styles.guestDock, pressed && { opacity: 0.9 }]}
+          style={({ pressed }) => [styles.guestDock, tabletBarConstraint, pressed && { opacity: 0.9 }]}
           accessibilityRole="button"
           accessibilityLabel="Войти в StevsMedia"
         >
@@ -100,7 +105,7 @@ export function MobileTabBar({ state, navigateToTab }: MobileTabBarProps) {
 
       {/* Floating Tinted Glass Mini-Player when signed in */}
       {isAuthenticated && current && (
-        <View style={[styles.playerDock, isRemoteControlling && { borderColor: hexToRgba(accentColor, 0.52) }]}>
+        <View style={[styles.playerDock, tabletBarConstraint, isRemoteControlling && { borderColor: hexToRgba(accentColor, 0.52) }]}>
           <LinearGradient
             colors={[
               isRemoteControlling ? hexToRgba(accentColor, 0.34) : current.color || '#2c2018',
@@ -194,7 +199,7 @@ export function MobileTabBar({ state, navigateToTab }: MobileTabBarProps) {
       )}
 
       {/* Clean 4-item Spotify-Style Bottom Navigation */}
-      <View style={styles.tabs}>
+      <View style={[styles.tabs, tabletBarConstraint]}>
         {VISIBLE_TABS.map((item) => {
           const routeObj = state.routes.find((r) => r.name === item.routeName);
           const focused = !item.isCreate && currentRouteName === item.routeName;

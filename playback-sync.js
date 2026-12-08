@@ -511,9 +511,9 @@
       if (!this.runningForUserId) return false;
       if (!this.remoteState?.active_device_id) return false;
       if (this.remoteState.active_device_id === this.deviceId) return false;
-      // Only treat as remote if that device is seen recently OR actively playing
-      const online = this.onlineDevices.some(d => d.device_id === this.remoteState.active_device_id);
-      return Boolean(online || this.remoteState.is_playing);
+      const isPlayingLocally = Array.from(document.querySelectorAll('audio')).some((el) => !el.paused);
+      if (isPlayingLocally) return false;
+      return this.onlineDevices.some(d => d.device_id === this.remoteState.active_device_id);
     }
 
     getRemoteDuration() {
@@ -538,11 +538,32 @@
 
     handleRemotePlaybackRow(row) {
       if (!row) return;
-      // Ignore stale reads within 1.2s of our own local claim
+      // Ignore stale reads within 10s of our own local claim
       if (
         row.active_device_id !== this.deviceId &&
-        Date.now() - this.lastLocalClaimAt < 1400
+        Date.now() - this.lastLocalClaimAt < 10000
       ) {
+        return;
+      }
+
+      const rowUpdatedMs = Date.parse(row.updated_at || row.position_updated_at || '');
+      const otherIsOnline =
+        row.active_device_id !== this.deviceId &&
+        this.onlineDevices.some(d => d.device_id === row.active_device_id);
+      const isFreshTakeover =
+        row.active_device_id !== this.deviceId &&
+        otherIsOnline &&
+        Boolean(row.is_playing) &&
+        Number.isFinite(rowUpdatedMs) &&
+        rowUpdatedMs > this.lastLocalClaimAt + 3500 &&
+        Date.now() - rowUpdatedMs < 25000;
+
+      const isPlayingLocally = Array.from(document.querySelectorAll('audio')).some((el) => !el.paused);
+      if (row.active_device_id !== this.deviceId && isPlayingLocally && !isFreshTakeover) {
+        void this.pushLocalState(true);
+        return;
+      }
+      if (row.active_device_id !== this.deviceId && !otherIsOnline && !row.is_playing && window.stevsPlayerApi?.getSnapshot?.()?.track) {
         return;
       }
 
@@ -613,8 +634,8 @@
               if (typeof toast === 'function') toast('Воспроизведение переключено на это устройство');
             }
           }
-        } else if (prevActive !== this.deviceId && row.track_id) {
-          // Ownership just transferred to us
+        } else if (prevActive !== this.deviceId && row.track_id && !api.getSnapshot()?.track) {
+          // Ownership just transferred to us when idle
           const pos = this.interpolatedPosition(row);
           const qTracks = Array.isArray(row.queue_ids) && row.queue_ids.length
             ? row.queue_ids.map(id => api.trackById(id)).filter(Boolean)
@@ -629,18 +650,19 @@
         return;
       }
 
-      // CASE 2: ANOTHER device (e.g. iPhone / Mini App / another PC!) is the active player -> stop local audio & mirror UI!
-      const wasLocalPlaying = Array.from(document.querySelectorAll('audio')).some((el) => !el.paused);
-      if (row.is_playing || wasLocalPlaying) {
+      // CASE 2: ANOTHER online device actively started playing -> stop local audio & mirror UI
+      if (isFreshTakeover && isPlayingLocally) {
         this.forceSilenceAllLocalAudio();
-        if (wasLocalPlaying && row.is_playing && typeof toast === 'function') {
+        if (typeof toast === 'function') {
           toast('Воспроизведение на другом устройстве');
         }
       }
-      api.mirrorRemote({
-        ...row,
-        position_sec: this.interpolatedPosition(row)
-      });
+      if (otherIsOnline) {
+        api.mirrorRemote({
+          ...row,
+          position_sec: this.interpolatedPosition(row)
+        });
+      }
       this.renderConnectUI();
     }
 

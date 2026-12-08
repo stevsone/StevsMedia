@@ -1294,6 +1294,11 @@
     const overlay = $('#fullscreenPlayer');
     const canvas = $('#fsVisualizer');
     if (!overlay || overlay.hidden || !canvas) return;
+    if (window.innerWidth <= 960) {
+      cancelAnimationFrame(fsVisualizerFrame);
+      fsVisualizerFrame = 0;
+      return;
+    }
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     cancelAnimationFrame(fsVisualizerFrame);
@@ -1367,19 +1372,29 @@
     drawFrame(0);
   }
 
+  let isFsSeeking = false;
+  function getFsSeekDuration() {
+    if (window.playbackSyncService?.isRemoteControlling?.()) {
+      return Number(window.playbackSyncService?.getRemoteDuration?.() || 0);
+    }
+    return effectiveDuration(audio);
+  }
   function syncFullscreenTimeUI() {
     const overlay = $('#fullscreenPlayer');
     if (!overlay || overlay.hidden) return;
-    const dur = effectiveDuration(audio);
-    const cur = effectiveCurrentTime(audio);
-    $('#fsCurrentTime').textContent = formatTime(cur);
-    $('#fsDuration').textContent = formatTime(dur);
-    const pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
-    const seek = $('#fsSeekBar');
-    if (seek) {
-      seek.value = String(pct);
-      seek.style.setProperty('--seek-progress', `${pct}%`);
+    const remote = window.playbackSyncService?.isRemoteControlling?.();
+    const dur = getFsSeekDuration();
+    const cur = remote ? (Number($('#seekBar')?.value || 0) / 100) * dur : effectiveCurrentTime(audio);
+    if (!isFsSeeking) {
+      $('#fsCurrentTime').textContent = formatTime(cur);
+      const pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
+      const seek = $('#fsSeekBar');
+      if (seek) {
+        seek.value = String(pct);
+        seek.style.setProperty('--seek-progress', `${pct}%`);
+      }
     }
+    $('#fsDuration').textContent = formatTime(dur);
   }
 
   function syncFullscreenPlayerUI(forceTrackVisuals = false) {
@@ -1613,13 +1628,27 @@
     $('#volumeBar').value = event.currentTarget.value;
     $('#volumeBar').dispatchEvent(new Event('input'));
   });
-  $('#fsSeekBar')?.addEventListener('input', event => {
-    const dur = effectiveDuration(audio), rate = Number(audio.playbackRate) || 1;
-    if (!Number.isFinite(dur) || dur <= 0) return;
-    const pct = Math.max(0, Math.min(100, Number(event.currentTarget.value)));
-    event.currentTarget.style.setProperty('--seek-progress', `${pct}%`);
-    $('#fsCurrentTime').textContent = formatTime(dur * (pct / 100));
-    try { audio.currentTime = Math.max(0, Math.min(dur - 0.05, dur * (pct / 100)) * rate); } catch {}
+  window.stevsBindRangeSeek?.($('#fsSeekBar'), {
+    getDuration: getFsSeekDuration,
+    setSeekingFlag: (v) => { isFsSeeking = v; },
+    onPreview: (pct, dur, fromInput) => {
+      $('#fsCurrentTime').textContent = formatTime(dur * (pct / 100));
+      if (fromInput && !window.playbackSyncService?.isRemoteControlling?.()) {
+        const rate = Number(audio.playbackRate) || 1;
+        try { audio.currentTime = Math.max(0, Math.min(dur - 0.05, dur * (pct / 100)) * rate); } catch {}
+      }
+    },
+    onCommit: (pct, dur) => {
+      const targetSec = Math.max(0, Math.min(dur - 0.05, dur * (pct / 100)));
+      if (window.playbackSyncService?.isRemoteControlling?.()) {
+        window.playbackSyncService.sendRemoteCommand('seek', { position_sec: targetSec });
+      } else {
+        const rate = Number(audio.playbackRate) || 1;
+        try { audio.currentTime = Math.max(0, targetSec * rate); } catch {}
+        $('#fsCurrentTime').textContent = formatTime(effectiveCurrentTime(audio));
+        window.syncPlaybackState?.(true);
+      }
+    },
   });
   document.addEventListener('keydown', event => {
     const overlay = $('#fullscreenPlayer');

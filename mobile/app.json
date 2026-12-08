@@ -4,7 +4,7 @@
     "slug": "stevsmedia",
     "scheme": "stevsmedia",
     "description": "Музыка, которая звучит именно как ты.",
-    "version": "1.5.2",
+    "version": "1.5.3",
     "orientation": "portrait",
     "assetBundlePatterns": [
       "assets/**/*"
@@ -14,7 +14,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.stevsmedia.music",
-      "buildNumber": "7",
+      "buildNumber": "8",
       "infoPlist": {
         "UIBackgroundModes": [
           "audio"
@@ -23,11 +23,18 @@
       }
     },
     "android": {
-      "versionCode": 12,
+      "versionCode": 13,
       "adaptiveIcon": {
         "backgroundColor": "#070809",
         "foregroundImage": "./assets/images/android-icon-foreground.png"
       },
+      "permissions": [
+        "android.permission.WAKE_LOCK",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.MODIFY_AUDIO_SETTINGS"
+      ],
       "package": "com.stevsmedia.music",
       "predictiveBackGestureEnabled": false
     },

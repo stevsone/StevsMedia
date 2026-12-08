@@ -314,7 +314,7 @@ type MusicContextValue = {
 
 const STORAGE_KEY = 'stevsmedia-mobile-v2';
 const DEVICE_ID_STORAGE_KEY = 'stevsmedia-mobile-device-id-v2';
-const CURRENT_VERSION_TAG = '1.5.2';
+const CURRENT_VERSION_TAG = '1.5.3';
 
 // Only remove obsolete legacy tracks — keep all BONES & user tracks intact!
 const isRemovedBuiltinId = (id: string) => /^(?:import-|emin-nilsen-bastilla)/.test(id);
@@ -524,6 +524,13 @@ export function MusicProvider({ children }: PropsWithChildren) {
   const lastRemoteCmdAtRef = useRef(0);
   const lastLocalClaimAtRef = useRef(0);
   const lastPushAtRef = useRef(0);
+  const playSeqRef = useRef(0);
+  const lastTrackReplaceAtRef = useRef(0);
+  const intendedPlayingRef = useRef(false);
+  const onlineDeviceRowsRef = useRef<UserDeviceRow[]>([]);
+  onlineDeviceRowsRef.current = onlineDeviceRows;
+  const localLoadedRef = useRef(false);
+  localLoadedRef.current = localLoaded;
 
   const isAuthenticated = Boolean(
     userId || (localProfile && localProfile.email && localProfile.email !== 'stevsone@stevsmedia.app')
@@ -539,9 +546,9 @@ export function MusicProvider({ children }: PropsWithChildren) {
   const isRemoteControlling = useMemo(() => {
     if (!userId || !remoteState?.active_device_id) return false;
     if (remoteState.active_device_id === localDeviceId) return false;
-    const online = onlineDeviceRows.some((d) => d.device_id === remoteState.active_device_id);
-    return Boolean(online || remoteState.is_playing);
-  }, [userId, remoteState, localDeviceId, onlineDeviceRows]);
+    if (status.playing) return false;
+    return onlineDeviceRows.some((d) => d.device_id === remoteState.active_device_id);
+  }, [userId, remoteState, localDeviceId, onlineDeviceRows, status.playing]);
 
   const isRemoteControllingRef = useRef(isRemoteControlling);
   isRemoteControllingRef.current = isRemoteControlling;
@@ -664,11 +671,12 @@ export function MusicProvider({ children }: PropsWithChildren) {
     return false;
   }, [player]);
 
-  // Close auth gate automatically once user signs in; pause audio if signed out
+  // Close auth gate automatically once user signs in; only pause if explicitly signed out after boot
   useEffect(() => {
     if (isAuthenticated) {
       setAuthGateContext(null);
-    } else {
+    } else if (localLoadedRef.current && (statusRef.current.playing || intendedPlayingRef.current)) {
+      intendedPlayingRef.current = false;
       try {
         player.pause();
       } catch {}
@@ -1737,18 +1745,43 @@ export function MusicProvider({ children }: PropsWithChildren) {
   const loadAndPlay = useCallback(
     (track: MusicTrack, startAt?: number, autoplay = true, skipPush = false) => {
       if (!skipPush && !isOnlineRef.current && !isTrackOffline(track.id)) {
+        intendedPlayingRef.current = false;
         try {
           player.pause();
         } catch {}
         showToast(`Нет интернета. Скачай «${track.title}» заранее для офлайн-прослушивания.`);
         return;
       }
+      const seq = ++playSeqRef.current;
+      intendedPlayingRef.current = Boolean(autoplay);
       autoAdvancedRef.current = '';
+      lastTrackReplaceAtRef.current = Date.now();
       setCurrentId(track.id);
       recordTrackStart(track);
       claimLocalPlayback();
-      void resolvePlayableSource(track).then((resolvedSource) => {
-        if (!resolvedSource) return;
+
+      void resolvePlayableSource(track).then(async (resolvedSource) => {
+        if (seq !== playSeqRef.current || !resolvedSource) return;
+        lastTrackReplaceAtRef.current = Date.now();
+        if (Platform.OS !== 'web') {
+          try {
+            await setAudioModeAsync({
+              playsInSilentMode: true,
+              shouldPlayInBackground: true,
+              interruptionMode: 'doNotMix',
+            });
+          } catch {}
+        }
+        if (seq !== playSeqRef.current) return;
+        if (Platform.OS !== 'web') {
+          try {
+            player.setActiveForLockScreen(true, {
+              title: track.title,
+              artist: track.artist,
+              albumTitle: track.releaseTitle || track.album,
+            });
+          } catch {}
+        }
         player.replace(resolvedSource);
         try {
           player.volume = volumeRef.current;
@@ -1761,23 +1794,19 @@ export function MusicProvider({ children }: PropsWithChildren) {
         } catch {}
         if (typeof startAt === 'number' && startAt > 0) {
           setTimeout(() => {
+            if (seq !== playSeqRef.current) return;
             try {
               void player.seekTo(startAt * (track.playbackRate || 1));
             } catch {}
-          }, 150);
+          }, 220);
         }
         if (autoplay) {
+          intendedPlayingRef.current = true;
           try {
             player.play();
           } catch {}
-          try {
-            player.setActiveForLockScreen(true, {
-              title: track.title,
-              artist: track.artist,
-              albumTitle: track.releaseTitle || track.album,
-            });
-          } catch {}
         } else {
+          intendedPlayingRef.current = false;
           try {
             player.pause();
           } catch {}
@@ -1951,23 +1980,33 @@ export function MusicProvider({ children }: PropsWithChildren) {
       if (!row || !isAuthenticatedRef.current) return;
       const myId = localDeviceIdRef.current;
 
-      // Ignore stale remote reads right after we claimed local playback (6s grace window)
-      if (row.active_device_id !== myId && Date.now() - lastLocalClaimAtRef.current < 6000) {
+      // Ignore stale remote reads within 10s of our own local playback claim on this phone
+      if (row.active_device_id !== myId && Date.now() - lastLocalClaimAtRef.current < 10000) {
         return;
       }
-      // Never let an older or paused remote row hijack active local playback on this phone!
-      if (row.active_device_id !== myId) {
-        const rowUpdatedMs = Date.parse(row.updated_at || row.position_updated_at || '');
-        const isStaleComparedToClaim =
-          lastLocalClaimAtRef.current > 0 &&
-          (!Number.isFinite(rowUpdatedMs) || rowUpdatedMs <= lastLocalClaimAtRef.current + 1500);
-        const isOldRow = !Number.isFinite(rowUpdatedMs) || Date.now() - rowUpdatedMs > 25000;
-        if (statusRef.current.playing && (!row.is_playing || isStaleComparedToClaim || isOldRow)) {
-          // Re-assert this phone as the active device in Supabase so stale browser rows never pause us
-          void pushLocalPlayback(true, { isPlaying: true });
-          return;
-        }
+
+      const rowUpdatedMs = Date.parse(row.updated_at || row.position_updated_at || '');
+      const otherIsOnline =
+        row.active_device_id !== myId &&
+        onlineDeviceRowsRef.current.some((d) => d.device_id === row.active_device_id);
+      const isFreshTakeover =
+        row.active_device_id !== myId &&
+        otherIsOnline &&
+        Boolean(row.is_playing) &&
+        Number.isFinite(rowUpdatedMs) &&
+        rowUpdatedMs > lastLocalClaimAtRef.current + 3500 &&
+        Date.now() - rowUpdatedMs < 25000;
+
+      // Never let a paused/offline/stale remote row interrupt active local playback on this device!
+      if (row.active_device_id !== myId && (statusRef.current.playing || intendedPlayingRef.current) && !isFreshTakeover) {
+        void pushLocalPlayback(true, { isPlaying: true });
+        return;
       }
+      // If another device isn't even online or playing and we have a local track loaded, ignore stale remote metadata
+      if (row.active_device_id !== myId && !otherIsOnline && !row.is_playing && currentRef.current) {
+        return;
+      }
+
       // Ignore our own unacknowledged remote command echo for 1.8s
       if (
         row.active_device_id !== myId &&
@@ -1998,18 +2037,20 @@ export function MusicProvider({ children }: PropsWithChildren) {
           const payload = row.command_payload || {};
           if (cmd === 'toggle') {
             if (statusRef.current.playing) {
+              intendedPlayingRef.current = false;
               player.pause();
               void pushLocalPlayback(true, { isPlaying: false });
-            } else {
-              if (currentRef.current) {
-                player.play();
-                void pushLocalPlayback(true, { isPlaying: true });
-              }
+            } else if (currentRef.current) {
+              intendedPlayingRef.current = true;
+              player.play();
+              void pushLocalPlayback(true, { isPlaying: true });
             }
           } else if (cmd === 'pause') {
+            intendedPlayingRef.current = false;
             player.pause();
             void pushLocalPlayback(true, { isPlaying: false });
           } else if (cmd === 'play') {
+            intendedPlayingRef.current = true;
             player.play();
             void pushLocalPlayback(true, { isPlaying: true });
           } else if (cmd === 'seek' && typeof payload.position_sec === 'number') {
@@ -2047,7 +2088,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
               setTimeout(() => void pushLocalPlayback(true, { track: found, isPlaying: Boolean(row.is_playing), positionSec: pos }), 200);
             }
           }
-        } else if (prevActive && prevActive !== myId && row.track_id) {
+        } else if (prevActive && prevActive !== myId && row.track_id && !currentRef.current) {
           const found = trackMap.get(row.track_id);
           const pos = interpolatedPosition(row);
           if (found) {
@@ -2057,20 +2098,19 @@ export function MusicProvider({ children }: PropsWithChildren) {
         return;
       }
 
-      // CASE 2: ANOTHER device (MacBook / Web / other phone) is active -> stop local audio & mirror!
-      const wasPlayingLocally = Boolean(statusRef.current.playing);
-      if (row.is_playing || wasPlayingLocally) {
+      // CASE 2: ANOTHER online device actively claimed playback -> pause local audio & mirror
+      const wasPlayingLocally = Boolean(statusRef.current.playing || intendedPlayingRef.current);
+      if (isFreshTakeover && wasPlayingLocally) {
+        intendedPlayingRef.current = false;
         try {
           player.pause();
         } catch {}
-        if (wasPlayingLocally && row.is_playing) {
-          showToast('Воспроизведение на другом устройстве');
-        }
+        showToast('Воспроизведение на другом устройстве');
       }
-      if (row.track_id) {
+      if (otherIsOnline && row.track_id && !statusRef.current.playing) {
         setCurrentId(row.track_id);
+        setRemotePosSec(interpolatedPosition(row));
       }
-      setRemotePosSec(interpolatedPosition(row));
     },
     [player, pushLocalPlayback, next, trackMap, allTracks, play, showToast]
   );
@@ -2199,12 +2239,30 @@ export function MusicProvider({ children }: PropsWithChildren) {
     return () => clearInterval(timer);
   }, [userId, isRemoteControlling, status.playing, current, pushLocalPlayback]);
 
-  // Crossfade & auto-advance next track
+  // Crossfade & guarded auto-advance next track (prevents Android ExoPlayer mid-track cutoffs)
   useEffect(() => {
-    if (!current || isRemoteControlling || !status.playing) return;
+    if (!current || isRemoteControlling) return;
+    const msSinceReplace = Date.now() - lastTrackReplaceAtRef.current;
     const rawDur = status.duration ?? 0;
     const rawCur = status.currentTime ?? 0;
-    if (rawDur < 4) return;
+
+    if (status.didJustFinish && msSinceReplace > 2500) {
+      const endKey = `${current.id}:${queueIndex}:fin`;
+      if (autoAdvancedRef.current !== endKey) {
+        autoAdvancedRef.current = endKey;
+        if (repeatMode === 1) {
+          try {
+            void player.seekTo(0);
+            player.play();
+          } catch {}
+        } else {
+          next(1);
+        }
+      }
+      return;
+    }
+
+    if (!status.playing || msSinceReplace < 2500 || rawDur < 5 || rawCur < 1.5) return;
     const remaining = rawDur - rawCur;
 
     if (crossfadeEnabled && repeatMode !== 1 && remaining > 0.25 && remaining <= crossfadeSeconds) {
@@ -2234,6 +2292,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
     current,
     isRemoteControlling,
     status.playing,
+    status.didJustFinish,
     status.currentTime,
     status.duration,
     crossfadeEnabled,
@@ -2322,27 +2381,50 @@ export function MusicProvider({ children }: PropsWithChildren) {
       void sendRemoteCommand('toggle');
       return;
     }
-    if (!current) {
+    const curTrack = currentRef.current;
+    if (!curTrack) {
       if (allTracks[0]) play(allTracks[0], allTracks);
       return;
     }
-    if (status.playing) {
-      player.pause();
+    const isActuallyPlaying = Boolean(statusRef.current.playing || player.playing);
+    if (isActuallyPlaying) {
+      intendedPlayingRef.current = false;
+      try {
+        player.pause();
+      } catch {}
       void pushLocalPlayback(true, { isPlaying: false });
     } else {
+      intendedPlayingRef.current = true;
       claimLocalPlayback();
-      player.play();
+      if (Platform.OS !== 'web') {
+        void setAudioModeAsync({
+          playsInSilentMode: true,
+          shouldPlayInBackground: true,
+          interruptionMode: 'doNotMix',
+        }).catch(() => {});
+        try {
+          player.setActiveForLockScreen(true, {
+            title: curTrack.title,
+            artist: curTrack.artist,
+            albumTitle: curTrack.releaseTitle || curTrack.album,
+          });
+        } catch {}
+      }
+      try {
+        player.play();
+      } catch {}
       void pushLocalPlayback(true, { isPlaying: true });
     }
-  }, [requireAuth, current, allTracks, play, status.playing, player, sendRemoteCommand, pushLocalPlayback, claimLocalPlayback]);
+  }, [requireAuth, allTracks, play, player, sendRemoteCommand, pushLocalPlayback, claimLocalPlayback]);
 
   const stop = useCallback(() => {
     if (isRemoteControllingRef.current) {
       void sendRemoteCommand('pause');
       return;
     }
-    player.pause();
+    intendedPlayingRef.current = false;
     try {
+      player.pause();
       void player.seekTo(0);
     } catch {}
     setRemotePosSec(0);
@@ -2352,7 +2434,8 @@ export function MusicProvider({ children }: PropsWithChildren) {
   const seekTo = useCallback(
     (seconds: number) => {
       if (!requireAuth({ track: currentRef.current, action: 'play' })) return;
-      const rate = current?.playbackRate || 1;
+      const curTrack = currentRef.current;
+      const rate = curTrack?.playbackRate || 1;
       const clamped = Math.max(0, seconds);
       if (isRemoteControllingRef.current) {
         void sendRemoteCommand('seek', { position_sec: clamped });
@@ -2363,7 +2446,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
       } catch {}
       void pushLocalPlayback(true, { positionSec: clamped });
     },
-    [requireAuth, current, player, sendRemoteCommand, pushLocalPlayback]
+    [requireAuth, player, sendRemoteCommand, pushLocalPlayback]
   );
 
   const setVolumeLevel = useCallback(
