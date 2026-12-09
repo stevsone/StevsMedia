@@ -1892,13 +1892,13 @@
   });
 
   // Direct StevsMedia Account Login (Email + Password OR Gmail OTP)
-  $$('.tg-auth-tab').forEach((tabBtn) => {
+  $$('.tg-auth-tab[data-auth-mode]').forEach((tabBtn) => {
     tabBtn.addEventListener('click', () => {
       const mode = tabBtn.dataset.authMode;
-      $$('.tg-auth-tab').forEach((b) => b.classList.toggle('selected', b === tabBtn));
-      $('#tgPasswordLoginForm').hidden = mode !== 'password';
-      $('#tgOtpLoginBox').hidden = mode !== 'otp';
-      $('#tgCloudAuthMsg').textContent = '';
+      $$('.tg-auth-tab[data-auth-mode]').forEach((b) => b.classList.toggle('selected', b === tabBtn));
+      if ($('#tgPasswordLoginForm')) $('#tgPasswordLoginForm').hidden = mode !== 'password';
+      if ($('#tgOtpLoginBox')) $('#tgOtpLoginBox').hidden = mode !== 'otp';
+      if ($('#tgCloudAuthMsg')) $('#tgCloudAuthMsg').textContent = '';
     });
   });
 
@@ -3037,6 +3037,150 @@
         openAuthModal('signin');
       };
     }
+
+    // Inside Telegram Mini App WebView, never kick users out to an external browser for OAuth;
+    // keep inline Gmail OTP + Email/Password forms inside the modal instead.
+    const inTgWebView = Boolean(
+      INIT_DATA ||
+      TG_USER?.id ||
+      (window.Telegram?.WebApp?.platform && window.Telegram.WebApp.platform !== 'unknown') ||
+      /(?:tgWebAppData|tgWebAppPlatform)=/i.test(`${location.search}${location.hash}`)
+    );
+    const syncAuthModalTabsAndPlatform = (preferredTab) => {
+      const extBlock = $('#tgOAuthExternalBlock');
+      if (extBlock) extBlock.hidden = inTgWebView;
+      const tab = preferredTab || ($('#tgModalPasswordForm') && !$('#tgModalPasswordForm').hidden ? 'password' : 'otp');
+      const otpTabBtn = $('#tgAuthTabOtpBtn');
+      const passTabBtn = $('#tgAuthTabPassBtn');
+      const otpForm = $('#tgModalAuthForm');
+      const passForm = $('#tgModalPasswordForm');
+      const otpBox = $('#tgModalOtpBox');
+      const subEl = $('#tgModalAuthSub');
+      if (otpTabBtn) {
+        otpTabBtn.classList.toggle('is-active', tab === 'otp');
+        otpTabBtn.setAttribute('aria-selected', tab === 'otp' ? 'true' : 'false');
+      }
+      if (passTabBtn) {
+        passTabBtn.classList.toggle('is-active', tab === 'password');
+        passTabBtn.setAttribute('aria-selected', tab === 'password' ? 'true' : 'false');
+      }
+      if (tab === 'password') {
+        if (otpForm) otpForm.hidden = true;
+        if (otpBox) otpBox.hidden = true;
+        if (passForm) passForm.hidden = false;
+        const passEmail = $('#tgModalPassEmail');
+        const otpEmail = $('#tgModalEmail');
+        if (passEmail && !passEmail.value && (otpEmail?.value || state.cloudEmail)) {
+          passEmail.value = String(otpEmail?.value || state.cloudEmail || '').trim();
+        }
+        if (subEl) {
+          subEl.textContent = 'Войди по почте и паролю StevsMedia — музыка и Telegram-загрузки синхронизируются внутри приложения.';
+        }
+      } else {
+        if (passForm) passForm.hidden = true;
+        if (otpForm && (!otpBox || otpBox.hidden)) otpForm.hidden = false;
+        if (subEl) {
+          subEl.textContent = inTgWebView
+            ? 'Введи Gmail — код придёт на почту, вход завершится прямо здесь внутри Telegram.'
+            : 'Введи Gmail — код придёт на почту, или войди по паролю прямо здесь.';
+        }
+      }
+    };
+
+    const _origRenderAuthModalState = renderAuthModalState;
+    renderAuthModalState = function () {
+      _origRenderAuthModalState();
+      syncAuthModalTabsAndPlatform();
+    };
+    const _origOpenAuthModal = openAuthModal;
+    openAuthModal = function (...args) {
+      _origOpenAuthModal(...args);
+      syncAuthModalTabsAndPlatform('otp');
+    };
+    syncAuthModalTabsAndPlatform('otp');
+
+    $('#tgAuthTabOtpBtn')?.addEventListener('click', () => {
+      if ($('#tgModalAuthStatus')) $('#tgModalAuthStatus').textContent = '';
+      syncAuthModalTabsAndPlatform('otp');
+    });
+    $('#tgAuthTabPassBtn')?.addEventListener('click', () => {
+      if ($('#tgModalAuthStatus')) $('#tgModalAuthStatus').textContent = '';
+      syncAuthModalTabsAndPlatform('password');
+      setTimeout(() => ($('#tgModalPassEmail')?.value ? $('#tgModalPassInput') : $('#tgModalPassEmail'))?.focus(), 30);
+    });
+
+    $('#tgModalPasswordForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = String($('#tgModalPassEmail')?.value || '').trim().toLowerCase();
+      const password = String($('#tgModalPassInput')?.value || '');
+      const statusEl = $('#tgModalAuthStatus');
+      const submitBtn = $('#tgModalPassSubmit');
+      if (!email || password.length < 6) {
+        if (statusEl) statusEl.textContent = 'Введи почту и пароль (минимум 6 символов)';
+        return;
+      }
+      if (submitBtn) submitBtn.disabled = true;
+      if (statusEl) statusEl.textContent = 'Выполняем вход…';
+      try {
+        const res = await fetch(`${SB_URL}/auth/v1/token?grant_type=password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', apikey: SB_ANON },
+          body: JSON.stringify({ email, password }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.access_token || !data?.user) {
+          const msg = data?.msg || data?.error_description || data?.error || 'Неверная почта или пароль';
+          if (statusEl) statusEl.textContent = msg;
+          return;
+        }
+        const expiresAt = Math.floor(Date.now() / 1000) + Number(data.expires_in || 3500);
+        state.supabaseSession = {
+          access_token: data.access_token,
+          refresh_token: data.refresh_token || '',
+          user: data.user,
+          expires_at: expiresAt,
+        };
+        state.cloudEmail = String(data.user.email || email).trim().toLowerCase();
+        saveJson(k('sbSession'), state.supabaseSession);
+        saveJson(k('cloudEmail'), state.cloudEmail);
+
+        if (statusEl) statusEl.textContent = 'Синхронизация медиатеки и подключений…';
+        await pullSupabaseCloudLibrary();
+
+        const live = await probeLiveApi();
+        if (live) {
+          state.apiLive = true;
+          if ($('#tgConnPill')) {
+            $('#tgConnPill').textContent = '● Live + Shazam';
+            $('#tgConnPill').classList.add('is-live');
+          }
+          connectSse();
+        }
+        if (state.apiLive && INIT_DATA) {
+          await apiFetch('/api/auth/attach-session', {
+            method: 'POST',
+            body: {
+              supabaseSession: {
+                email: state.cloudEmail,
+                userId: data.user.id || '',
+                accessToken: data.access_token,
+                refreshToken: data.refresh_token || '',
+                expiresAt,
+              },
+            },
+          }).catch(() => {});
+        }
+        if (state.apiLive) await loadServerProfile();
+        renderAuthModalState();
+        refreshAllViews();
+        closeAuthModal();
+        toast(`Вход выполнен: ${state.cloudEmail}`);
+      } catch (err) {
+        if (statusEl) statusEl.textContent = String(err?.message || 'Ошибка входа');
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+      }
+    });
   }
 
   const _origLoadServerProfile = loadServerProfile;
@@ -3094,43 +3238,71 @@
     return r;
   };
 
+  let _attachedCloudUid = '';
+  async function ensureSessionAttachedToBot() {
+    const token = state.supabaseSession?.access_token;
+    const uid = state.supabaseSession?.user?.id || '';
+    if (!token || !state.apiLive || !INIT_DATA) return;
+    if (uid && _attachedCloudUid === uid) return;
+    try {
+      await apiFetch('/api/auth/attach-session', {
+        method: 'POST',
+        body: {
+          supabaseSession: {
+            email: state.cloudEmail || state.supabaseSession?.user?.email || '',
+            userId: uid,
+            accessToken: token,
+            refreshToken: state.supabaseSession?.refresh_token || '',
+            expiresAt: state.supabaseSession?.expires_at || Math.floor(Date.now() / 1000) + 3500,
+          },
+        },
+      });
+      if (uid) _attachedCloudUid = uid;
+    } catch {}
+  }
+
+  async function onLiveTunnelConnected() {
+    state.apiLive = true;
+    if ($('#tgConnPill')) {
+      $('#tgConnPill').textContent = '● Live + Shazam';
+      $('#tgConnPill').classList.add('is-live');
+    }
+    await ensureSessionAttachedToBot();
+    await loadServerProfile();
+    connectSse();
+  }
+
   async function bootV11() {
     await consumeMiniSupabaseHash();
     await boot();
     bindAuthModalAndSettingsEnhancements();
     resetViewportHorizontalScroll();
-    void pullSupabaseCloudLibrary();
+    await pullSupabaseCloudLibrary();
+    if (!state.apiLive) {
+      const okNow = await probeLiveApi();
+      if (okNow) await onLiveTunnelConnected();
+    } else {
+      await ensureSessionAttachedToBot();
+    }
     setInterval(() => {
       if (!state.apiLive) {
         void probeLiveApi().then((ok) => {
-          if (ok) {
-            state.apiLive = true;
-            if ($('#tgConnPill')) {
-              $('#tgConnPill').textContent = '● Live + Shazam';
-              $('#tgConnPill').classList.add('is-live');
-            }
-            void loadServerProfile();
-            connectSse();
-          }
+          if (ok) void onLiveTunnelConnected();
         });
       }
     }, 12000);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        if (!state.apiLive) {
-          void probeLiveApi().then((ok) => {
-            if (ok) {
-              state.apiLive = true;
-              if ($('#tgConnPill')) {
-                $('#tgConnPill').textContent = '● Live + Shazam';
-                $('#tgConnPill').classList.add('is-live');
-              }
-              void loadServerProfile();
-            }
-          });
-        } else {
-          void loadServerProfile();
-        }
+        void pullSupabaseCloudLibrary().then((hasCloud) => {
+          if (!state.apiLive) {
+            void probeLiveApi().then((ok) => {
+              if (ok) void onLiveTunnelConnected();
+            });
+          } else {
+            void loadServerProfile();
+            if (hasCloud) renderAuthModalState();
+          }
+        });
       }
     });
   }
