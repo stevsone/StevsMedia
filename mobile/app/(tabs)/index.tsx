@@ -6,7 +6,6 @@ import { router } from 'expo-router';
 import {
   ArtistAlbum,
   artistNames,
-  BONES_AVATAR,
   FAVORITES_COVER,
   getArtistAvatar,
   getArtistProfile,
@@ -21,7 +20,7 @@ import {
 } from '../../src/data/tracks';
 import { useMusic } from '../../src/providers/MusicProvider';
 import { accentTextColor, hexToRgba, theme, trackCountLabel } from '../../src/theme';
-import { AppIcon, SmLogoMark } from '../../components/Icons';
+import { AppIcon } from '../../components/Icons';
 
 type HomeFilter = 'all' | 'recap' | 'music' | 'followed';
 
@@ -108,7 +107,6 @@ export default function HomeScreen() {
     current,
     playing,
     favorites,
-    playlists,
     recentTracks,
     followedArtists,
     savedReleaseKeys,
@@ -160,8 +158,12 @@ export default function HomeScreen() {
     return source.slice(0, 12);
   }, [filter, followedAlbums, albums]);
 
-  const similarAnchorArtist = followedArtists[0] || 'QMIIR';
-  const similarAnchorAvatar = getArtistAvatar(similarAnchorArtist, allTracks) || QMIIR_AVATAR;
+  const profileDisplayName = String(localProfile?.username || '').trim();
+  const personalizedHeading = !isAuthenticated
+    ? 'Популярные треки'
+    : profileDisplayName
+      ? `Только для тебя, ${profileDisplayName}`
+      : 'Только для тебя';
 
   const playVibeStation = (station: VibeStationDef) => {
     const scored = allTracks
@@ -203,80 +205,6 @@ export default function HomeScreen() {
   };
 
   // Build Spotify-style 2-column compact quick access tiles (6 max)
-  const quickTiles = useMemo(() => {
-    const tiles: {
-      id: string;
-      title: string;
-      cover?: any;
-      isFavorite?: boolean;
-      color: string;
-      onPress: () => void;
-    }[] = [
-      {
-        id: 'quick-radar',
-        title: 'Радар новинок',
-        cover: RELEASE_RADAR_COVER,
-        color: '#25172c',
-        onPress: () => router.push(`/playlist/${RELEASE_RADAR_ID}` as never),
-      },
-      {
-        id: 'quick-weekly',
-        title: 'Открытия недели',
-        cover: WEEKLY_COVER,
-        color: '#20222a',
-        onPress: () => router.push(`/playlist/${WEEKLY_DISCOVERIES_ID}` as never),
-      },
-      {
-        id: 'quick-qmiir',
-        title: 'QMIIR',
-        cover: QMIIR_AVATAR,
-        color: '#25172c',
-        onPress: () => router.push('/artist/QMIIR' as never),
-      },
-      {
-        id: 'quick-bones',
-        title: 'BONES',
-        cover: BONES_AVATAR,
-        color: '#1b1d24',
-        onPress: () => router.push('/artist/BONES' as never),
-      },
-    ];
-
-    if (favorites.length > 0) {
-      tiles.push({
-        id: 'quick-favs',
-        title: 'Любимые треки',
-        isFavorite: true,
-        color: '#34244d',
-        onPress: () => router.navigate('/(tabs)/library'),
-      });
-    }
-
-    for (const pl of playlists.slice(0, 2)) {
-      const first = allTracks.find((t) => pl.trackIds.includes(t.id));
-      tiles.push({
-        id: `quick-pl-${pl.id}`,
-        title: pl.name,
-        cover: first?.cover,
-        color: first?.color || '#22242c',
-        onPress: () => router.push(`/playlist/${encodeURIComponent(pl.id)}` as never),
-      });
-    }
-
-    for (const alb of albums) {
-      if (tiles.length >= 6) break;
-      tiles.push({
-        id: `quick-alb-${alb.releaseKey}`,
-        title: alb.title,
-        cover: alb.cover,
-        color: alb.color,
-        onPress: () => router.push(`/release/${encodeURIComponent(alb.releaseKey)}` as never),
-      });
-    }
-
-    return tiles.slice(0, 6);
-  }, [favorites.length, playlists, allTracks, albums]);
-
   const featuredArtists = useMemo(() => artistNames.slice(0, 10), []);
 
   const similarToBonesCards = useMemo(() => {
@@ -529,43 +457,70 @@ export default function HomeScreen() {
         </View>
       )}
 
-      {/* Spotify-style 2-Column Compact Quick Access Grid */}
+      {/* 1. «Только для тебя» / «Популярные треки» */}
       {filter === 'all' && (
-        <View style={styles.quickGrid}>
-          {quickTiles.map((tile) => (
-            <Pressable
-              key={tile.id}
-              onPress={tile.onPress}
-              style={({ pressed }) => [styles.quickTile, pressed && styles.pressed]}
-            >
-              {tile.isFavorite ? (
-                <View style={[styles.quickThumb, { backgroundColor: '#0e1015' }]}>
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>{personalizedHeading}</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
+            {favorites.length > 0 && (
+              <Pressable
+                onPress={() => router.navigate('/(tabs)/library')}
+                style={({ pressed }) => [styles.albumCard, { width: cardWidth }, pressed && styles.pressed]}
+              >
+                <View style={[styles.albumCover, { width: cardWidth, height: cardWidth, backgroundColor: '#0e1015' }]}>
                   <Image source={FAVORITES_COVER} style={styles.coverImg} />
                 </View>
-              ) : (
-                <View style={[styles.quickThumb, { backgroundColor: tile.color }]}>
-                  {tile.cover ? (
-                    <Image source={tile.cover} style={styles.coverImg} />
-                  ) : (
-                    <AppIcon name="music" size={20} color={theme.silver} />
-                  )}
-                </View>
-              )}
-              <Text numberOfLines={2} style={styles.quickTitle}>
-                {tile.title}
+                <Text style={styles.albumType}>Плейлист</Text>
+                <Text numberOfLines={1} style={styles.albumTitle}>
+                  Любимые треки
+                </Text>
+                <Text numberOfLines={1} style={styles.albumArtist}>
+                  {favorites.length} сохранённых
+                </Text>
+              </Pressable>
+            )}
+
+            <Pressable
+              onPress={() => router.push(`/playlist/${WEEKLY_DISCOVERIES_ID}` as never)}
+              style={({ pressed }) => [styles.albumCard, { width: cardWidth }, pressed && styles.pressed]}
+            >
+              <View style={[styles.albumCover, { width: cardWidth, height: cardWidth, backgroundColor: '#191b22' }]}>
+                <Image source={WEEKLY_COVER} style={styles.coverImg} />
+              </View>
+              <Text style={styles.albumType}>Плейлист</Text>
+              <Text numberOfLines={1} style={styles.albumTitle}>
+                Открытия недели
+              </Text>
+              <Text numberOfLines={1} style={styles.albumArtist}>
+                StevsMedia · {weeklyTracks.length || 30} треков
               </Text>
             </Pressable>
-          ))}
+
+            <Pressable
+              onPress={() => router.push(`/playlist/${RELEASE_RADAR_ID}` as never)}
+              style={({ pressed }) => [styles.albumCard, { width: cardWidth }, pressed && styles.pressed]}
+            >
+              <View style={[styles.albumCover, { width: cardWidth, height: cardWidth, backgroundColor: '#22152a' }]}>
+                <Image source={RELEASE_RADAR_COVER} style={styles.coverImg} />
+              </View>
+              <Text style={styles.albumType}>Плейлист · каждую среду</Text>
+              <Text numberOfLines={1} style={styles.albumTitle}>
+                Радар новинок
+              </Text>
+              <Text numberOfLines={1} style={styles.albumArtist}>
+                StevsMedia · {radarTracks.length || 20} треков
+              </Text>
+            </Pressable>
+          </ScrollView>
         </View>
       )}
 
-      {/* StevsMedia «Рекомендуемые станции» (5 Atmospheric Vibe Cards + SM Mark + Play CTA) */}
+      {/* 2. «Рекомендуемые станции» (Unified without sparkle) */}
       {filter === 'all' && (
         <View style={styles.section}>
           <View style={styles.stationsHeaderBlock}>
             <View style={styles.stationsHeaderRow}>
               <View style={styles.stationsHeaderLeft}>
-                <AppIcon name="sparkles" size={17} color="#f4f6fa" />
                 <Text numberOfLines={1} style={styles.stationsTitle}>Рекомендуемые станции</Text>
               </View>
               <Pressable
@@ -625,7 +580,7 @@ export default function HomeScreen() {
           ) : (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
               {RECOMMENDED_STATIONS.map((station) => {
-                const stWidth = windowWidth >= 768 ? 168 : Math.min(182, Math.max(156, Math.round(windowWidth * 0.43)));
+                const stWidth = windowWidth >= 768 ? 196 : Math.min(188, Math.max(162, Math.round(windowWidth * 0.44)));
                 const stHeight = Math.round(stWidth * 1.26);
                 return (
                   <Pressable
@@ -662,27 +617,6 @@ export default function HomeScreen() {
               })}
             </ScrollView>
           )}
-        </View>
-      )}
-
-      {/* «Похоже на: ...» (Photo 1) */}
-      {filter === 'all' && (
-        <View style={styles.section}>
-          <Pressable
-            onPress={() => router.push(`/artist/${encodeURIComponent(similarAnchorArtist)}` as never)}
-            style={({ pressed }) => [styles.similarHeader, pressed && styles.pressed]}
-          >
-            <Image source={similarAnchorAvatar} style={styles.similarAvatar} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.similarKicker}>Похоже на:</Text>
-              <Text numberOfLines={1} style={styles.similarTitle}>
-                {similarAnchorArtist}
-              </Text>
-            </View>
-          </Pressable>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
-            {similarToBonesCards.slice(0, 10).map(renderAlbumCard)}
-          </ScrollView>
         </View>
       )}
 
@@ -835,118 +769,6 @@ export default function HomeScreen() {
               })}
             </View>
           )}
-        </View>
-      )}
-
-      {/* Signature StevsMedia Obsidian Glass Banner (Porsche GT3RS + Chrome SM Mark) */}
-      {filter === 'all' && (
-        <Pressable
-          onPress={() => router.push(`/playlist/${WEEKLY_DISCOVERIES_ID}` as never)}
-          style={({ pressed }) => [styles.heroCard, pressed && styles.pressed]}
-        >
-          <Image source={WEEKLY_COVER} style={styles.heroBgImg} />
-          <LinearGradient
-            colors={['rgba(8,9,12,0.22)', 'rgba(8,9,12,0.72)', 'rgba(8,9,12,0.95)']}
-            start={{ x: 0.7, y: 0 }}
-            end={{ x: 0.2, y: 1 }}
-            style={StyleSheet.absoluteFill}
-          />
-          <View style={styles.heroTopRow}>
-            <View style={styles.heroBrandChip}>
-              <SmLogoMark height={15} />
-              <Text style={styles.heroBrandText}>STEVSMEDIA</Text>
-            </View>
-            <View style={[styles.heroTagPill, { borderColor: hexToRgba(accentColor, 0.55) }]}>
-              <Text style={styles.heroTagText}>30 ТРЕКОВ</Text>
-            </View>
-          </View>
-
-          <View style={styles.heroBottomRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.heroKicker}>ОТКРЫТИЯ НЕДЕЛИ</Text>
-              <Text style={styles.heroHeading}>Твой ночной драйв.</Text>
-              <Text style={styles.heroSub}>BONES, Xavier Wulf, TeamSESH и редкие альбомы</Text>
-            </View>
-            <Pressable
-              onPress={(e) => {
-                e.stopPropagation();
-                if (!weeklyTracks.length) return;
-                const isWeeklyActive = Boolean(current && weeklyTracks.some((t) => t.id === current.id));
-                if (isWeeklyActive) toggle();
-                else play(weeklyTracks[0], weeklyTracks);
-              }}
-              style={[styles.heroPlayCircle, { backgroundColor: accentColor }]}
-              accessibilityLabel={
-                Boolean(current && playing && weeklyTracks.some((t) => t.id === current.id))
-                  ? 'Пауза Открытия недели'
-                  : 'Включить Открытия недели'
-              }
-            >
-              <AppIcon
-                name={Boolean(current && playing && weeklyTracks.some((t) => t.id === current.id)) ? 'pause' : 'play'}
-                size={21}
-                color={accentTextColor(accentColor)}
-              />
-            </Pressable>
-          </View>
-        </Pressable>
-      )}
-
-      {/* «Только для тебя» — Любимые треки (только если добавлены) + Открытия недели + Радар новинок */}
-      {filter === 'all' && (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Только для тебя</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
-            {favorites.length > 0 && (
-              <Pressable
-                onPress={() => router.navigate('/(tabs)/library')}
-                style={({ pressed }) => [styles.albumCard, { width: cardWidth }, pressed && styles.pressed]}
-              >
-                <View style={[styles.albumCover, { width: cardWidth, height: cardWidth, backgroundColor: '#0e1015' }]}>
-                  <Image source={FAVORITES_COVER} style={styles.coverImg} />
-                </View>
-                <Text style={styles.albumType}>Плейлист</Text>
-                <Text numberOfLines={1} style={styles.albumTitle}>
-                  Любимые треки
-                </Text>
-                <Text numberOfLines={1} style={styles.albumArtist}>
-                  {favorites.length} сохранённых
-                </Text>
-              </Pressable>
-            )}
-
-            <Pressable
-              onPress={() => router.push(`/playlist/${WEEKLY_DISCOVERIES_ID}` as never)}
-              style={({ pressed }) => [styles.albumCard, { width: cardWidth }, pressed && styles.pressed]}
-            >
-              <View style={[styles.albumCover, { width: cardWidth, height: cardWidth, backgroundColor: '#191b22' }]}>
-                <Image source={WEEKLY_COVER} style={styles.coverImg} />
-              </View>
-              <Text style={styles.albumType}>Плейлист</Text>
-              <Text numberOfLines={1} style={styles.albumTitle}>
-                Открытия недели
-              </Text>
-              <Text numberOfLines={1} style={styles.albumArtist}>
-                StevsMedia · {weeklyTracks.length || 30} треков
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => router.push(`/playlist/${RELEASE_RADAR_ID}` as never)}
-              style={({ pressed }) => [styles.albumCard, { width: cardWidth }, pressed && styles.pressed]}
-            >
-              <View style={[styles.albumCover, { width: cardWidth, height: cardWidth, backgroundColor: '#22152a' }]}>
-                <Image source={RELEASE_RADAR_COVER} style={styles.coverImg} />
-              </View>
-              <Text style={styles.albumType}>Плейлист · каждую среду</Text>
-              <Text numberOfLines={1} style={styles.albumTitle}>
-                Радар новинок
-              </Text>
-              <Text numberOfLines={1} style={styles.albumArtist}>
-                StevsMedia · {radarTracks.length || 20} треков
-              </Text>
-            </Pressable>
-          </ScrollView>
         </View>
       )}
 
@@ -1165,93 +987,6 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
 
-  /* Obsidian Glass Porsche Hero Banner */
-  heroCard: {
-    height: 164,
-    borderRadius: 16,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.13)',
-    padding: 15,
-    justifyContent: 'space-between',
-    marginBottom: 24,
-  },
-  heroBgImg: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
-    bottom: 0,
-    width: '100%',
-    height: '100%',
-  },
-  heroTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  heroBrandChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: 'rgba(8, 9, 12, 0.65)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
-  },
-  heroBrandText: {
-    color: theme.white,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.2,
-  },
-  heroTagPill: {
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: 'rgba(8, 9, 12, 0.65)',
-    borderWidth: 1,
-  },
-  heroTagText: {
-    color: theme.platinum,
-    fontSize: 9.5,
-    fontWeight: '800',
-    letterSpacing: 0.9,
-  },
-  heroBottomRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 12,
-  },
-  heroKicker: {
-    color: theme.silver,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.2,
-  },
-  heroHeading: {
-    color: '#ffffff',
-    fontSize: 22,
-    fontWeight: '900',
-    letterSpacing: -0.5,
-    marginTop: 2,
-  },
-  heroSub: {
-    color: 'rgba(226, 229, 238, 0.78)',
-    fontSize: 12,
-    marginTop: 2,
-  },
-  heroPlayCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingLeft: 2,
-  },
-
   /* Sections & Rails */
   section: {
     marginBottom: 26,
@@ -1328,31 +1063,6 @@ const styles = StyleSheet.create({
   },
 
   /* «Похоже на: BONES» Header (Screenshot 1) */
-  similarHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginBottom: 14,
-  },
-  similarAvatar: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
-  },
-  similarKicker: {
-    color: theme.muted,
-    fontSize: 12,
-    fontWeight: '500',
-  },
-  similarTitle: {
-    color: '#ffffff',
-    fontSize: 22,
-    fontWeight: '800',
-    letterSpacing: -0.4,
-  },
-
   coverImg: {
     width: '100%',
     height: '100%',
@@ -1512,7 +1222,7 @@ const styles = StyleSheet.create({
     color: theme.muted,
     fontSize: 11.5,
     marginTop: 3,
-    paddingLeft: 24,
+    paddingLeft: 0,
   },
   stationsShowAllBtn: {
     paddingVertical: 5,
@@ -1568,8 +1278,8 @@ const styles = StyleSheet.create({
   },
   vibeStationTitle: {
     color: '#ffffff',
-    fontSize: 20,
-    lineHeight: 22,
+    fontSize: 16.5,
+    lineHeight: 19,
     fontWeight: '900',
     fontStyle: 'italic',
     letterSpacing: -0.5,

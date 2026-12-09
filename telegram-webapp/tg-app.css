@@ -2531,3 +2531,46 @@ body[data-theme-mode="light"] .tg-transfer-tg-btn {
   border-color: rgba(5, 150, 105, 0.3);
   color: #047857;
 }
+
+.tg-auth-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+}
+
+.tg-auth-tab {
+  min-height: 36px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease;
+}
+
+.tg-auth-tab.is-active {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--ink);
+}
+
+body[data-theme-mode="light"] .tg-auth-tabs {
+  background: #ECEEF2;
+  border-color: var(--border-strong);
+}
+
+body[data-theme-mode="light"] .tg-auth-tab {
+  color: #4B5563;
+}
+
+body[data-theme-mode="light"] .tg-auth-tab.is-active {
+  background: #FFFFFF;
+  color: #111827;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}

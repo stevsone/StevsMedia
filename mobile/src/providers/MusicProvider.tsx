@@ -1,6 +1,6 @@
 import { createContext, PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
-import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
+import { preload, setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as WebBrowser from 'expo-web-browser';
@@ -314,7 +314,7 @@ type MusicContextValue = {
 
 const STORAGE_KEY = 'stevsmedia-mobile-v2';
 const DEVICE_ID_STORAGE_KEY = 'stevsmedia-mobile-device-id-v2';
-const CURRENT_VERSION_TAG = '1.5.4';
+const CURRENT_VERSION_TAG = '1.5.5';
 
 // Only remove obsolete legacy tracks — keep all BONES & user tracks intact!
 const isRemovedBuiltinId = (id: string) => /^(?:import-|emin-nilsen-bastilla)/.test(id);
@@ -1317,6 +1317,54 @@ export function MusicProvider({ children }: PropsWithChildren) {
     };
   }, [isTrackOffline, player, showToast]);
 
+  const preloadedUrisRef = useRef<Set<string>>(new Set());
+
+  const preloadTracks = useCallback((candidates: (MusicTrack | null | undefined)[]) => {
+    if (!isOnlineRef.current) return;
+    candidates.forEach((candidate) => {
+      if (!candidate) return;
+      const saved = offlineTrackMapRef.current[candidate.id];
+      const uri =
+        saved && Platform.OS !== 'web' && saved.startsWith('file://')
+          ? saved
+          : typeof candidate.source === 'string' && /^https?:\/\//i.test(candidate.source)
+            ? candidate.source
+            : '';
+      if (!uri || preloadedUrisRef.current.has(uri)) return;
+      if (preloadedUrisRef.current.size > 32) preloadedUrisRef.current.clear();
+      preloadedUrisRef.current.add(uri);
+      try {
+        void preload(uri, { preferredForwardBufferDuration: 15 }).catch(() => {});
+      } catch {}
+    });
+  }, []);
+
+  const bootedPreloadRef = useRef(false);
+  useEffect(() => {
+    if (!localLoaded || !allTracks.length || bootedPreloadRef.current) return;
+    bootedPreloadRef.current = true;
+    const timer = setTimeout(() => {
+      preloadTracks(allTracks.slice(0, 3));
+    }, 650);
+    return () => clearTimeout(timer);
+  }, [localLoaded, allTracks, preloadTracks]);
+
+  const getSyncPlayableSource = useCallback((track: MusicTrack): number | string | null => {
+    const saved = offlineTrackMapRef.current[track.id];
+    if (saved) {
+      if (Platform.OS !== 'web' && saved.startsWith('file://')) {
+        return saved;
+      }
+      if (Platform.OS === 'web' && saved.startsWith('cached:')) {
+        if (webOfflineBlobUrlsRef.current[track.id]) {
+          return webOfflineBlobUrlsRef.current[track.id];
+        }
+        return null;
+      }
+    }
+    return track.source;
+  }, []);
+
   const resolvePlayableSource = useCallback(async (track: MusicTrack): Promise<number | string> => {
     const saved = offlineTrackMapRef.current[track.id];
     if (saved) {
@@ -1760,20 +1808,17 @@ export function MusicProvider({ children }: PropsWithChildren) {
       recordTrackStart(track);
       claimLocalPlayback();
 
-      void resolvePlayableSource(track).then(async (resolvedSource) => {
+      const applyResolvedSource = (resolvedSource: number | string) => {
         if (seq !== playSeqRef.current || !resolvedSource) return;
         lastTrackReplaceAtRef.current = Date.now();
         if (Platform.OS !== 'web') {
           try {
-            await setAudioModeAsync({
+            void setAudioModeAsync({
               playsInSilentMode: true,
               shouldPlayInBackground: true,
               interruptionMode: 'doNotMix',
-            });
+            }).catch(() => {});
           } catch {}
-        }
-        if (seq !== playSeqRef.current) return;
-        if (Platform.OS !== 'web') {
           try {
             player.setActiveForLockScreen(true, {
               title: track.title,
@@ -1811,7 +1856,17 @@ export function MusicProvider({ children }: PropsWithChildren) {
             player.pause();
           } catch {}
         }
-      });
+      };
+
+      const syncSource = getSyncPlayableSource(track);
+      if (syncSource !== null) {
+        applyResolvedSource(syncSource);
+      } else {
+        void resolvePlayableSource(track).then((resolvedSource) => {
+          applyResolvedSource(resolvedSource);
+        });
+      }
+
       if (!skipPush) {
         void pushLocalPlayback(true, {
           track,
@@ -1820,7 +1875,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
         });
       }
     },
-    [player, recordTrackStart, claimLocalPlayback, pushLocalPlayback, isTrackOffline, resolvePlayableSource, showToast]
+    [player, recordTrackStart, claimLocalPlayback, pushLocalPlayback, isTrackOffline, getSyncPlayableSource, resolvePlayableSource, showToast]
   );
 
   const pickSmartTasteTracks = useCallback(
@@ -1896,6 +1951,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
         const similar = pickSmartTasteTracks(new Set(list.map((y) => y.id)), track, recCount);
         list = [...list, ...similar];
       }
+      let activeIdx = 0;
       if (shuffleMode > 0 && !options?._fromConnect) {
         const rest = list.filter((item) => item.id !== track.id).sort(() => Math.random() - 0.5);
         list = [track, ...rest];
@@ -1903,12 +1959,14 @@ export function MusicProvider({ children }: PropsWithChildren) {
         setQueueIndex(0);
       } else {
         const idx = list.findIndex((item) => item.id === track.id);
+        activeIdx = idx >= 0 ? idx : 0;
         setQueue(list);
-        setQueueIndex(idx >= 0 ? idx : 0);
+        setQueueIndex(activeIdx);
       }
       loadAndPlay(track, options?.startAt, options?.autoplay ?? true, Boolean(options?._fromConnect));
+      preloadTracks([list[activeIdx + 1], list[activeIdx + 2]]);
     },
-    [allTracks, shuffleMode, pickSmartTasteTracks, loadAndPlay, requireAuth, isTrackOffline, showToast]
+    [allTracks, shuffleMode, pickSmartTasteTracks, loadAndPlay, preloadTracks, requireAuth, isTrackOffline, showToast]
   );
 
   const next = useCallback(
@@ -1966,13 +2024,14 @@ export function MusicProvider({ children }: PropsWithChildren) {
         if (q[cand] && (isOnlineRef.current || isTrackOffline(q[cand].id))) {
           setQueueIndex(cand);
           loadAndPlay(q[cand]);
+          preloadTracks([q[cand + 1], q[cand + 2]]);
           return;
         }
       }
       player.pause();
       showToast('Нет интернета — в очереди нет скачанных треков.');
     },
-    [player, loadAndPlay, pickSmartTasteTracks, requireAuth, sendRemoteCommand, pushLocalPlayback, isTrackOffline, showToast]
+    [player, loadAndPlay, preloadTracks, pickSmartTasteTracks, requireAuth, sendRemoteCommand, pushLocalPlayback, isTrackOffline, showToast]
   );
 
   const handleRemotePlaybackRow = useCallback(

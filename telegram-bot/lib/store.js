@@ -374,6 +374,12 @@ export function findUserByCloudUserId(cloudUserId) {
   return null;
 }
 
+export function getCloudLinkedUserIds() {
+  return Object.values(db.users || {})
+    .filter((u) => u?.id && u?.cloud?.accessToken && u?.cloud?.userId)
+    .map((u) => u.id);
+}
+
 // Persist an MP3 copy in data/audio/ with LRU pruning so Mini App & Desktop can stream it!
 export function storePlayableAudioCopy(sourceKey, mp3Path) {
   if (!sourceKey || !mp3Path || !fs.existsSync(mp3Path)) return '';

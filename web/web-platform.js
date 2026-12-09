@@ -108,7 +108,7 @@
           <p>Выбери свою систему и скачай последнюю версию.</p>
         </div>
         <div class="web-dl-heading-actions">
-          <span class="web-dl-version-pill" id="webDownloadVersion">v1.5.4</span>
+          <span class="web-dl-version-pill" id="webDownloadVersion">v1.5.5</span>
           <button type="button" class="web-dl-close" data-close-download aria-label="Закрыть">×</button>
         </div>
       </header>
@@ -161,7 +161,7 @@
 
   let releaseInfo = {
     loaded: false,
-    version: '1.5.4',
+    version: '1.5.5',
     macDmgUrl: './downloads/StevsMedia-macOS.dmg',
     macDmgAvailableLocal: false,
     macDmgSize: 0,
@@ -201,7 +201,7 @@
       const res = await fetch(GITHUB_API, { headers: { Accept: 'application/vnd.github+json' } });
       if (res.ok) {
         const rel = await res.json();
-        const ver = String(rel.tag_name || rel.name || '1.5.4').replace(/^v/i, '').trim();
+        const ver = String(rel.tag_name || rel.name || '1.5.5').replace(/^v/i, '').trim();
         if (ver) releaseInfo.version = ver;
         if (rel.html_url) releaseInfo.releasePageUrl = rel.html_url;
         const assets = Array.isArray(rel.assets) ? rel.assets : [];

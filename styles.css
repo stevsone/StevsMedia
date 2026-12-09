@@ -18309,7 +18309,9 @@ body.sm-v2 .vibe-station-hit {
 }
 
 body.sm-v2 .vibe-station-copy b {
-  font-size: clamp(13px, 1.18vw, 19.5px) !important;
+  font-size: clamp(12.5px, 0.98vw, 17.5px) !important;
+  white-space: normal;
+  word-break: keep-all;
 }
 
 body.sm-v2 .vibe-station-copy small {
@@ -18342,4 +18344,148 @@ body.sm-v2 .vibe-station-play svg {
     flex: 0 0 164px !important;
     height: 214px !important;
   }
+}
+
+/* ============================================================================
+ * v181 — Pixel-Centered Seek & Volume Slider Thumbs (Spotify Style)
+ * ============================================================================ */
+@media (min-width: 761px) {
+  body.sm-v2 .player-bar #seekBar {
+    -webkit-appearance: none !important;
+    appearance: none !important;
+    height: 16px !important;
+    background: transparent !important;
+    cursor: pointer;
+  }
+
+  body.sm-v2 .player-bar #seekBar::-webkit-slider-runnable-track {
+    -webkit-appearance: none !important;
+    appearance: none !important;
+    height: 4px !important;
+    border-radius: 999px !important;
+    background: linear-gradient(
+      to right,
+      var(--sm-accent, #e11d48) 0 var(--seek-progress, 0%),
+      rgba(255, 255, 255, 0.24) var(--seek-progress, 0%) 100%
+    ) !important;
+  }
+
+  body.sm-v2[data-theme-mode="light"] .player-bar #seekBar::-webkit-slider-runnable-track {
+    background: linear-gradient(
+      to right,
+      var(--sm-accent, #e11d48) 0 var(--seek-progress, 0%),
+      rgba(15, 23, 42, 0.16) var(--seek-progress, 0%) 100%
+    ) !important;
+  }
+
+  body.sm-v2 .player-bar #seekBar::-webkit-slider-thumb {
+    -webkit-appearance: none !important;
+    appearance: none !important;
+    width: 12px !important;
+    height: 12px !important;
+    margin-top: -4px !important;
+    border-radius: 50% !important;
+    border: 0 !important;
+    background: #ffffff !important;
+    box-shadow: 0 1px 6px rgba(0, 0, 0, 0.48) !important;
+  }
+
+  body.sm-v2[data-theme-mode="light"] .player-bar #seekBar::-webkit-slider-thumb {
+    background: var(--sm-accent, #e11d48) !important;
+    box-shadow: 0 1px 5px rgba(15, 23, 42, 0.28) !important;
+  }
+
+  body.sm-v2 .player-bar #seekBar::-moz-range-track {
+    height: 4px !important;
+    border-radius: 999px !important;
+    background: rgba(255, 255, 255, 0.24) !important;
+  }
+
+  body.sm-v2 .player-bar #seekBar::-moz-range-progress {
+    height: 4px !important;
+    border-radius: 999px !important;
+    background: var(--sm-accent, #e11d48) !important;
+  }
+
+  body.sm-v2 .player-bar #seekBar::-moz-range-thumb {
+    width: 12px !important;
+    height: 12px !important;
+    border: 0 !important;
+    border-radius: 50% !important;
+    background: #ffffff !important;
+  }
+}
+
+body.sm-v2 .player-bar .volume-cluster #volumeBar {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  height: 16px !important;
+  background: transparent !important;
+  cursor: pointer;
+}
+
+body.sm-v2 .player-bar .volume-cluster #volumeBar::-webkit-slider-runnable-track {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  height: 4px !important;
+  border-radius: 999px !important;
+  background: linear-gradient(
+    to right,
+    var(--sm-accent, #e11d48) 0 var(--vol-progress, 80%),
+    rgba(255, 255, 255, 0.24) var(--vol-progress, 80%) 100%
+  ) !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .player-bar .volume-cluster #volumeBar::-webkit-slider-runnable-track {
+  background: linear-gradient(
+    to right,
+    var(--sm-accent, #e11d48) 0 var(--vol-progress, 80%),
+    rgba(15, 23, 42, 0.16) var(--vol-progress, 80%) 100%
+  ) !important;
+}
+
+body.sm-v2 .player-bar .volume-cluster #volumeBar::-webkit-slider-thumb {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  width: 12px !important;
+  height: 12px !important;
+  margin-top: -4px !important;
+  border-radius: 50% !important;
+  border: 0 !important;
+  background: #ffffff !important;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.45) !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .player-bar .volume-cluster #volumeBar::-webkit-slider-thumb {
+  background: var(--sm-accent, #e11d48) !important;
+}
+
+body.sm-v2 .fs-progress-row #fsSeekBar {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  background: transparent !important;
+}
+
+body.sm-v2 .fs-progress-row #fsSeekBar::-webkit-slider-runnable-track {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  height: 4px !important;
+  border-radius: 999px !important;
+  background: linear-gradient(
+    to right,
+    #ffffff 0 var(--seek-progress, 0%),
+    rgba(255, 255, 255, 0.24) var(--seek-progress, 0%) 100%
+  ) !important;
+}
+
+body.sm-v2 .fs-progress-row #fsSeekBar::-webkit-slider-thumb {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  width: 14px !important;
+  height: 14px !important;
+  margin-top: -5px !important;
+  border-radius: 50% !important;
+  border: 0 !important;
+  background: #ffffff !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45) !important;
 }

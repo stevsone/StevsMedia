@@ -27,6 +27,7 @@ import {
   flushDbNow,
   getCachedFileId,
   getCallbackPayload,
+  getCloudLinkedUserIds,
   getConnectToken,
   getPlayableAudioPath,
   getUser,
@@ -167,7 +168,7 @@ fs.mkdirSync(AVATAR_CACHE_DIR, { recursive: true });
 
 function buildWebAppUrl(params = {}) {
   const u = new URL(config.webappUrl);
-  u.searchParams.set('v', '180');
+  u.searchParams.set('v', '181');
   if (liveApiUrl) u.searchParams.set('api', liveApiUrl);
   u.searchParams.set('bot', config.botUsername);
   for (const [k, v] of Object.entries(params)) {
@@ -194,6 +195,37 @@ async function verifyPublicHealth(candidateUrl) {
     await new Promise((r) => setTimeout(r, 900));
   }
   return false;
+}
+
+let menuSyncTimer = null;
+async function syncBotProfileWithRetry(attempt = 1) {
+  clearTimeout(menuSyncTimer);
+  try {
+    await setupBotProfile(buildWebAppUrl({ tab: 'search' }));
+    console.log(`✨ Menu button configured -> ${buildWebAppUrl({ tab: 'search' })}`);
+  } catch (e) {
+    console.warn(`[bot] setupBotProfile attempt ${attempt} retry later:`, e.message);
+    if (attempt < 6 && !shuttingDown) {
+      menuSyncTimer = setTimeout(() => {
+        void syncBotProfileWithRetry(attempt + 1);
+      }, Math.min(25000, attempt * 4500));
+      menuSyncTimer.unref?.();
+    }
+  }
+}
+
+async function syncAllCloudLinkedTunnelUrls() {
+  if (!liveApiUrl) return;
+  for (const tgId of getCloudLinkedUserIds()) {
+    try {
+      await syncTelegramDownloadsToCloud(tgId);
+    } catch {}
+  }
+}
+
+function onLiveTunnelReady() {
+  void syncBotProfileWithRetry(1);
+  void syncAllCloudLinkedTunnelUrls();
 }
 
 function spawnPinggyTunnel() {
@@ -239,7 +271,7 @@ function spawnPinggyTunnel() {
         if (ok) {
           liveApiUrl = matched;
           console.log(`🚀 Live Mini App HTTPS tunnel (Pinggy 443) -> ${liveApiUrl}`);
-          void setupBotProfile(buildWebAppUrl({ tab: 'search' })).catch(() => {});
+          onLiveTunnelReady();
           finish(liveApiUrl);
         }
       };
@@ -294,7 +326,7 @@ function spawnCloudflaredTunnel() {
           if (ok) {
             liveApiUrl = candidateUrl;
             console.log(`🚀 Live Mini App HTTPS tunnel (Cloudflared) -> ${liveApiUrl}`);
-            void setupBotProfile(buildWebAppUrl({ tab: 'search' })).catch(() => {});
+            onLiveTunnelReady();
             finish(liveApiUrl);
           }
         }
@@ -3117,10 +3149,8 @@ async function main() {
 
   // Start automatic Cloudflare HTTPS tunnel so Telegram Mini App gets LIVE YouTube/SoundCloud search & direct chat delivery!
   const tunnelUrl = await startQuickTunnel();
-  await setupBotProfile(buildWebAppUrl({ tab: 'search' })).catch((e) =>
-    console.warn('[bot] setupBotProfile retry later:', e.message)
-  );
-  console.log(`✨ Menu button configured -> ${buildWebAppUrl({ tab: 'search' })}`);
+  await syncBotProfileWithRetry(1);
+  if (tunnelUrl) void syncAllCloudLinkedTunnelUrls();
   if (!tunnelUrl) {
     console.log('ℹ️ Running without live HTTPS tunnel (Mini App uses instant Telegram deep-link fallback).');
   }
@@ -3128,6 +3158,7 @@ async function main() {
   const shutdown = () => {
     shuttingDown = true;
     polling = false;
+    clearTimeout(menuSyncTimer);
     clearTimeout(tunnelRenewTimer);
     clearTimeout(tunnelRestartTimer);
     clearInterval(tunnelWatchdogTimer);
