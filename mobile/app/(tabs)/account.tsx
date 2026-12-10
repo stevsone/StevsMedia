@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Alert,
-  Image,
   KeyboardAvoidingView,
   Linking,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -15,10 +15,11 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { getYearRecapTargetYear, isYearRecapSeasonActive, WEEKLY_COVER } from '../../src/data/tracks';
+import { getYearRecapTargetYear, isYearRecapSeasonActive } from '../../src/data/tracks';
+import { formatSpotifyLang, getLanguageMeta, SPOTIFY_LANGUAGES, tMobile } from '../../src/i18n';
 import { useMusic } from '../../src/providers/MusicProvider';
-import { ACCENT_PRESETS, accentTextColor, hexToRgba, theme } from '../../src/theme';
-import { AppIcon, SmLogoMark } from '../../components/Icons';
+import { ACCENT_PRESETS, accentTextColor, hexToRgba } from '../../src/theme';
+import { AppIcon } from '../../components/Icons';
 import { StevsSwitch } from '../../components/StevsSwitch';
 
 const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -84,9 +85,6 @@ async function verifyTotpWebCrypto(secret: string, token: string): Promise<boole
 export default function AccountScreen() {
   const insets = useSafeAreaInsets();
   const {
-    favorites,
-    playlists,
-    savedReleaseKeys,
     crossfadeEnabled,
     crossfadeSeconds,
     setCrossfade,
@@ -96,29 +94,44 @@ export default function AccountScreen() {
     togglePrivateSession6h,
     localProfile,
     saveLocalProfile,
-    signOutAccount,
     panicSignOutAllDevices,
     isAuthenticated,
     activeDeviceLabel,
     setConnectSheetOpen,
     setUpdatesModalOpen,
     setListeningActivityModalOpen,
-    setAddAccountModalOpen,
     markUpdatesRead,
     recapStoriesEnabled,
     setRecapStoriesEnabled,
     setRecapModalPeriod,
     showToast,
+    appLanguage,
+    setAppLanguage,
+    explicitEnabled,
+    setExplicitEnabled,
+    autoplaySimilar,
+    setAutoplaySimilar,
+    ecoConnected,
+    ecoTgUser,
+    connectToEcosystem,
+    disconnectFromEcosystem,
   } = useMusic();
 
   const [totpExpanded, setTotpExpanded] = useState(false);
   const [pendingSecret, setPendingSecret] = useState<string | null>(null);
   const [totpCode, setTotpCode] = useState('');
+  const [langModalOpen, setLangModalOpen] = useState(false);
+  const [langSearch, setLangSearch] = useState('');
+
+  const filteredLanguages = useMemo(() => {
+    const q = langSearch.trim().toLowerCase();
+    if (!q) return SPOTIFY_LANGUAGES;
+    return SPOTIFY_LANGUAGES.filter((l) => `${l.native} ${l.name} ${l.code}`.toLowerCase().includes(q));
+  }, [langSearch]);
+  const activeLangMeta = getLanguageMeta(appLanguage);
 
   const activePreset =
     ACCENT_PRESETS.find((p) => p.hex.toLowerCase() === accentColor.toLowerCase()) || ACCENT_PRESETS[0];
-  const displayName =
-    localProfile?.username || localProfile?.email?.split('@')[0] || 'StevsMedia';
   const targetYear = getYearRecapTargetYear();
   const recapSeasonOpen = isYearRecapSeasonActive();
 
@@ -191,9 +204,9 @@ export default function AccountScreen() {
         >
           <AppIcon name="back" size={21} color="#ffffff" />
         </Pressable>
-        <Text style={styles.headerTitle}>Настройки</Text>
+        <Text style={styles.headerTitle}>{tMobile(appLanguage, 'settings')}</Text>
         <View style={styles.versionBadge}>
-          <Text style={styles.versionBadgeText}>v1.5.2</Text>
+          <Text style={styles.versionBadgeText}>v1.6.0</Text>
         </View>
       </View>
 
@@ -205,95 +218,84 @@ export default function AccountScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* Top Account Hero Card */}
-        {isAuthenticated && localProfile ? (
-          <View style={styles.accountHeroCard}>
-            <LinearGradient
-              colors={[hexToRgba(accentColor, 0.22), 'rgba(20,21,28,0.96)', '#121319']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={StyleSheet.absoluteFill}
-            />
-            <Pressable
-              onPress={() => router.push('/profile' as never)}
-              style={({ pressed }) => [styles.accountHeroTop, pressed && styles.pressed]}
-            >
-              <Image
-                source={localProfile.avatar ? { uri: localProfile.avatar } : WEEKLY_COVER}
-                style={styles.heroAvatar}
-              />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text numberOfLines={1} style={styles.heroName}>
-                  {displayName}
+        {/* Top StevsMedia Ecosystem Card (NO Gmail/Password/Login Forms!) */}
+        <View style={styles.ecoHeroCard}>
+          <LinearGradient
+            colors={[hexToRgba(accentColor, ecoConnected ? 0.24 : 0.2), 'rgba(20,21,28,0.96)', '#121319']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={styles.ecoHeroTop}>
+            <View style={[styles.guestLogoCircle, ecoConnected && { borderColor: 'rgba(34,197,94,0.45)', backgroundColor: 'rgba(34,197,94,0.12)' }]}>
+              <AppIcon name={ecoConnected ? 'check' : 'devices'} size={22} color={ecoConnected ? '#22c55e' : '#ffffff'} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.guestHeroTitle}>{tMobile(appLanguage, 'ecosystemTitle')}</Text>
+              <Text style={styles.guestHeroSub}>{tMobile(appLanguage, 'ecosystemSub')}</Text>
+              <View style={styles.syncPillRow}>
+                <View style={[styles.syncDot, !ecoConnected && { backgroundColor: '#6b7280' }]} />
+                <Text style={[styles.syncPillText, !ecoConnected && { color: '#9ca3af' }]}>
+                  {ecoConnected
+                    ? `✓ ${tMobile(appLanguage, 'connectedBadge')}${ecoTgUser?.username ? ` · @${ecoTgUser.username}` : ''}`
+                    : 'Не подключено'}
                 </Text>
-                <Text numberOfLines={1} style={styles.heroEmail}>
-                  {localProfile.email}
-                </Text>
-                <View style={styles.syncPillRow}>
-                  <View style={styles.syncDot} />
-                  <Text style={styles.syncPillText}>Облако и Connect активны</Text>
-                </View>
               </View>
-              <AppIcon name="chevron-right" size={19} color="#9ca1ae" />
-            </Pressable>
+            </View>
+          </View>
 
-            <View style={styles.heroMetricsRow}>
-              <View style={styles.heroMetric}>
-                <Text style={styles.heroMetricNum}>{favorites.length}</Text>
-                <Text style={styles.heroMetricLbl}>Любимых</Text>
-              </View>
-              <View style={styles.heroMetricDiv} />
-              <View style={styles.heroMetric}>
-                <Text style={styles.heroMetricNum}>{playlists.length}</Text>
-                <Text style={styles.heroMetricLbl}>Плейлистов</Text>
-              </View>
-              <View style={styles.heroMetricDiv} />
-              <View style={styles.heroMetric}>
-                <Text style={styles.heroMetricNum}>{savedReleaseKeys.length}</Text>
-                <Text style={styles.heroMetricLbl}>Релизов</Text>
-              </View>
+          <View style={styles.ecoActionRow}>
+            {ecoConnected ? (
+              <>
+                <View style={styles.ecoConnectedBadge}>
+                  <Text style={styles.ecoConnectedBadgeText}>✓ {tMobile(appLanguage, 'connectedBadge')}</Text>
+                </View>
+                <Pressable
+                  onPress={() => void disconnectFromEcosystem()}
+                  style={({ pressed }) => [styles.ecoDisconnectBtn, pressed && styles.pressed]}
+                >
+                  <Text style={styles.ecoDisconnectText}>{tMobile(appLanguage, 'disconnectBtn')}</Text>
+                </Pressable>
+              </>
+            ) : (
               <Pressable
-                onPress={() => void signOutAccount()}
-                style={({ pressed }) => [styles.signOutPill, pressed && styles.pressed]}
+                onPress={() => void connectToEcosystem()}
+                style={({ pressed }) => [
+                  styles.guestHeroBtn,
+                  { flex: 1, backgroundColor: accentColor },
+                  pressed && styles.pressed,
+                ]}
               >
-                <Text style={styles.signOutPillText}>Выйти</Text>
-              </Pressable>
-            </View>
-          </View>
-        ) : (
-          <View style={styles.guestHeroCard}>
-            <LinearGradient
-              colors={[hexToRgba(accentColor, 0.28), '#16171f', '#111217']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={StyleSheet.absoluteFill}
-            />
-            <View style={styles.guestHeroRow}>
-              <View style={styles.guestLogoCircle}>
-                <SmLogoMark height={19} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.guestHeroTitle}>Единый аккаунт StevsMedia</Text>
-                <Text style={styles.guestHeroSub}>
-                  Синхронизация музыки, плейлистов и Connect между iPhone, Android, ПК, часами и
-                  Telegram
+                <Text style={[styles.guestHeroBtnText, { color: accentTextColor(accentColor) }]}>
+                  {tMobile(appLanguage, 'connectBtn')}
                 </Text>
-              </View>
-            </View>
-            <Pressable
-              onPress={() => setAddAccountModalOpen(true)}
-              style={({ pressed }) => [
-                styles.guestHeroBtn,
-                { backgroundColor: accentColor },
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={[styles.guestHeroBtnText, { color: accentTextColor(accentColor) }]}>
-                Войти или создать аккаунт
-              </Text>
-            </Pressable>
+              </Pressable>
+            )}
           </View>
-        )}
+        </View>
+
+        {/* Section 0: Язык (Spotify Searchable Plashka) */}
+        <Text style={styles.sectionHeader}>{tMobile(appLanguage, 'language').toUpperCase()}</Text>
+        <View style={styles.groupCard}>
+          <Pressable
+            onPress={() => {
+              setLangSearch('');
+              setLangModalOpen(true);
+            }}
+            style={({ pressed }) => [styles.groupRow, pressed && styles.rowPressed]}
+          >
+            <View style={[styles.rowIconBox, { backgroundColor: 'rgba(56,189,248,0.16)' }]}>
+              <AppIcon name="globe" size={18} color="#38bdf8" />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={styles.rowTitle}>{tMobile(appLanguage, 'language')}</Text>
+              <Text numberOfLines={1} style={styles.rowSub}>
+                {formatSpotifyLang(activeLangMeta)}
+              </Text>
+            </View>
+            <AppIcon name="chevron-right" size={18} color="#7c808e" />
+          </Pressable>
+        </View>
 
         {/* Section 1: Оформление */}
         <Text style={styles.sectionHeader}>ОФОРМЛЕНИЕ</Text>
@@ -340,14 +342,50 @@ export default function AccountScreen() {
         </View>
 
         {/* Section 2: Воспроизведение и экосистема */}
-        <Text style={styles.sectionHeader}>ВОСПРОИЗВЕДЕНИЕ И УСТРОЙСТВА</Text>
+        <Text style={styles.sectionHeader}>{tMobile(appLanguage, 'playbackDevices').toUpperCase()}</Text>
         <View style={styles.groupCard}>
+          <View style={styles.groupRow}>
+            <View style={[styles.rowIconBox, { backgroundColor: 'rgba(239,68,68,0.16)' }]}>
+              <AppIcon name="shield" size={18} color="#f87171" />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={styles.rowTitle}>{tMobile(appLanguage, 'explicit')}</Text>
+              <Text style={styles.rowSub}>{tMobile(appLanguage, 'explicitSub')}</Text>
+            </View>
+            <StevsSwitch
+              value={explicitEnabled}
+              onValueChange={setExplicitEnabled}
+              activeColor="#1ed760"
+              accessibilityLabel={tMobile(appLanguage, 'explicit')}
+            />
+          </View>
+
+          <View style={styles.rowDivider} />
+
+          <View style={styles.groupRow}>
+            <View style={[styles.rowIconBox, { backgroundColor: 'rgba(30,215,96,0.16)' }]}>
+              <AppIcon name="repeat" size={18} color="#1ed760" />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={styles.rowTitle}>{tMobile(appLanguage, 'autoplay')}</Text>
+              <Text style={styles.rowSub}>{tMobile(appLanguage, 'autoplaySub')}</Text>
+            </View>
+            <StevsSwitch
+              value={autoplaySimilar}
+              onValueChange={setAutoplaySimilar}
+              activeColor="#1ed760"
+              accessibilityLabel={tMobile(appLanguage, 'autoplay')}
+            />
+          </View>
+
+          <View style={styles.rowDivider} />
+
           <View style={styles.groupRow}>
             <View style={[styles.rowIconBox, { backgroundColor: hexToRgba(accentColor, 0.16) }]}>
               <AppIcon name="waveform" size={18} color={accentColor} />
             </View>
             <View style={styles.rowCopy}>
-              <Text style={styles.rowTitle}>Плавный переход</Text>
+              <Text style={styles.rowTitle}>{tMobile(appLanguage, 'crossfade')}</Text>
               <Text style={styles.rowSub}>
                 {crossfadeEnabled ? `Crossfade ${crossfadeSeconds} сек.` : 'Выключен'}
               </Text>
@@ -689,17 +727,69 @@ export default function AccountScreen() {
               <AppIcon name="megaphone" size={17} color="#e5e7eb" />
             </View>
             <View style={styles.rowCopy}>
-              <Text style={styles.rowTitle}>Что нового в StevsMedia v1.5.2</Text>
-              <Text style={styles.rowSub}>Новый дизайн, Apple Watch / Wear OS и синхронизация</Text>
+              <Text style={styles.rowTitle}>Что нового в StevsMedia v1.6.0</Text>
+              <Text style={styles.rowSub}>Экосистема, 57 языков, плейлисты и офлайн-доступ</Text>
             </View>
             <AppIcon name="chevron-right" size={18} color="#7c808e" />
           </Pressable>
         </View>
 
         <Text style={styles.footerCaption}>
-          StevsMedia Ecosystem v1.5.2 · iPhone · Android · Watch · macOS · Windows
+          StevsMedia Ecosystem v1.6.0 · iPhone · Android · Tablet · macOS · Windows
         </Text>
       </ScrollView>
+
+      {/* Spotify-style Language Plashka Modal */}
+      <Modal
+        visible={langModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setLangModalOpen(false)}
+      >
+        <View style={styles.langBackdrop}>
+          <View style={styles.langSheet}>
+            <View style={styles.langSheetHeader}>
+              <Text style={styles.langSheetTitle}>{tMobile(appLanguage, 'language')}</Text>
+              <Pressable onPress={() => setLangModalOpen(false)} style={styles.langCloseBtn}>
+                <AppIcon name="close" size={18} color="#ffffff" />
+              </Pressable>
+            </View>
+            <TextInput
+              value={langSearch}
+              onChangeText={setLangSearch}
+              placeholder={tMobile(appLanguage, 'languageSearch')}
+              placeholderTextColor="#6d7180"
+              style={styles.langSearchInput}
+              autoFocus
+            />
+            <ScrollView style={styles.langList} showsVerticalScrollIndicator={false}>
+              {filteredLanguages.map((item) => {
+                const active = item.code === activeLangMeta.code;
+                return (
+                  <Pressable
+                    key={item.code}
+                    onPress={() => {
+                      setAppLanguage(item.code);
+                      setLangModalOpen(false);
+                      showToast(formatSpotifyLang(item));
+                    }}
+                    style={({ pressed }) => [
+                      styles.langOptionRow,
+                      active && styles.langOptionActive,
+                      pressed && styles.rowPressed,
+                    ]}
+                  >
+                    <Text style={[styles.langOptionText, active && styles.langOptionTextActive]}>
+                      {formatSpotifyLang(item)}
+                    </Text>
+                    {active && <AppIcon name="check" size={18} color="#1ed760" />}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
@@ -744,8 +834,131 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   content: {
+    width: '100%',
+    maxWidth: 680,
+    alignSelf: 'center',
     paddingHorizontal: 16,
     paddingTop: 6,
+  },
+  ecoHeroCard: {
+    borderRadius: 20,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    padding: 16,
+    gap: 14,
+    marginBottom: 22,
+  },
+  ecoHeroTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 13,
+  },
+  ecoActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  ecoConnectedBadge: {
+    flex: 1,
+    height: 44,
+    borderRadius: 999,
+    backgroundColor: 'rgba(34,197,94,0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(34,197,94,0.42)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ecoConnectedBadgeText: {
+    color: '#4ade80',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  ecoDisconnectBtn: {
+    height: 44,
+    paddingHorizontal: 18,
+    borderRadius: 999,
+    backgroundColor: 'rgba(239,68,68,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(239,68,68,0.36)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ecoDisconnectText: {
+    color: '#fca5a5',
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  langBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.68)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 18,
+  },
+  langSheet: {
+    width: '100%',
+    maxWidth: 460,
+    maxHeight: '80%',
+    borderRadius: 22,
+    backgroundColor: '#161820',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    padding: 16,
+    gap: 10,
+  },
+  langSheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  langSheetTitle: {
+    color: '#ffffff',
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  langCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.09)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  langSearchInput: {
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: '#0d0e14',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    paddingHorizontal: 13,
+    color: '#ffffff',
+    fontSize: 14.5,
+  },
+  langList: {
+    maxHeight: 420,
+  },
+  langOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderRadius: 10,
+  },
+  langOptionActive: {
+    backgroundColor: 'rgba(30,144,255,0.2)',
+  },
+  langOptionText: {
+    color: '#e5e7eb',
+    fontSize: 14.5,
+    fontWeight: '600',
+    flex: 1,
+    marginRight: 8,
+  },
+  langOptionTextActive: {
+    color: '#ffffff',
+    fontWeight: '800',
   },
 
   /* Hero Account Card */

@@ -73,5 +73,11 @@ contextBridge.exposeInMainWorld('stevsmediaDesktop', {
   },
   startSupabaseOAuth(options) {
     return ipcRenderer.invoke('stevsmedia:supabase-oauth', options);
+  },
+  onEcoConnect(callback) {
+    if (typeof callback !== 'function') return () => {};
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('stevsmedia:eco-connect', handler);
+    return () => ipcRenderer.removeListener('stevsmedia:eco-connect', handler);
   }
 });

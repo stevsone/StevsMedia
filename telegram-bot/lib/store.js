@@ -120,6 +120,7 @@ export function getUser(tgId, tgUser = null) {
     if (!u.themePreset) u.themePreset = 'crimson';
     if (!u.themeMode || u.themeMode === 'midnight') u.themeMode = 'obsidian';
     if (!u.lang) u.lang = 'ru';
+    if (typeof u.ecoConnected !== 'boolean') u.ecoConnected = Boolean(u.cloud?.accessToken);
     if (!u.accentColor) u.accentColor = '#e11d48';
     if (typeof u.avatarDataUrl !== 'string') u.avatarDataUrl = '';
     if (!u.displayName) u.displayName = u.firstName || u.username || 'StevsMedia User';
@@ -167,39 +168,63 @@ export function updateUserProfile(tgId, patch = {}) {
   if (typeof patch.accentColor === 'string' && /^#[0-9a-f]{6}$/i.test(patch.accentColor)) {
     user.accentColor = patch.accentColor.toLowerCase();
   }
-  if (typeof patch.lang === 'string' && ['ru', 'en', 'zh', 'de', 'es', 'fr'].includes(patch.lang.toLowerCase())) {
-    user.lang = patch.lang.toLowerCase();
+  if (typeof patch.lang === 'string') {
+    const cleanLang = patch.lang.trim().toLowerCase();
+    if (/^[a-z]{2}(?:-[a-z0-9]{2,4})?$/.test(cleanLang)) {
+      user.lang = cleanLang;
+    }
+  }
+  if (typeof patch.ecoConnected === 'boolean') {
+    user.ecoConnected = patch.ecoConnected;
   }
   scheduleSave();
   return user;
 }
 
 export function setUserLang(tgId, lang) {
-  const clean = String(lang || 'ru').toLowerCase().slice(0, 2);
-  if (!['ru', 'en', 'zh', 'de', 'es', 'fr'].includes(clean)) return 'ru';
+  const clean = String(lang || 'ru').trim().toLowerCase();
+  if (!/^[a-z]{2}(?:-[a-z0-9]{2,4})?$/.test(clean)) return 'ru';
   const user = getUser(tgId);
   user.lang = clean;
   scheduleSave();
   return clean;
 }
 
-// 1-Click Deep-Link Connect Tokens (Desktop/Web -> t.me/StevsMedia_bot?start=connect_<token>)
+// 1-Click Deep-Link & Ecosystem Handshake Tokens (Desktop/Web/Mobile/Telegram)
 export function createConnectToken(payload = {}) {
   pruneExpiredLinkCodes();
   const token = crypto.randomBytes(16).toString('hex');
   const expiresAt = Date.now() + 10 * 60 * 1000;
   db.connectTokens[token] = {
     token,
+    tgId: payload.tgId ? String(payload.tgId) : '',
     userId: String(payload.userId || ''),
     email: String(payload.email || ''),
+    platform: String(payload.platform || ''),
+    deviceLabel: String(payload.deviceLabel || ''),
     supabaseSession: payload.supabaseSession || null,
     status: 'pending',
-    tgUser: null,
+    tgUser: payload.tgUser || null,
     createdAt: Date.now(),
     expiresAt,
   };
   scheduleSave();
   return { token, expiresAt };
+}
+
+export function completeEcosystemToken(token, patch = {}) {
+  const rec = getConnectToken(token);
+  if (!rec) return null;
+  rec.status = 'linked';
+  if (patch.tgUser) rec.tgUser = patch.tgUser;
+  if (patch.tgId) rec.tgId = String(patch.tgId);
+  if (patch.userId) rec.userId = String(patch.userId);
+  if (patch.email) rec.email = String(patch.email);
+  if (patch.deviceLabel) rec.deviceLabel = String(patch.deviceLabel);
+  if (patch.supabaseSession) rec.supabaseSession = patch.supabaseSession;
+  rec.linkedAt = Date.now();
+  scheduleSave();
+  return rec;
 }
 
 export function getConnectToken(token) {
@@ -543,6 +568,32 @@ export function addTrackToUserPlaylist(tgId, playlistId, track) {
   });
   scheduleSave();
   return { ok: true, duplicate: false, playlist: pl };
+}
+
+export function renameUserPlaylist(tgId, playlistId, newName) {
+  const user = getUser(tgId);
+  const pl = user.playlists.find((p) => p.id === playlistId);
+  const clean = String(newName || '').trim().slice(0, 64);
+  if (!pl || !clean) return null;
+  pl.name = clean;
+  scheduleSave();
+  return pl;
+}
+
+export function removeTrackFromUserPlaylist(tgId, playlistId, trackId) {
+  const user = getUser(tgId);
+  const pl = user.playlists.find((p) => p.id === playlistId);
+  if (!pl) return { ok: false, reason: 'not_found' };
+  const target = String(trackId || '').trim();
+  const before = (pl.tracks || []).length;
+  pl.tracks = (pl.tracks || []).filter(
+    (t) => String(t.id || '') !== target && String(t.catalogId || '') !== target
+  );
+  if (pl.tracks.length !== before) {
+    scheduleSave();
+    return { ok: true, removed: true, playlist: pl };
+  }
+  return { ok: true, removed: false, playlist: pl };
 }
 
 export function deleteUserPlaylist(tgId, playlistId) {

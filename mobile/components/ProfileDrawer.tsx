@@ -475,7 +475,7 @@ export function ProfileDrawer() {
             <View style={styles.sheetHandle} />
             <View style={styles.sheetHeader}>
               <View>
-                <Text style={[styles.sheetEyebrow, { color: accentColor }]}>ВЕРСИЯ 1.5.2 · ОБНОВЛЕНИЕ</Text>
+                <Text style={[styles.sheetEyebrow, { color: accentColor }]}>ВЕРСИЯ 1.6.0 · ОБНОВЛЕНИЕ</Text>
                 <Text style={styles.sheetTitle}>Обновления StevsMedia</Text>
               </View>
               <Pressable onPress={() => setUpdatesModalOpen(false)} style={styles.closeBtn}>
@@ -484,6 +484,15 @@ export function ProfileDrawer() {
             </View>
             <ScrollView showsVerticalScrollIndicator={false}>
               <View style={styles.updateCard}>
+                <Text style={styles.updateCardTitle}>StevsMedia v1.6.0 — Экосистема, плейлисты и 57 языков</Text>
+                <Text style={styles.updateCardBody}>
+                  • Единое подключение Экосистемы StevsMedia между телефоном, macOS, Windows, сайтом и Telegram Mini App.{'\n'}
+                  • Полное управление плейлистами (синхронизация с ботом, переименование, редактирование, удаление) и кнопка «Скачать» для офлайн во всех плейлистах.{'\n'}
+                  • Панель выбора из 57 языков в стиле Spotify, переключатель Explicit Content и «Музыка нон-стоп».{'\n'}
+                  • Пустые «Любимые треки» больше не отображаются до добавления первого трека.
+                </Text>
+              </View>
+              <View style={[styles.updateCard, { marginTop: 10, opacity: 0.9 }]}>
                 <Text style={styles.updateCardTitle}>StevsMedia v1.5.2 — Редизайн iPhone/Android и Умные часы</Text>
                 <Text style={styles.updateCardBody}>
                   • Новый экран Настроек в стиле Obsidian Glass с фирменными глянцевыми переключателями и цветными орбами акцента.{'\n'}

@@ -14,6 +14,7 @@ import {
   addTrackToUserPlaylist,
   approveQrLoginSession,
   completeConnectToken,
+  completeEcosystemToken,
   computeListeningChart30d,
   computeYearWrapped,
   consumeLinkCode,
@@ -36,6 +37,8 @@ import {
   recordDownload,
   recordUserPlay,
   recordUserSearch,
+  removeTrackFromUserPlaylist,
+  renameUserPlaylist,
   scheduleSave,
   setCachedFileId,
   setPending,
@@ -153,6 +156,69 @@ function checkCooldown(map, key, ms = 2400) {
   return true;
 }
 
+const ECO_DEVICE_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+function createEcoDeviceToken(tgId, rec) {
+  if (!tgId || !rec?.token || !config.botToken) return '';
+  if (!rec.deviceTokenExpiresAt) {
+    rec.deviceTokenExpiresAt = Date.now() + ECO_DEVICE_TOKEN_TTL_MS;
+    scheduleSave();
+  }
+  const payload = Buffer.from(JSON.stringify({
+    sub: String(tgId),
+    sid: crypto.createHash('sha256').update(String(rec.token)).digest('hex').slice(0, 20),
+    exp: Number(rec.deviceTokenExpiresAt),
+    ver: Number(getUser(tgId).ecoTokenVersion || 0),
+  })).toString('base64url');
+  const signature = crypto.createHmac('sha256', config.botToken).update(payload).digest('base64url');
+  return `${payload}.${signature}`;
+}
+
+function verifyEcoDeviceToken(token) {
+  const [payload, signature, extra] = String(token || '').split('.');
+  if (!payload || !signature || extra || !config.botToken) return null;
+  const expected = crypto.createHmac('sha256', config.botToken).update(payload).digest();
+  let actual;
+  try { actual = Buffer.from(signature, 'base64url'); } catch { return null; }
+  if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null;
+  try {
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!data?.sub || Number(data.exp) <= Date.now()) return null;
+    if (Number(data.ver) !== Number(getUser(data.sub).ecoTokenVersion || 0)) return null;
+    return { tgId: String(data.sub) };
+  } catch { return null; }
+}
+
+async function resolveEcoApiUser(req, query = null) {
+  const initHeader = req.headers['x-telegram-init-data'] || '';
+  if (initHeader) {
+    const verified = verifyTelegramInitData(initHeader, config.botToken);
+    if (!verified?.user?.id) return { error: 'Не удалось подтвердить Telegram.', status: 401 };
+    const user = getUser(verified.user.id, verified.user);
+    return query && ((query.tgId && String(query.tgId) !== user.id) || (query.userId && String(user.cloud?.userId || '') !== String(query.userId)))
+      ? { error: 'Запрошен другой аккаунт.', status: 403 }
+      : { user };
+  }
+  const auth = String(req.headers.authorization || '').match(/^Bearer\s+(.+)$/i)?.[1]?.trim() || '';
+  const device = verifyEcoDeviceToken(auth);
+  if (device) {
+    const user = getUser(device.tgId);
+    return query && ((query.tgId && String(query.tgId) !== user.id) || (query.userId && String(user.cloud?.userId || '') !== String(query.userId)))
+      ? { error: 'Запрошен другой аккаунт.', status: 403 }
+      : { user };
+  }
+  if (auth) {
+    const checkRes = await fetch(`${config.supabaseUrl}/auth/v1/user`, {
+      headers: { apikey: config.supabaseAnonKey, Authorization: `Bearer ${auth}` },
+    });
+    if (!checkRes.ok) return { error: 'Сессия аккаунта истекла. Войди снова.', status: 401 };
+    const sbUser = await checkRes.json().catch(() => null);
+    if (!sbUser?.id) return { error: 'Не удалось подтвердить аккаунт.', status: 401 };
+    if (query?.userId && String(query.userId) !== String(sbUser.id)) return { error: 'Запрошен другой аккаунт.', status: 403 };
+    return { user: findUserByCloudUserId(sbUser.id) };
+  }
+  return { error: 'Подтверди аккаунт для синхронизации.', status: 401 };
+}
+
 // ---------------------------------------------------------------------------
 // Live WebApp URL & Auto-Reconnecting HTTPS Tunnel (Pinggy port-443 -> Cloudflared fallback)
 // ---------------------------------------------------------------------------
@@ -168,7 +234,7 @@ fs.mkdirSync(AVATAR_CACHE_DIR, { recursive: true });
 
 function buildWebAppUrl(params = {}) {
   const u = new URL(config.webappUrl);
-  u.searchParams.set('v', '181');
+  u.searchParams.set('v', '183');
   if (liveApiUrl) u.searchParams.set('api', liveApiUrl);
   u.searchParams.set('bot', config.botUsername);
   for (const [k, v] of Object.entries(params)) {
@@ -475,7 +541,13 @@ function mapTelegramBotPlaylists(user) {
         artist: track.artist || 'Telegram',
         duration: Number(track.duration) || 0,
         cover: track.thumbUrl || track.cover || '',
+        thumbUrl: track.thumbUrl || track.cover || '',
+        url: track.url || '',
+        source: track.source || 'telegram',
+        audioId: track.audioId || '',
         src: audioUrl,
+        streamPath: track.audioId && getPlayableAudioPath(track.audioId) ? `/api/audio/${track.audioId}` : '',
+        streamUrl: audioUrl,
         skipAutoVersions: true,
       };
     });
@@ -519,6 +591,8 @@ async function syncTelegramFavoriteToCloud(tgId, track, saved) {
       telegramOwnerUserId: user.cloud.userId,
       telegramDownloads: (user.telegramDownloads || []).slice(0, 150).map((item) => decorateDownloadItem(item, liveApiUrl)),
       botApiUrl: liveApiUrl || existingMeta.botApiUrl || '',
+      ecoConnected: typeof user.ecoConnected === 'boolean' ? user.ecoConnected : Boolean(user.cloud?.accessToken),
+      appLanguage: user.lang || existingMeta.appLanguage || 'ru',
     };
     const regularPlaylists = (remote.playlists || []).filter((playlist) => playlist?.source !== 'telegram-bot');
     const result = await pushCloudLibrary(
@@ -565,6 +639,8 @@ async function syncTelegramDownloadsToCloud(tgId) {
       // Sync Telegram downloads for the optional "Скачанное в Telegram" card in Home ("Только для тебя") + Mini App
       telegramDownloads: (user.telegramDownloads || []).slice(0, 150).map((d) => decorateDownloadItem(d, liveApiUrl)),
       botApiUrl: liveApiUrl || existingMeta.botApiUrl || '',
+      ecoConnected: typeof user.ecoConnected === 'boolean' ? user.ecoConnected : Boolean(user.cloud?.accessToken),
+      appLanguage: user.lang || existingMeta.appLanguage || 'ru',
       profileAvatar: user.avatarDataUrl || existingMeta.profileAvatar || '',
       profileDisplayName: user.displayName || existingMeta.profileDisplayName || '',
       accentColor: user.accentColor || existingMeta.accentColor || '#e11d48',
@@ -2203,7 +2279,7 @@ function sendJson(res, status, obj) {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'Content-Type, X-Telegram-Init-Data',
-    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
   });
   res.end(JSON.stringify(obj));
 }
@@ -2253,7 +2329,7 @@ function startApiServer() {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Headers': 'Content-Type, X-Telegram-Init-Data',
-        'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+        'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
       });
       res.end();
       return;
@@ -2447,6 +2523,227 @@ function startApiServer() {
         telegramDownloads: (user.telegramDownloads || []).map((d) => decorateDownloadItem(d, publicBase)),
         playlists: user.playlists || [],
       });
+    }
+
+    // Unified Ecosystem Handshake (Phone <-> Desktop App <-> Website <-> Telegram Mini App)
+    if (u.pathname === '/api/ecosystem/start' && req.method === 'POST') {
+      if (!checkRateLimit(clientIp, 'eco_start', 25, 300000)) {
+        return sendJson(res, 429, { ok: false, error: 'Слишком много запросов. Подожди минуту.' });
+      }
+      try {
+        const body = await readJsonBody(req);
+        const initHeader = req.headers['x-telegram-init-data'] || '';
+        const verifiedInit = initHeader ? verifyTelegramInitData(initHeader, config.botToken) : null;
+        if (initHeader && !verifiedInit) return sendJson(res, 401, { ok: false, error: 'Не удалось подтвердить Telegram.' });
+        const rawAccess = String(body.accessToken || body.supabaseSession?.accessToken || body.supabaseSession?.access_token || '').trim();
+        let verifiedSbUser = null;
+        if (rawAccess) {
+          const checkRes = await fetch(`${config.supabaseUrl}/auth/v1/user`, {
+            headers: { apikey: config.supabaseAnonKey, Authorization: `Bearer ${rawAccess}` },
+          });
+          if (!checkRes.ok) return sendJson(res, 401, { ok: false, error: 'Сессия аккаунта истекла. Войди снова.' });
+          verifiedSbUser = await checkRes.json().catch(() => null);
+          if (!verifiedSbUser?.id) return sendJson(res, 401, { ok: false, error: 'Не удалось подтвердить аккаунт.' });
+          const claimedUserId = String(body.userId || body.supabaseSession?.userId || '').trim();
+          if (claimedUserId && claimedUserId !== String(verifiedSbUser.id)) {
+            return sendJson(res, 403, { ok: false, error: 'Аккаунт не совпадает с активной сессией.' });
+          }
+        }
+        const tgUserObj = verifiedInit?.user ? {
+          id: String(verifiedInit.user.id),
+          username: verifiedInit.user.username || '',
+          firstName: verifiedInit.user.first_name || '',
+        } : null;
+
+        // If Telegram user already has a linked cloud session and only toggled reconnect, mark ecoConnected immediately!
+        if (verifiedInit?.user?.id) {
+          const existingUser = getUser(verifiedInit.user.id, verifiedInit.user);
+          if (existingUser.cloud?.accessToken && existingUser.cloud?.userId && body.quickReconnect !== false) {
+            existingUser.ecoConnected = true;
+            scheduleSave();
+            void syncTelegramDownloadsToCloud(existingUser.id).catch(() => {});
+            notifyUserLibraryUpdated(existingUser.id);
+          }
+        }
+
+        const { token, expiresAt } = createConnectToken({
+          tgId: verifiedInit?.user?.id ? String(verifiedInit.user.id) : '',
+          tgUser: tgUserObj,
+          userId: verifiedSbUser?.id || '',
+          email: verifiedSbUser?.email || '',
+          platform: body.platform || '',
+          deviceLabel: body.deviceLabel || '',
+          supabaseSession: verifiedSbUser && rawAccess ? {
+            email: verifiedSbUser.email || '',
+            userId: verifiedSbUser.id,
+            accessToken: rawAccess,
+            refreshToken: String(body.supabaseSession?.refreshToken || body.supabaseSession?.refresh_token || ''),
+            expiresAt: Number(body.supabaseSession?.expiresAt || body.supabaseSession?.expires_at) || Math.floor(Date.now() / 1000) + 3500,
+          } : null,
+        });
+        const apiForEco = liveApiUrl || publicBase;
+        const baseWeb = config.webappUrl.replace(/\/tg\/?.*$/, '/');
+        return sendJson(res, 200, {
+          ok: true,
+          token,
+          expiresAt,
+          apiUrl: apiForEco,
+          webUrl: `${baseWeb}?eco_connect=${encodeURIComponent(token)}&api=${encodeURIComponent(apiForEco)}`,
+          mobileWebUrl: `${config.platformMobileUrl}?eco_connect=${encodeURIComponent(token)}&api=${encodeURIComponent(apiForEco)}`,
+          mobileDeepLink: `stevsmedia://eco-connect?token=${encodeURIComponent(token)}&api=${encodeURIComponent(apiForEco)}`,
+          desktopDeepLink: `stevsmedia://eco-connect?token=${encodeURIComponent(token)}&api=${encodeURIComponent(apiForEco)}`,
+          botDeepLink: `https://t.me/${config.botUsername}?start=connect_${token}`,
+        });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (u.pathname === '/api/ecosystem/complete' && req.method === 'POST') {
+      if (!checkRateLimit(clientIp, 'eco_complete', 25, 300000)) {
+        return sendJson(res, 429, { ok: false, error: 'Слишком много запросов.' });
+      }
+      try {
+        const body = await readJsonBody(req);
+        const token = String(body.token || '').trim();
+        const rec = token ? getConnectToken(token) : null;
+        if (!rec) return sendJson(res, 404, { ok: false, error: 'Ссылка подключения истекла. Создай новую.' });
+        const initHeader = req.headers['x-telegram-init-data'] || '';
+        const verifiedInit = initHeader ? verifyTelegramInitData(initHeader, config.botToken) : null;
+        if (initHeader && !verifiedInit) return sendJson(res, 401, { ok: false, error: 'Не удалось подтвердить Telegram.' });
+
+        let verifiedSbUser = null;
+        const rawAccess = String(body.accessToken || body.supabaseSession?.accessToken || body.supabaseSession?.access_token || '').trim();
+        if (rawAccess) {
+          const checkRes = await fetch(`${config.supabaseUrl}/auth/v1/user`, {
+            headers: { apikey: config.supabaseAnonKey, Authorization: `Bearer ${rawAccess}` },
+          });
+          if (!checkRes.ok) return sendJson(res, 401, { ok: false, error: 'Сессия аккаунта истекла. Войди снова.' });
+          const parsed = await checkRes.json().catch(() => null);
+          if (parsed?.id) verifiedSbUser = parsed;
+          else return sendJson(res, 401, { ok: false, error: 'Не удалось подтвердить аккаунт.' });
+        }
+
+        const verifiedTgId = String(verifiedInit?.user?.id || '').trim();
+        const recordedTgId = String(rec.tgId || rec.tgUser?.id || '').trim();
+        if (verifiedTgId && recordedTgId && verifiedTgId !== recordedTgId) {
+          return sendJson(res, 403, { ok: false, error: 'Telegram-аккаунт не совпадает с подключаемым.' });
+        }
+        if (rec.status !== 'linked' && !verifiedTgId) {
+          return sendJson(res, 409, { ok: false, error: 'Сначала подтверди подключение в Telegram.' });
+        }
+        if (verifiedSbUser?.id && rec.userId && String(verifiedSbUser.id) !== String(rec.userId)) {
+          return sendJson(res, 403, { ok: false, error: 'Аккаунт не совпадает с тем, который начал подключение.' });
+        }
+        const targetTgId = verifiedTgId || recordedTgId;
+        let targetUser = targetTgId ? getUser(targetTgId, verifiedInit?.user || rec?.tgUser || null) : null;
+        if (!targetUser && verifiedSbUser?.id) {
+          targetUser = findUserByCloudUserId(verifiedSbUser.id);
+        }
+        if (!targetUser) return sendJson(res, 403, { ok: false, error: 'Подтверждённый Telegram-аккаунт не найден.' });
+        if (verifiedSbUser?.id && targetUser.cloud?.userId && String(targetUser.cloud.userId) !== String(verifiedSbUser.id)) {
+          return sendJson(res, 409, { ok: false, error: 'Этот Telegram уже связан с другим аккаунтом.' });
+        }
+
+        if (targetUser) {
+          if (verifiedSbUser?.id && rawAccess) {
+            targetUser.cloud = {
+              email: String(verifiedSbUser.email || body.email || ''),
+              userId: String(verifiedSbUser.id),
+              accessToken: rawAccess,
+              refreshToken: String(body.refreshToken || body.supabaseSession?.refreshToken || body.supabaseSession?.refresh_token || ''),
+              expiresAt: Number(body.expiresAt || body.supabaseSession?.expiresAt || body.supabaseSession?.expires_at) || Math.floor(Date.now() / 1000) + 3500,
+            };
+          }
+          targetUser.ecoConnected = true;
+          scheduleSave();
+          if (targetUser.cloud?.accessToken) {
+            await syncUserCloud(targetUser.id, targetUser.id, true).catch(() => {});
+            await syncTelegramDownloadsToCloud(targetUser.id).catch(() => {});
+          }
+          notifyUserLibraryUpdated(targetUser.id);
+          for (const k of getAccountKeysForUser(targetUser)) {
+            broadcastEvent(k, 'ecosystem_updated', {
+              ecoConnected: true,
+              deviceLabel: String(body.deviceLabel || ''),
+              email: targetUser.cloud?.email || '',
+              ts: Date.now(),
+            });
+          }
+        }
+
+        if (rec) {
+          completeEcosystemToken(token, {
+            tgUser: targetUser ? { id: targetUser.id, username: targetUser.username || '', firstName: targetUser.firstName || '' } : rec.tgUser,
+            tgId: targetUser?.id || rec.tgId,
+            userId: verifiedSbUser?.id || targetUser?.cloud?.userId || rec.userId,
+            email: verifiedSbUser?.email || targetUser?.cloud?.email || body.email || rec.email,
+            deviceLabel: body.deviceLabel || '',
+            supabaseSession: targetUser?.cloud || null,
+          });
+        }
+
+        return sendJson(res, 200, {
+          ok: true,
+          ecoConnected: true,
+          linked: Boolean(targetUser?.cloud?.email || verifiedSbUser?.email),
+          cloudEmail: targetUser?.cloud?.email || verifiedSbUser?.email || null,
+          deviceToken: createEcoDeviceToken(targetUser.id, rec),
+          deviceTokenExpiresAt: Number(rec.deviceTokenExpiresAt),
+          telegramUser: targetUser ? { id: targetUser.id, username: targetUser.username || '', firstName: targetUser.firstName || '' } : null,
+          apiUrl: liveApiUrl || publicBase,
+          telegramDownloads: targetUser ? (targetUser.telegramDownloads || []).map((d) => decorateDownloadItem(d, publicBase)) : [],
+          playlists: targetUser ? (targetUser.playlists || []) : [],
+        });
+      } catch (err) {
+        return sendJson(res, 500, { ok: false, error: err.message });
+      }
+    }
+
+    if (u.pathname === '/api/ecosystem/status' && req.method === 'GET') {
+      const tok = String(u.searchParams.get('token') || '').trim();
+      const rec = tok ? getConnectToken(tok) : null;
+      if (!rec) return sendJson(res, 200, { ok: true, status: 'expired', ecoConnected: false });
+      const linkedTgId = String(rec.tgId || rec.tgUser?.id || '');
+      const user = linkedTgId ? getUser(linkedTgId) : (rec.userId ? findUserByCloudUserId(rec.userId) : null);
+      const isLinked = rec.status === 'linked';
+      return sendJson(res, 200, {
+        ok: true,
+        status: rec.status,
+        ecoConnected: isLinked && (user ? user.ecoConnected !== false : true),
+        deviceToken: isLinked && user ? createEcoDeviceToken(user.id, rec) : '',
+        deviceTokenExpiresAt: isLinked && user ? Number(rec.deviceTokenExpiresAt || 0) : 0,
+        cloudEmail: rec.email || user?.cloud?.email || null,
+        telegramUser: rec.tgUser || (user ? { id: user.id, username: user.username || '', firstName: user.firstName || '' } : null),
+        deviceLabel: rec.deviceLabel || '',
+        apiUrl: liveApiUrl || publicBase,
+        telegramDownloads: isLinked && user ? (user.telegramDownloads || []).map((d) => decorateDownloadItem(d, publicBase)) : [],
+        playlists: isLinked && user ? (user.playlists || []) : [],
+      });
+    }
+
+    if (u.pathname === '/api/ecosystem/disconnect' && req.method === 'POST') {
+      try {
+        await readJsonBody(req);
+        const resolved = await resolveEcoApiUser(req);
+        if (resolved.error) return sendJson(res, resolved.status || 401, { ok: false, error: resolved.error });
+        const user = resolved.user;
+        if (!user) return sendJson(res, 404, { ok: false, error: 'Подключённый Telegram-аккаунт не найден.' });
+        if (user) {
+          user.ecoConnected = false;
+          user.ecoTokenVersion = Number(user.ecoTokenVersion || 0) + 1;
+          scheduleSave();
+          if (user.cloud?.accessToken) {
+            await syncTelegramDownloadsToCloud(user.id).catch(() => {});
+          }
+          for (const k of getAccountKeysForUser(user)) {
+            broadcastEvent(k, 'ecosystem_updated', { ecoConnected: false, ts: Date.now() });
+          }
+        }
+        return sendJson(res, 200, { ok: true, ecoConnected: false });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
     }
 
     // Complete browser OAuth -> return session immediately into Telegram Mini App WebView!
@@ -2667,9 +2964,14 @@ function startApiServer() {
     if (u.pathname === '/api/linked-downloads' && req.method === 'GET') {
       const userId = u.searchParams.get('userId') || '';
       const tgIdParam = u.searchParams.get('tgId') || '';
-      const user = userId ? findUserByCloudUserId(userId) : tgIdParam ? getUser(tgIdParam) : null;
+      const resolved = await resolveEcoApiUser(req, { userId, tgId: tgIdParam });
+      if (resolved.error) return sendJson(res, resolved.status || 401, { ok: false, error: resolved.error });
+      const user = resolved.user;
       if (!user) {
         return sendJson(res, 200, { ok: true, linked: false, telegramDownloads: [], playlists: [] });
+      }
+      if (user.ecoConnected === false) {
+        return sendJson(res, 200, { ok: true, linked: false, ecoConnected: false, telegramDownloads: [], playlists: [] });
       }
       return sendJson(res, 200, {
         ok: true,
@@ -2740,11 +3042,18 @@ function startApiServer() {
     // Authenticated Mini App actions -> verified by Telegram initData HMAC-SHA256
     const initData = req.headers['x-telegram-init-data'] || '';
     const verified = verifyTelegramInitData(initData, config.botToken);
+    let tgUser = verified?.user || null;
+    let tgId = tgUser?.id || 0;
     if (!verified) {
-      return sendJson(res, 401, { ok: false, error: 'Открой приложение из чата @StevsMedia_bot.' });
+      // Native/PWA clients can manage the same library with the short-lived
+      // ecosystem device credential, while Telegram WebApps use initData.
+      const resolved = await resolveEcoApiUser(req, { tgId: u.searchParams.get('tgId') || '' });
+      if (resolved.error || !resolved.user) {
+        return sendJson(res, resolved.status || 401, { ok: false, error: resolved.error || 'Открой приложение из чата @StevsMedia_bot.' });
+      }
+      tgId = Number(resolved.user.id);
+      tgUser = { id: tgId, username: resolved.user.username || '', first_name: resolved.user.firstName || '' };
     }
-    const tgUser = verified.user;
-    const tgId = tgUser.id;
 
     try {
       if ((u.pathname === '/api/me' || u.pathname === '/api/downloads') && req.method === 'GET') {
@@ -2781,6 +3090,7 @@ function startApiServer() {
             accentColor: user.accentColor || '#e11d48',
             interests: user.interests || ['Phonk', 'Slowed', 'Remix', 'Drift'],
           },
+          ecoConnected: typeof user.ecoConnected === 'boolean' ? user.ecoConnected : Boolean(user.cloud?.accessToken),
           accountKeys: getAccountKeysForUser(user),
           linkedEmail: user.cloud?.email || null,
           linkedUserId: user.cloud?.userId || null,
@@ -2789,7 +3099,10 @@ function startApiServer() {
           miniFavorites: (user.miniFavorites || []).map((d) => decorateDownloadItem(d, publicBase)),
           recentPlayed: (user.recentPlayed || []).map((d) => decorateDownloadItem(d, publicBase)),
           telegramDownloads: (user.telegramDownloads || []).map((d) => decorateDownloadItem(d, publicBase)),
-          playlists: user.playlists || [],
+          playlists: (user.playlists || []).map((pl) => ({
+            ...pl,
+            tracks: (pl.tracks || []).map((t) => decorateDownloadItem(t, publicBase) || t),
+          })),
           cloudFavorites: user.cloudFavorites || [],
           cloudPlaylists: user.cloudPlaylists || [],
           stats30d: computeListeningChart30d(tgId),
@@ -3041,9 +3354,13 @@ function startApiServer() {
         const user = getUser(tgId, tgUser);
         return sendJson(res, 200, {
           ok: true,
-          playlists: user.playlists || [],
+          playlists: (user.playlists || []).map((pl) => ({
+            ...pl,
+            tracks: (pl.tracks || []).map((t) => decorateDownloadItem(t, publicBase) || t),
+          })),
           telegramDownloads: (user.telegramDownloads || []).map((d) => decorateDownloadItem(d, publicBase)),
           cloudEmail: user.cloud?.email || null,
+          ecoConnected: typeof user.ecoConnected === 'boolean' ? user.ecoConnected : Boolean(user.cloud?.accessToken),
           cloudFavorites: user.cloudFavorites || [],
           cloudPlaylists: user.cloudPlaylists || [],
         });
@@ -3053,6 +3370,16 @@ function startApiServer() {
         const body = await readJsonBody(req);
         const pl = createUserPlaylist(tgId, body.name, body.tracks || []);
         if (!pl) return sendJson(res, 400, { ok: false, error: 'Укажи название плейлиста.' });
+        notifyUserLibraryUpdated(tgId);
+        void syncTelegramDownloadsToCloud(tgId);
+        return sendJson(res, 200, { ok: true, playlist: pl });
+      }
+
+      if ((u.pathname === '/api/playlists/rename' && req.method === 'POST') || (u.pathname === '/api/playlists' && req.method === 'PATCH')) {
+        const body = await readJsonBody(req);
+        const pl = renameUserPlaylist(tgId, body.playlistId || body.id, body.name);
+        if (!pl) return sendJson(res, 404, { ok: false, error: 'Плейлист не найден или пустое название.' });
+        notifyUserLibraryUpdated(tgId);
         void syncTelegramDownloadsToCloud(tgId);
         return sendJson(res, 200, { ok: true, playlist: pl });
       }
@@ -3061,8 +3388,18 @@ function startApiServer() {
         const body = await readJsonBody(req);
         const resAdd = addTrackToUserPlaylist(tgId, body.playlistId, body.track || {});
         if (!resAdd.ok) return sendJson(res, 404, { ok: false, error: 'Плейлист не найден.' });
+        notifyUserLibraryUpdated(tgId);
         void syncTelegramDownloadsToCloud(tgId);
         return sendJson(res, 200, resAdd);
+      }
+
+      if (u.pathname === '/api/playlists/remove-track' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const resRem = removeTrackFromUserPlaylist(tgId, body.playlistId, body.trackId || body.id);
+        if (!resRem.ok) return sendJson(res, 404, { ok: false, error: 'Плейлист не найден.' });
+        notifyUserLibraryUpdated(tgId);
+        void syncTelegramDownloadsToCloud(tgId);
+        return sendJson(res, 200, resRem);
       }
 
       if (u.pathname === '/api/playlists/send' && req.method === 'POST') {
@@ -3077,6 +3414,7 @@ function startApiServer() {
       if (u.pathname === '/api/playlists' && req.method === 'DELETE') {
         const plId = u.searchParams.get('id') || '';
         const deleted = deleteUserPlaylist(tgId, plId);
+        notifyUserLibraryUpdated(tgId);
         void syncTelegramDownloadsToCloud(tgId);
         return sendJson(res, 200, { ok: deleted });
       }

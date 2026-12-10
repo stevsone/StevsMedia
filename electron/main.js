@@ -41,7 +41,7 @@ const DESKTOP_CSP = [
   "img-src 'self' data: blob: http://127.0.0.1:4380 https:",
   "media-src 'self' blob: data: http://127.0.0.1:4380 https:",
   "font-src 'self' data:",
-  "connect-src 'self' http://127.0.0.1:4380 https://jscitftgeeghztswzbfg.supabase.co wss://jscitftgeeghztswzbfg.supabase.co https://api.github.com https://*.trycloudflare.com https://*.pinggy-free.link https://*.pinggy.net https://*.pinggy.link https://*.onrender.com https://*.koyeb.app https://*.fly.dev",
+  "connect-src 'self' http://127.0.0.1:4380 http://127.0.0.1:4389 https://jscitftgeeghztswzbfg.supabase.co wss://jscitftgeeghztswzbfg.supabase.co https://api.github.com https://*.trycloudflare.com https://*.pinggy-free.link https://*.pinggy.net https://*.pinggy.link https://*.onrender.com https://*.koyeb.app https://*.fly.dev",
   "object-src 'none'",
   "base-uri 'self'",
   "frame-ancestors 'none'",
@@ -636,6 +636,13 @@ function createWindow() {
   });
 
   mainWindow.loadFile(indexHtmlPath);
+  mainWindow.webContents.on('did-finish-load', () => {
+    if (pendingEcoConnectPayload && mainWindow && !mainWindow.isDestroyed()) {
+      const p = pendingEcoConnectPayload;
+      pendingEcoConnectPayload = null;
+      mainWindow.webContents.send('stevsmedia:eco-connect', p);
+    }
+  });
   mainWindow.on('resize', saveGeometry);
   mainWindow.on('move', saveGeometry);
   mainWindow.on('enter-full-screen', () => {
@@ -1258,11 +1265,106 @@ ipcMain.on('stevsmedia:focus-main', event => {
   focusMainWindow();
 });
 
+let ecoBridgeServer = null;
+let pendingEcoConnectPayload = null;
+
+function dispatchEcoConnectToWindow(payload) {
+  if (!payload || !payload.token) return;
+  focusMainWindow();
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isLoading()) {
+    mainWindow.webContents.send('stevsmedia:eco-connect', payload);
+  } else {
+    pendingEcoConnectPayload = payload;
+  }
+}
+
+function handleEcoProtocolUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || ''));
+    if (u.protocol !== 'stevsmedia:') return;
+    if (u.hostname === 'eco-connect' || u.pathname.includes('eco-connect')) {
+      const token = u.searchParams.get('token') || u.searchParams.get('eco_connect') || '';
+      const apiBase = u.searchParams.get('api') || '';
+      if (token) dispatchEcoConnectToWindow({ token, apiBase });
+    }
+  } catch {}
+}
+
+function startDesktopEcoBridge() {
+  if (ecoBridgeServer) return;
+  try {
+    ecoBridgeServer = http.createServer((req, res) => {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      res.setHeader('Access-Control-Allow-Private-Network', 'true');
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+      if (req.method === 'GET' && (req.url === '/ping' || req.url?.startsWith('/ping?'))) {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: true, app: 'StevsMedia', version: app.getVersion(), platform: process.platform }));
+        return;
+      }
+      if (req.method === 'POST' && req.url === '/eco-connect') {
+        let raw = '';
+        req.on('data', (chunk) => {
+          if (raw.length < 32768) raw += chunk.toString('utf8');
+        });
+        req.on('end', () => {
+          try {
+            const payload = JSON.parse(raw || '{}');
+            if (!payload?.token) {
+              res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({ ok: false, error: 'Missing token' }));
+              return;
+            }
+            dispatchEcoConnectToWindow({
+              token: String(payload.token),
+              apiBase: String(payload.apiBase || ''),
+              tgUser: payload.tgUser || null,
+            });
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: true }));
+          } catch {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, error: 'Invalid JSON' }));
+          }
+        });
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    ecoBridgeServer.on('error', () => { ecoBridgeServer = null; });
+    ecoBridgeServer.listen(4389, '127.0.0.1');
+  } catch {
+    ecoBridgeServer = null;
+  }
+}
+
+try { app.setAsDefaultProtocolClient('stevsmedia'); } catch {}
+app.on('open-url', (event, rawUrl) => {
+  event.preventDefault();
+  handleEcoProtocolUrl(rawUrl);
+});
+app.on('second-instance', (_event, argv) => {
+  const deeplink = Array.isArray(argv) ? argv.find((a) => String(a).startsWith('stevsmedia://')) : '';
+  if (deeplink) handleEcoProtocolUrl(deeplink);
+  focusMainWindow();
+});
+
 app.whenReady().then(() => {
   configureSessionSecurity();
   buildMacAppMenu();
   createWindow();
   setupTray();
+  startDesktopEcoBridge();
+
+  const initialArgUrl = Array.isArray(process.argv) ? process.argv.find((a) => String(a).startsWith('stevsmedia://')) : '';
+  if (initialArgUrl) handleEcoProtocolUrl(initialArgUrl);
 
   globalShortcut.register('MediaPlayPause', () => sendMediaKey('toggle'));
   globalShortcut.register('MediaNextTrack', () => sendMediaKey('next'));
@@ -1277,6 +1379,10 @@ app.whenReady().then(() => {
 app.on('will-quit', () => {
   saveGeometry();
   globalShortcut.unregisterAll();
+  if (ecoBridgeServer) {
+    try { ecoBridgeServer.close(); } catch {}
+    ecoBridgeServer = null;
+  }
   if (tray && !tray.isDestroyed()) tray.destroy();
 });
 

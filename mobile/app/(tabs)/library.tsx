@@ -44,6 +44,7 @@ export default function LibraryScreen() {
     toggleOfflineCollection,
     weeklyTracks,
     radarTracks,
+    explicitEnabled,
   } = useMusic();
 
   const [tab, setTab] = useState<TabKind>('all');
@@ -51,8 +52,8 @@ export default function LibraryScreen() {
   const [query, setQuery] = useState('');
 
   const favTracks = useMemo(
-    () => allSearchableTracks.filter((t) => favorites.includes(t.id)),
-    [allSearchableTracks, favorites]
+    () => allSearchableTracks.filter((t) => favorites.includes(t.id) && (explicitEnabled || !t.explicit)),
+    [allSearchableTracks, favorites, explicitEnabled]
   );
 
   const allFavOffline =
@@ -214,8 +215,8 @@ export default function LibraryScreen() {
         </View>
       ) : (
         <View style={styles.listSection}>
-          {/* Liked Songs Pinned Row */}
-          {(tab === 'all' || tab === 'playlists') && (!q || 'любимые треки'.includes(q)) && (
+          {/* Liked Songs Pinned Row (Hidden when 0 favorites!) */}
+          {(tab === 'all' || tab === 'playlists') && favTracks.length > 0 && (!q || 'любимые треки'.includes(q)) && (
             <Pressable
               onPress={() => setTab('favorites')}
               style={({ pressed }) => [styles.itemRow, pressed && styles.pressed]}
@@ -262,28 +263,35 @@ export default function LibraryScreen() {
             </Pressable>
           )}
 
-          {/* User Playlists */}
+          {/* User & Synced Bot Playlists */}
           {(tab === 'all' || tab === 'playlists') &&
             playlists
               .filter((p) => !q || p.name.toLowerCase().includes(q))
               .map((pl) => {
-                const first = allSearchableTracks.find((t) => pl.trackIds.includes(t.id));
+                const rawArr = Array.isArray(pl.tracks) ? pl.tracks : [];
+                const firstRaw = rawArr[0] as Record<string, unknown> | undefined;
+                const firstCatalog = allSearchableTracks.find((t) => pl.trackIds.includes(t.id));
+                const rawThumb = String(firstRaw?.thumbUrl || firstRaw?.cover || '');
+                const coverSource = firstCatalog?.cover || (rawThumb ? { uri: rawThumb } : undefined);
+                const count = Math.max(pl.trackIds.length, rawArr.length);
                 return (
                   <Pressable
                     key={pl.id}
                     onPress={() => router.push(`/playlist/${encodeURIComponent(pl.id)}` as never)}
                     style={({ pressed }) => [styles.itemRow, pressed && styles.pressed]}
                   >
-                    <View style={[styles.itemThumb, { backgroundColor: first?.color || '#22242c' }]}>
-                      {first?.cover ? (
-                        <Image source={first.cover} style={styles.coverImg} />
+                    <View style={[styles.itemThumb, { backgroundColor: firstCatalog?.color || '#22242c' }]}>
+                      {coverSource ? (
+                        <Image source={coverSource} style={styles.coverImg} />
                       ) : (
                         <AppIcon name="music" size={24} color={theme.silver} />
                       )}
                     </View>
                     <View style={styles.itemInfo}>
                       <Text style={styles.itemTitle}>{pl.name}</Text>
-                      <Text style={styles.itemSub}>Плейлист · {trackCountLabel(pl.trackIds.length)}</Text>
+                      <Text style={styles.itemSub}>
+                        {pl.isBot ? 'Telegram · ' : ''}Плейлист · {trackCountLabel(count)}
+                      </Text>
                     </View>
                   </Pressable>
                 );

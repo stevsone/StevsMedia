@@ -1,5 +1,5 @@
 import { createContext, PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Platform } from 'react-native';
+import { AppState, Linking, Platform } from 'react-native';
 import { preload, setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -28,9 +28,17 @@ export type Playlist = {
   name: string;
   trackIds: string[];
   trackAddedAt?: Record<string, string>;
+  tracks?: Array<Record<string, unknown>>;
+  isBot?: boolean;
   isPrivate?: boolean;
   hiddenFromProfile?: boolean;
   collaborative?: boolean;
+};
+
+export type EcoTgUser = {
+  id: number;
+  username?: string;
+  firstName?: string;
 };
 
 export type ProfileVisibility = {
@@ -169,6 +177,13 @@ type PersistedState = {
   recapStoriesEnabled?: boolean;
   profileVisibility?: ProfileVisibility;
   listeningActivity?: ListeningActivityPrefs;
+  appLanguage?: string;
+  explicitEnabled?: boolean;
+  autoplaySimilar?: boolean;
+  ecoConnected?: boolean;
+  ecoApiUrl?: string;
+  ecoTgUser?: EcoTgUser | null;
+  ecoDeviceToken?: string;
 };
 
 type MusicContextValue = {
@@ -310,11 +325,24 @@ type MusicContextValue = {
   setRecapModalPeriod: (period: RecapPeriod | null) => void;
   toastText: string;
   showToast: (msg: string) => void;
+  appLanguage: string;
+  setAppLanguage: (code: string) => void;
+  explicitEnabled: boolean;
+  setExplicitEnabled: (enabled: boolean) => void;
+  autoplaySimilar: boolean;
+  setAutoplaySimilar: (enabled: boolean) => void;
+  ecoConnected: boolean;
+  ecoApiUrl: string;
+  ecoTgUser: EcoTgUser | null;
+  ecoDeviceToken: string;
+  connectToEcosystem: () => Promise<void>;
+  disconnectFromEcosystem: () => Promise<void>;
+  refreshEcosystemLibrary: () => Promise<void>;
 };
 
 const STORAGE_KEY = 'stevsmedia-mobile-v2';
 const DEVICE_ID_STORAGE_KEY = 'stevsmedia-mobile-device-id-v2';
-const CURRENT_VERSION_TAG = '1.5.5';
+const CURRENT_VERSION_TAG = '1.6.0';
 
 // Only remove obsolete legacy tracks — keep all BONES & user tracks intact!
 const isRemovedBuiltinId = (id: string) => /^(?:import-|emin-nilsen-bastilla)/.test(id);
@@ -448,6 +476,13 @@ export function MusicProvider({ children }: PropsWithChildren) {
   const [playLog, setPlayLog] = useState<PlayLogEntry[]>([]);
   const [recapStoriesEnabled, setRecapStoriesEnabledState] = useState<boolean>(true);
   const [recapModalPeriod, setRecapModalPeriod] = useState<RecapPeriod | null>(null);
+  const [appLanguage, setAppLanguageState] = useState<string>('ru');
+  const [explicitEnabled, setExplicitEnabledState] = useState<boolean>(true);
+  const [autoplaySimilar, setAutoplaySimilarState] = useState<boolean>(true);
+  const [ecoConnected, setEcoConnected] = useState<boolean>(false);
+  const [ecoApiUrl, setEcoApiUrl] = useState<string>('');
+  const [ecoTgUser, setEcoTgUser] = useState<EcoTgUser | null>(null);
+  const [ecoDeviceToken, setEcoDeviceToken] = useState<string>('');
   const lastPlayLogRef = useRef<{ id: string; ts: number }>({ id: '', ts: 0 });
   const [artistListenerDeltas, setArtistListenerDeltas] = useState<Record<string, number>>({});
   const [trackPlayDeltas, setTrackPlayDeltas] = useState<Record<string, number>>({});
@@ -533,13 +568,53 @@ export function MusicProvider({ children }: PropsWithChildren) {
   localLoadedRef.current = localLoaded;
 
   const isAuthenticated = Boolean(
-    userId || (localProfile && localProfile.email && localProfile.email !== 'stevsone@stevsmedia.app')
+    userId || (localProfile && localProfile.email && localProfile.email !== 'stevsone@stevsmedia.app') || ecoConnected
   );
   const isAuthenticatedRef = useRef(isAuthenticated);
   isAuthenticatedRef.current = isAuthenticated;
 
-  const allTracks = useMemo(() => [...tracks, ...localTracks], [localTracks]);
-  const allSearchableTracks = useMemo(() => [...allCatalogWithVersions, ...localTracks], [localTracks]);
+  const customPlaylistTracks = useMemo<MusicTrack[]>(() => {
+    const out: MusicTrack[] = [];
+    const seen = new Set<string>();
+    const cleanBase = ecoApiUrl ? ecoApiUrl.replace(/\/+$/, '') : '';
+    for (const pl of playlists) {
+      if (!Array.isArray(pl?.tracks)) continue;
+      for (const raw of pl.tracks) {
+        if (!raw || typeof raw !== 'object') continue;
+        const r = raw as Record<string, unknown>;
+        const id = String(r.catalogId || r.id || r.audioId || '').trim();
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        const covUrl = String(r.thumbUrl || r.cover || '');
+        const audioId = String(r.audioId || '');
+        const resolvedSrc =
+          (audioId && cleanBase ? `${cleanBase}/api/audio/${encodeURIComponent(audioId)}` : '') ||
+          String(r.streamUrl || r.src || '');
+        out.push({
+          id,
+          title: String(r.title || 'Трек'),
+          artist: String(r.artist || 'StevsMedia'),
+          album: String(r.album || pl.name || 'Telegram'),
+          releaseTitle: String(r.album || pl.name || 'Telegram'),
+          releaseKey: `bot-pl:${id}`,
+          versionLabel: 'Original',
+          playbackRate: 1,
+          source: resolvedSrc,
+          cover: covUrl ? { uri: covUrl } : undefined,
+          durationSec: Number(r.duration) || 0,
+          duration: '',
+          rights: 'Статус прав не указан',
+          style: 'Telegram',
+          color: '#1b1d26',
+          explicit: Boolean(r.explicit),
+        });
+      }
+    }
+    return out;
+  }, [playlists, ecoApiUrl]);
+
+  const allTracks = useMemo(() => [...tracks, ...localTracks, ...customPlaylistTracks], [localTracks, customPlaylistTracks]);
+  const allSearchableTracks = useMemo(() => [...allCatalogWithVersions, ...localTracks, ...customPlaylistTracks], [localTracks, customPlaylistTracks]);
   const trackMap = useMemo(() => new Map(allSearchableTracks.map((t) => [t.id, t])), [allSearchableTracks]);
 
   const effectiveActiveDeviceId = activeDeviceId || localDeviceId;
@@ -549,6 +624,323 @@ export function MusicProvider({ children }: PropsWithChildren) {
     if (status.playing) return false;
     return onlineDeviceRows.some((d) => d.device_id === remoteState.active_device_id);
   }, [userId, remoteState, localDeviceId, onlineDeviceRows, status.playing]);
+
+  const explicitEnabledRef = useRef(explicitEnabled);
+  explicitEnabledRef.current = explicitEnabled;
+  const autoplaySimilarRef = useRef(autoplaySimilar);
+  autoplaySimilarRef.current = autoplaySimilar;
+  const ecoApiUrlRef = useRef(ecoApiUrl);
+  ecoApiUrlRef.current = ecoApiUrl;
+  const ecoTgUserRef = useRef(ecoTgUser);
+  ecoTgUserRef.current = ecoTgUser;
+  const ecoDeviceTokenRef = useRef(ecoDeviceToken);
+  ecoDeviceTokenRef.current = ecoDeviceToken;
+
+  const showToast = useCallback((msg: string) => {
+    setToastText(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastText(''), 2300);
+  }, []);
+
+  const setAppLanguage = useCallback(
+    (code: string) => {
+      const clean = String(code || 'ru').trim().toLowerCase() || 'ru';
+      setAppLanguageState(clean);
+      const apiBase = ecoApiUrlRef.current;
+      const tgUser = ecoTgUserRef.current;
+      if (apiBase && tgUser?.id) {
+        void fetch(`${apiBase.replace(/\/+$/, '')}/api/profile`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tgId: tgUser.id, lang: clean }),
+        }).catch(() => {});
+      }
+    },
+    []
+  );
+
+  const setExplicitEnabled = useCallback(
+    (enabled: boolean) => {
+      setExplicitEnabledState(enabled);
+      showToast(enabled ? 'Контент Explicit разрешён' : 'Треки с пометкой E скрываются');
+    },
+    [showToast]
+  );
+
+  const setAutoplaySimilar = useCallback(
+    (enabled: boolean) => {
+      setAutoplaySimilarState(enabled);
+      showToast(enabled ? 'Музыка нон-стоп включена' : 'Музыка нон-стоп выключена');
+    },
+    [showToast]
+  );
+
+  const mergeBotPlaylists = useCallback((botPls: Array<Record<string, unknown>>) => {
+    if (!Array.isArray(botPls) || !botPls.length) return;
+    setPlaylists((prev) => {
+      const next = [...prev];
+      for (const bp of botPls) {
+        if (!bp || typeof bp !== 'object' || !bp.id) continue;
+        const pid = String(bp.id);
+        const pname = String(bp.name || 'Плейлист');
+        const rawTracks = Array.isArray(bp.tracks) ? (bp.tracks as Array<Record<string, unknown>>) : [];
+        const normIds = rawTracks
+          .map((tr) => String(tr?.catalogId || tr?.id || tr?.audioId || '').trim())
+          .filter(Boolean);
+        const normLower = pname.trim().toLowerCase();
+        const existingIdx = next.findIndex(
+          (p) => p.id === pid || (p.isBot && p.name.trim().toLowerCase() === normLower)
+        );
+        const mergedPl: Playlist = {
+          id: pid,
+          name: pname,
+          trackIds: [...new Set([...(existingIdx >= 0 ? next[existingIdx].trackIds : []), ...normIds])],
+          tracks: rawTracks,
+          isBot: true,
+        };
+        if (existingIdx >= 0) next[existingIdx] = { ...next[existingIdx], ...mergedPl };
+        else next.push(mergedPl);
+      }
+      return next;
+    });
+  }, []);
+
+  const mergeTelegramLocalTracks = useCallback((items: Array<Record<string, unknown>>, apiBase: string) => {
+    if (!Array.isArray(items) || !items.length) return;
+    const cleanBase = apiBase.replace(/\/+$/, '');
+    setLocalTracks((prev) => {
+      const map = new Map<string, MusicTrack>();
+      for (const existing of prev) map.set(existing.id, existing);
+      for (const d of items) {
+        const id = String(d?.catalogId || d?.id || d?.audioId || '').trim();
+        if (!id) continue;
+        const cov = String(d?.thumbUrl || d?.cover || '');
+        const audioId = String(d?.audioId || '');
+        const src = (audioId && cleanBase ? `${cleanBase}/api/audio/${encodeURIComponent(audioId)}` : '') || String(d?.streamUrl || '');
+        map.set(id, {
+          id,
+          title: String(d?.title || 'Трек из Telegram'),
+          artist: String(d?.artist || 'StevsMedia'),
+          album: String(d?.album || 'Скачанное в Telegram'),
+          releaseTitle: String(d?.album || 'Скачанное в Telegram'),
+          releaseKey: `tg-dl:${id}`,
+          versionLabel: 'Original',
+          playbackRate: 1,
+          source: src,
+          cover: cov ? { uri: cov } : undefined,
+          durationSec: Number(d?.duration) || 0,
+          duration: '',
+          rights: 'Статус прав не указан',
+          style: 'Telegram',
+          color: '#1b1d26',
+          explicit: Boolean(d?.explicit),
+        });
+      }
+      return [...map.values()];
+    });
+  }, []);
+
+  const resolveBotApi = useCallback((): string => {
+    if (ecoApiUrlRef.current && /^https?:\/\//i.test(ecoApiUrlRef.current)) {
+      return ecoApiUrlRef.current.replace(/\/+$/, '');
+    }
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      if (/^(127\.0\.0\.1|localhost)$/i.test(window.location?.hostname || '')) {
+        return 'http://127.0.0.1:4380';
+      }
+      try {
+        const saved = localStorage.getItem('stevsmedia-tg-api-url-v1') || '';
+        if (saved && /^https?:\/\//i.test(saved)) return saved.replace(/\/+$/, '');
+      } catch {}
+    }
+    return '';
+  }, []);
+
+  const ecoApiFetch = useCallback(async (path: string, init: RequestInit = {}) => {
+    const base = resolveBotApi();
+    if (!base) throw new Error('Экосистема недоступна');
+    const url = new URL(`${base}${path}`);
+    const tgId = ecoTgUserRef.current?.id;
+    if (tgId && !url.searchParams.has('tgId')) url.searchParams.set('tgId', String(tgId));
+    const session = await supabase?.auth.getSession().catch(() => null);
+    const bearer = session?.data.session?.access_token || ecoDeviceTokenRef.current;
+    return fetch(url.toString(), {
+      ...init,
+      headers: {
+        ...(init.headers as Record<string, string> | undefined),
+        ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+      },
+    });
+  }, [resolveBotApi]);
+
+  const completeEcoToken = useCallback(
+    async (token: string, apiOverride = '') => {
+      if (!token) return false;
+      const base = (apiOverride || resolveBotApi()).replace(/\/+$/, '');
+      if (!base) return false;
+      try {
+        const res = await fetch(`${base}/api/ecosystem/complete`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            token,
+            email: localProfile?.email || '',
+            displayName: localProfile?.username || detectMobileLabel(),
+            device: detectMobileLabel(),
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          apiUrl?: string;
+          appLanguage?: string;
+          deviceToken?: string;
+          telegramUser?: EcoTgUser | null;
+          telegramDownloads?: Array<Record<string, unknown>>;
+          playlists?: Array<Record<string, unknown>>;
+        };
+        if (!res.ok || !data?.ok) return false;
+        const resolvedBase = (data.apiUrl || base).replace(/\/+$/, '');
+        setEcoConnected(true);
+        setEcoApiUrl(resolvedBase);
+        if (typeof data.deviceToken === 'string') setEcoDeviceToken(data.deviceToken);
+        if (data.telegramUser?.id) setEcoTgUser(data.telegramUser);
+        if (data.appLanguage) setAppLanguageState(data.appLanguage);
+        if (Array.isArray(data.telegramDownloads)) mergeTelegramLocalTracks(data.telegramDownloads, resolvedBase);
+        if (Array.isArray(data.playlists)) mergeBotPlaylists(data.playlists);
+        showToast('✅ Экосистема StevsMedia подключена!');
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [resolveBotApi, localProfile, mergeTelegramLocalTracks, mergeBotPlaylists, showToast]
+  );
+
+  const refreshEcosystemLibrary = useCallback(async () => {
+    const base = resolveBotApi();
+    const tgU = ecoTgUserRef.current;
+    if (!base || (!userIdRef.current && !tgU?.id)) return;
+    try {
+      const qs = new URLSearchParams();
+      if (userIdRef.current) qs.set('userId', userIdRef.current);
+      if (tgU?.id) qs.set('tgId', String(tgU.id));
+      const session = await supabase?.auth.getSession().catch(() => null);
+      const bearer = session?.data.session?.access_token || ecoDeviceTokenRef.current;
+      const res = await fetch(`${base}/api/linked-downloads?${qs.toString()}`, {
+        headers: bearer ? { Authorization: `Bearer ${bearer}` } : {},
+      });
+      const data = await res.json().catch(() => null);
+      if (data?.ok && data.linked) {
+        if (data.apiUrl) setEcoApiUrl(String(data.apiUrl).replace(/\/+$/, ''));
+        if (data.telegramUser?.id) setEcoTgUser(data.telegramUser);
+        if (Array.isArray(data.telegramDownloads)) mergeTelegramLocalTracks(data.telegramDownloads, data.apiUrl || base);
+        if (Array.isArray(data.playlists)) mergeBotPlaylists(data.playlists);
+      }
+    } catch {}
+  }, [resolveBotApi, mergeTelegramLocalTracks, mergeBotPlaylists]);
+
+  const connectToEcosystem = useCallback(async () => {
+    if (ecoConnected) {
+      await refreshEcosystemLibrary();
+      showToast('✓ Экосистема уже подключена');
+      return;
+    }
+    const base = resolveBotApi();
+    if (!base) {
+      void Linking.openURL('https://t.me/StevsMedia_bot?start=connect_eco').catch(() => {});
+      showToast('Откройте @StevsMedia_bot для подключения экосистемы');
+      return;
+    }
+    try {
+      showToast('⏳ Подключаю к экосистеме…');
+      const res = await fetch(`${base}/api/ecosystem/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ platform: Platform.OS, lang: appLanguage }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; token?: string; botDeepLink?: string };
+      if (!res.ok || !data?.token) throw new Error('start failed');
+      if (data.botDeepLink) {
+        void Linking.openURL(data.botDeepLink).catch(() => {});
+      }
+      let tries = 0;
+      const timer = setInterval(() => {
+        tries += 1;
+        if (tries > 60) { clearInterval(timer); return; }
+        void fetch(`${base}/api/ecosystem/status?token=${encodeURIComponent(data.token!)}`)
+          .then((r) => r.json())
+          .then((st) => {
+            if (st?.status === 'linked' || st?.status === 'connected') {
+              clearInterval(timer);
+              setEcoConnected(true);
+              if (typeof st.deviceToken === 'string') setEcoDeviceToken(st.deviceToken);
+              if (st.apiUrl) setEcoApiUrl(String(st.apiUrl).replace(/\/+$/, ''));
+              if (st.telegramUser?.id) setEcoTgUser(st.telegramUser);
+              if (Array.isArray(st.telegramDownloads)) mergeTelegramLocalTracks(st.telegramDownloads, st.apiUrl || base);
+              if (Array.isArray(st.playlists)) mergeBotPlaylists(st.playlists);
+              showToast('✅ Экосистема StevsMedia подключена!');
+            } else if (st?.status === 'expired') {
+              clearInterval(timer);
+            }
+          })
+          .catch(() => {});
+      }, 1600);
+    } catch {
+      void Linking.openURL('https://t.me/StevsMedia_bot?start=connect_eco').catch(() => {});
+    }
+  }, [ecoConnected, resolveBotApi, appLanguage, refreshEcosystemLibrary, mergeTelegramLocalTracks, mergeBotPlaylists, showToast]);
+
+  const disconnectFromEcosystem = useCallback(async () => {
+    const base = resolveBotApi();
+    const tgId = ecoTgUserRef.current?.id;
+    if (base && (tgId || ecoDeviceTokenRef.current)) {
+      const session = await supabase?.auth.getSession().catch(() => null);
+      const bearer = session?.data.session?.access_token || ecoDeviceTokenRef.current;
+      await fetch(`${base}/api/ecosystem/disconnect`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) },
+        body: JSON.stringify({}),
+      }).catch(() => {});
+    }
+    setEcoConnected(false);
+    setEcoTgUser(null);
+    setEcoDeviceToken('');
+    showToast('Отключено от экосистемы StevsMedia');
+  }, [resolveBotApi, showToast]);
+
+  // Handle incoming ?eco_connect= (Mobile Web/PWA) and stevsmedia://eco-connect (iOS/Android App)
+  useEffect(() => {
+    if (!localLoaded) return;
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      try {
+        const sp = new URLSearchParams(window.location.search);
+        const tok = sp.get('eco_connect');
+        const api = sp.get('api') || '';
+        const lang = sp.get('eco_lang') || '';
+        if (lang) setAppLanguageState(lang);
+        if (tok) {
+          sp.delete('eco_connect');
+          const rest = sp.toString();
+          window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : '') + window.location.hash);
+          void completeEcoToken(tok, api);
+        }
+      } catch {}
+    }
+    const handleNativeUrl = (url?: string | null) => {
+      if (!url) return;
+      try {
+        const u = new URL(url);
+        if (u.hostname === 'eco-connect' || u.pathname.includes('eco-connect')) {
+          const tok = u.searchParams.get('token') || u.searchParams.get('eco_connect') || '';
+          const api = u.searchParams.get('api') || '';
+          if (tok) void completeEcoToken(tok, api);
+        }
+      } catch {}
+    };
+    void Linking.getInitialURL().then(handleNativeUrl).catch(() => {});
+    const sub = Linking.addEventListener('url', (ev) => handleNativeUrl(ev.url));
+    return () => sub.remove();
+  }, [localLoaded, completeEcoToken]);
 
   const isRemoteControllingRef = useRef(isRemoteControlling);
   isRemoteControllingRef.current = isRemoteControlling;
@@ -655,12 +1047,6 @@ export function MusicProvider({ children }: PropsWithChildren) {
 
     return [localRow, ...others];
   }, [isRemoteControlling, localDeviceId, localDeviceLabel, status.playing, onlineDeviceRows, remoteState]);
-
-  const showToast = useCallback((msg: string) => {
-    setToastText(msg);
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToastText(''), 2300);
-  }, []);
 
   const requireAuth = useCallback((ctx?: AuthGateContext): boolean => {
     if (isAuthenticatedRef.current) return true;
@@ -782,6 +1168,13 @@ export function MusicProvider({ children }: PropsWithChildren) {
           }
           if (Array.isArray(saved.searchHistory)) setSearchHistory(saved.searchHistory.slice(0, 14));
           if (typeof saved.updatesReadVersion === 'string') setUpdatesReadVersion(saved.updatesReadVersion);
+          if (typeof saved.appLanguage === 'string' && saved.appLanguage.trim()) setAppLanguageState(saved.appLanguage.trim());
+          if (typeof saved.explicitEnabled === 'boolean') setExplicitEnabledState(saved.explicitEnabled);
+          if (typeof saved.autoplaySimilar === 'boolean') setAutoplaySimilarState(saved.autoplaySimilar);
+          if (typeof saved.ecoConnected === 'boolean') setEcoConnected(saved.ecoConnected);
+          if (typeof saved.ecoApiUrl === 'string') setEcoApiUrl(saved.ecoApiUrl);
+          if (saved.ecoTgUser && typeof saved.ecoTgUser.id === 'number') setEcoTgUser(saved.ecoTgUser);
+          if (typeof saved.ecoDeviceToken === 'string') setEcoDeviceToken(saved.ecoDeviceToken);
           if (saved.localProfile !== undefined) {
             if (saved.localProfile?.email === 'stevsone@stevsmedia.app') {
               setLocalProfile(null);
@@ -856,6 +1249,13 @@ export function MusicProvider({ children }: PropsWithChildren) {
       radarByUser,
       playLog,
       recapStoriesEnabled,
+      appLanguage,
+      explicitEnabled,
+      autoplaySimilar,
+      ecoConnected,
+      ecoApiUrl,
+      ecoTgUser,
+      ecoDeviceToken,
     };
     void localStore.setItem(STORAGE_KEY, JSON.stringify(payload));
   }, [
@@ -884,6 +1284,13 @@ export function MusicProvider({ children }: PropsWithChildren) {
     radarByUser,
     playLog,
     recapStoriesEnabled,
+    appLanguage,
+    explicitEnabled,
+    autoplaySimilar,
+    ecoConnected,
+    ecoApiUrl,
+    ecoTgUser,
+    ecoDeviceToken,
     localLoaded,
   ]);
 
@@ -930,8 +1337,17 @@ export function MusicProvider({ children }: PropsWithChildren) {
             pinnedKeys: Array.isArray(meta.pinnedKeys) ? meta.pinnedKeys : [],
             weeklySaved: typeof meta.weeklySaved === 'boolean' ? meta.weeklySaved : undefined,
             radarSaved: typeof meta.radarSaved === 'boolean' ? meta.radarSaved : undefined,
+            ecoConnected: typeof meta.ecoConnected === 'boolean' ? meta.ecoConnected : undefined,
+            appLanguage: typeof meta.appLanguage === 'string' ? meta.appLanguage : undefined,
             tombstones: meta.tombstones && typeof meta.tombstones === 'object' ? meta.tombstones : {},
           };
+          if (typeof meta.ecoConnected === 'boolean') setEcoConnected(meta.ecoConnected);
+          if (typeof meta.appLanguage === 'string' && meta.appLanguage.trim()) setAppLanguageState(meta.appLanguage);
+          if (typeof meta.botApiUrl === 'string' && /^https?:\/\//i.test(meta.botApiUrl)) setEcoApiUrl(meta.botApiUrl.replace(/\/+$/, ''));
+          if (meta.telegramUser && typeof (meta.telegramUser as EcoTgUser).id === 'number') setEcoTgUser(meta.telegramUser as EcoTgUser);
+          if (Array.isArray(meta.telegramDownloads) && meta.telegramDownloads.length) {
+            mergeTelegramLocalTracks(meta.telegramDownloads as Array<Record<string, unknown>>, String(meta.botApiUrl || ecoApiUrlRef.current || ''));
+          }
         }
 
         const remoteFavs = Array.isArray(data.favorites) ? (data.favorites as string[]) : [];
@@ -1000,7 +1416,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
       alive = false;
       clearInterval(timer);
     };
-  }, [userId, localLoaded, trackMap]);
+  }, [userId, localLoaded, trackMap, mergeTelegramLocalTracks]);
 
   useEffect(() => {
     if (!userId || !supabase || !cloudReady) return;
@@ -1020,6 +1436,8 @@ export function MusicProvider({ children }: PropsWithChildren) {
         trackIds: [],
         v: 2,
         ...remoteMetaExtraRef.current,
+        ecoConnected,
+        appLanguage,
         followedArtists,
         savedReleases: savedRelIds,
         savedReleaseKeys,
@@ -1042,7 +1460,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
         );
     }, 550);
     return () => clearTimeout(timer);
-  }, [favorites, playlists, followedArtists, savedReleaseKeys, hiddenTracks, userId, cloudReady, allTracks]);
+  }, [favorites, playlists, followedArtists, savedReleaseKeys, hiddenTracks, userId, cloudReady, allTracks, ecoConnected, appLanguage]);
 
   // =========================================================================
   // REAL CROSS-DEVICE STEVSMEDIA CONNECT (Supabase Realtime + BroadcastChannel)
@@ -1938,6 +2356,10 @@ export function MusicProvider({ children }: PropsWithChildren) {
       sourceQueue: MusicTrack[] = allTracks,
       options?: { startAt?: number; autoplay?: boolean; _fromConnect?: boolean }
     ) => {
+      if (track.explicit && !explicitEnabledRef.current && !options?._fromConnect) {
+        showToast('Трек скрыт настройкой «Контент для взрослых (Explicit)»');
+        return;
+      }
       if (!options?._fromConnect && !requireAuth({ track, action: 'play' })) return;
       if (!options?._fromConnect && !isOnlineRef.current && !isTrackOffline(track.id)) {
         showToast(`Нет интернета. Скачай «${track.title}» заранее для офлайн-прослушивания.`);
@@ -1999,7 +2421,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
           }
         }
         if (cand >= q.length) {
-          if (shuffleModeRef.current === 2) {
+          if (autoplaySimilarRef.current || shuffleModeRef.current === 2) {
             const recentExclude = new Set(q.slice(-Math.min(q.length, 45)).map((x) => x.id));
             const fresh = pickSmartTasteTracks(recentExclude, currentRef.current, 12);
             if (fresh.length) {
@@ -2658,9 +3080,22 @@ export function MusicProvider({ children }: PropsWithChildren) {
           trackAddedAt: firstTrackId ? { [firstTrackId]: nowIso } : {},
         },
       ]);
+      const apiBase = resolveBotApi();
+      if (apiBase && ecoTgUserRef.current?.id) {
+        const trObj = firstTrackId ? trackMap.get(firstTrackId) : undefined;
+        void ecoApiFetch('/api/playlists', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tgId: ecoTgUserRef.current.id,
+            name: clean,
+            tracks: trObj ? [{ id: trObj.id, title: trObj.title, artist: trObj.artist, duration: trObj.durationSec }] : [],
+          }),
+        }).catch(() => {});
+      }
       showToast(`Плейлист «${clean}» создан`);
     },
-    [showToast, requireAuth]
+    [showToast, requireAuth, ecoApiFetch, trackMap]
   );
 
   const updatePlaylistMeta = useCallback(
@@ -2675,6 +3110,16 @@ export function MusicProvider({ children }: PropsWithChildren) {
           return { ...pl, ...patch, name: nextName };
         })
       );
+      if (patch.name?.trim()) {
+        const apiBase = resolveBotApi();
+        if (apiBase && ecoTgUserRef.current?.id) {
+          void ecoApiFetch('/api/playlists/rename', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tgId: ecoTgUserRef.current.id, playlistId, name: patch.name.trim() }),
+          }).catch(() => {});
+        }
+      }
       if (patch.isPrivate === true) showToast('Плейлист стал закрытым');
       else if (patch.isPrivate === false) showToast('Плейлист стал открытым');
       else if (patch.hiddenFromProfile === true) showToast('Плейлист скрыт из профиля');
@@ -2683,15 +3128,25 @@ export function MusicProvider({ children }: PropsWithChildren) {
       else if (patch.collaborative === false) showToast('Режим соавтора выключен');
       else if (patch.name) showToast('Название плейлиста обновлено');
     },
-    [showToast]
+    [showToast, ecoApiFetch]
   );
 
   const deletePlaylist = useCallback(
     (playlistId: string) => {
       setPlaylists((prev) => prev.filter((pl) => pl.id !== playlistId));
+      const apiBase = resolveBotApi();
+      if (apiBase && ecoTgUserRef.current?.id) {
+        const tgId = ecoTgUserRef.current.id;
+        const params = new URLSearchParams({ id: playlistId, tgId: String(tgId) });
+        void ecoApiFetch(`/api/playlists?${params.toString()}`, {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tgId: ecoTgUserRef.current.id, playlistId }),
+        }).catch(() => {});
+      }
       showToast('Плейлист удалён');
     },
-    [showToast]
+    [showToast, ecoApiFetch]
   );
 
   const addToPlaylist = useCallback(
@@ -2712,20 +3167,51 @@ export function MusicProvider({ children }: PropsWithChildren) {
           };
         })
       );
+      const apiBase = resolveBotApi();
+      if (apiBase && ecoTgUserRef.current?.id) {
+        const trObj = trackMap.get(trackId);
+        if (trObj) {
+          void ecoApiFetch('/api/playlists/add', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              tgId: ecoTgUserRef.current.id,
+              playlistId,
+              track: { id: trObj.id, title: trObj.title, artist: trObj.artist, duration: trObj.durationSec },
+            }),
+          }).catch(() => {});
+        }
+      }
     },
-    [showToast, requireAuth]
+    [showToast, requireAuth, ecoApiFetch, trackMap]
   );
 
   const removeFromPlaylist = useCallback(
     (playlistId: string, trackId: string) => {
       setPlaylists((prev) =>
         prev.map((pl) =>
-          pl.id === playlistId ? { ...pl, trackIds: pl.trackIds.filter((id) => id !== trackId) } : pl
+          pl.id === playlistId
+            ? {
+                ...pl,
+                trackIds: pl.trackIds.filter((id) => id !== trackId),
+                tracks: Array.isArray(pl.tracks)
+                  ? pl.tracks.filter((x) => String(x?.catalogId || x?.id || x?.audioId) !== trackId)
+                  : pl.tracks,
+              }
+            : pl
         )
       );
+      const apiBase = resolveBotApi();
+      if (apiBase && ecoTgUserRef.current?.id) {
+        void ecoApiFetch('/api/playlists/remove-track', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tgId: ecoTgUserRef.current.id, playlistId, trackId }),
+        }).catch(() => {});
+      }
       showToast('Удалено из плейлиста');
     },
-    [showToast]
+    [showToast, ecoApiFetch]
   );
 
   const addToQueue = useCallback(
@@ -3442,6 +3928,19 @@ export function MusicProvider({ children }: PropsWithChildren) {
       setRecapModalPeriod,
       toastText,
       showToast,
+      appLanguage,
+      setAppLanguage,
+      explicitEnabled,
+      setExplicitEnabled,
+      autoplaySimilar,
+      setAutoplaySimilar,
+      ecoConnected,
+      ecoApiUrl,
+      ecoTgUser,
+      ecoDeviceToken,
+      connectToEcosystem,
+      disconnectFromEcosystem,
+      refreshEcosystemLibrary,
     }),
     [
       current,
@@ -3558,6 +4057,19 @@ export function MusicProvider({ children }: PropsWithChildren) {
       recapModalPeriod,
       toastText,
       showToast,
+      appLanguage,
+      setAppLanguage,
+      explicitEnabled,
+      setExplicitEnabled,
+      autoplaySimilar,
+      setAutoplaySimilar,
+      ecoConnected,
+      ecoApiUrl,
+      ecoTgUser,
+      ecoDeviceToken,
+      connectToEcosystem,
+      disconnectFromEcosystem,
+      refreshEcosystemLibrary,
     ]
   );
 

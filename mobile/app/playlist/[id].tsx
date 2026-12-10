@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -42,6 +42,8 @@ export default function PlaylistDetailScreen() {
     toggleHideTrack,
     addToPlaylist,
     removeFromPlaylist,
+    updatePlaylistMeta,
+    deletePlaylist,
     addToQueue,
     getTrackPlays,
     setPlayerSheetOpen,
@@ -63,6 +65,8 @@ export default function PlaylistDetailScreen() {
 
   const [finderQuery, setFinderQuery] = useState('');
   const [showFinder, setShowFinder] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameText, setRenameText] = useState('');
 
   const playlist = playlists.find((p) => p.id === playlistId);
 
@@ -87,9 +91,29 @@ export default function PlaylistDetailScreen() {
       return out;
     }
     if (!playlist) return [];
-    return playlist.trackIds
-      .map((tid) => trackMap.get(tid))
-      .filter((t): t is MusicTrack => Boolean(t));
+    const seenIds = new Set<string>();
+    const out: MusicTrack[] = [];
+    for (const tid of playlist.trackIds) {
+      const tr = trackMap.get(tid);
+      if (tr && !seenIds.has(tr.id)) {
+        seenIds.add(tr.id);
+        out.push(tr);
+      }
+    }
+    if (Array.isArray(playlist.tracks)) {
+      for (const raw of playlist.tracks) {
+        if (!raw || typeof raw !== 'object') continue;
+        const r = raw as Record<string, unknown>;
+        const rid = String(r.catalogId || r.id || r.audioId || '').trim();
+        if (!rid || seenIds.has(rid)) continue;
+        const fromMap = trackMap.get(rid);
+        if (fromMap) {
+          seenIds.add(rid);
+          out.push(fromMap);
+        }
+      }
+    }
+    return out;
   }, [isWeekly, isRadar, isTopYear, weeklyTracks, radarTracks, recentTracks, favorites, allSearchableTracks, playlist, trackMap]);
 
   const playableTracks = useMemo(
@@ -181,21 +205,66 @@ export default function PlaylistDetailScreen() {
             {!isEditorial && (
               <Pressable onPress={() => setShowFinder((v) => !v)} style={styles.addBtn}>
                 <AppIcon name="plus" size={16} color="#ffffff" />
-                <Text style={styles.addBtnText}>{showFinder ? 'Скрыть поиск' : 'Добавить треки'}</Text>
+                <Text style={styles.addBtnText}>{showFinder ? 'Скрыть' : 'Добавить'}</Text>
               </Pressable>
             )}
 
             <Pressable
               onPress={() => void toggleOfflineCollection(playableTracks)}
-              style={[styles.iconCircle, allOffline && { borderColor: accentColor }]}
+              style={[styles.offlinePillBtn, allOffline && { borderColor: accentColor, backgroundColor: 'rgba(34,197,94,0.16)' }]}
               accessibilityLabel={allOffline ? 'Удалить офлайн-копии' : 'Скачать плейлист офлайн'}
             >
               <AppIcon
                 name={allOffline ? 'download-circle-filled' : 'download-circle'}
-                size={21}
-                color={allOffline ? accentColor : '#ffffff'}
+                size={18}
+                color={allOffline ? '#22c55e' : '#ffffff'}
               />
+              <Text style={[styles.offlinePillText, allOffline && { color: '#22c55e' }]}>
+                {allOffline ? 'Офлайн' : 'Скачать'}
+              </Text>
             </Pressable>
+
+            {!isEditorial && playlist && (
+              <>
+                <Pressable
+                  onPress={() => {
+                    setRenameText(playlist.name);
+                    setRenameOpen(true);
+                  }}
+                  style={styles.iconCircle}
+                  accessibilityLabel="Переименовать плейлист"
+                >
+                  <AppIcon name="edit" size={18} color="#ffffff" />
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    const msg = `Удалить плейлист «${playlist.name}»?`;
+                    if (Platform.OS === 'web') {
+                      if (typeof window !== 'undefined' && window.confirm(msg)) {
+                        deletePlaylist(playlist.id);
+                        router.replace('/(tabs)/library' as never);
+                      }
+                    } else {
+                      Alert.alert('Удалить плейлист', msg, [
+                        { text: 'Отмена', style: 'cancel' },
+                        {
+                          text: 'Удалить',
+                          style: 'destructive',
+                          onPress: () => {
+                            deletePlaylist(playlist.id);
+                            router.replace('/(tabs)/library' as never);
+                          },
+                        },
+                      ]);
+                    }
+                  }}
+                  style={styles.iconCircle}
+                  accessibilityLabel="Удалить плейлист"
+                >
+                  <AppIcon name="trash" size={18} color="#f87171" />
+                </Pressable>
+              </>
+            )}
 
             <Pressable
               onPress={() =>
@@ -367,6 +436,38 @@ export default function PlaylistDetailScreen() {
           </Pressable>
         </Pressable>
       )}
+
+      <Modal visible={renameOpen} transparent animationType="fade" onRequestClose={() => setRenameOpen(false)}>
+        <View style={styles.renameBackdrop}>
+          <View style={styles.renameCard}>
+            <Text style={styles.renameTitle}>Переименовать плейлист</Text>
+            <TextInput
+              value={renameText}
+              onChangeText={setRenameText}
+              placeholder="Название плейлиста"
+              placeholderTextColor="#6d7180"
+              style={styles.renameInput}
+              autoFocus
+            />
+            <View style={styles.renameActions}>
+              <Pressable onPress={() => setRenameOpen(false)} style={styles.renameCancelBtn}>
+                <Text style={styles.renameCancelText}>Отмена</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  if (playlist && renameText.trim()) {
+                    updatePlaylistMeta(playlist.id, { name: renameText.trim() });
+                  }
+                  setRenameOpen(false);
+                }}
+                style={[styles.renameSaveBtn, { backgroundColor: accentColor }]}
+              >
+                <Text style={[styles.renameSaveText, { color: accentTextColor(accentColor) }]}>Сохранить</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -428,6 +529,62 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.07)',
   },
   addBtnText: { color: '#ffffff', fontSize: 13, fontWeight: '700' },
+  offlinePillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 13,
+    height: 40,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+  },
+  offlinePillText: { color: '#ffffff', fontSize: 13, fontWeight: '700' },
+  renameBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  renameCard: {
+    width: '100%',
+    maxWidth: 400,
+    borderRadius: 20,
+    backgroundColor: '#161820',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    padding: 18,
+    gap: 14,
+  },
+  renameTitle: { color: '#ffffff', fontSize: 17, fontWeight: '800' },
+  renameInput: {
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#0e1015',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.15)',
+    paddingHorizontal: 13,
+    color: '#ffffff',
+    fontSize: 15,
+  },
+  renameActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10 },
+  renameCancelBtn: {
+    height: 40,
+    paddingHorizontal: 16,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    justifyContent: 'center',
+  },
+  renameCancelText: { color: '#d4d8e2', fontSize: 13.5, fontWeight: '700' },
+  renameSaveBtn: {
+    height: 40,
+    paddingHorizontal: 18,
+    borderRadius: 999,
+    justifyContent: 'center',
+  },
+  renameSaveText: { fontSize: 13.5, fontWeight: '800' },
   iconCircle: {
     width: 44,
     height: 44,
