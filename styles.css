@@ -16107,93 +16107,16 @@ body.sm-v2 .sidebar-guest-footer[hidden] {
   transform: scale(1.02);
 }
 
-/* Settings Language Pills */
-.st-lang-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-}
-
-.st-lang-chip {
-  min-height: 34px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.045);
-  color: #c5cad6;
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-}
-
-.st-lang-chip:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: #ffffff;
-}
-
-.st-lang-chip.selected {
-  background: var(--sm-accent, #e11d48);
-  border-color: transparent;
-  color: var(--sm-accent-on, #ffffff);
-}
-
-/* Language Picker Dialog */
+/* Language Picker Dialog (Spotify-style Searchable List) */
 .lang-picker-dialog .lang-dialog-card {
-  width: min(520px, calc(100vw - 28px));
-  max-width: 520px;
+  width: min(500px, calc(100vw - 28px));
+  max-width: 500px;
 }
 
 .lang-dialog-sub {
-  margin: 6px 0 16px;
+  margin: 6px 0 14px;
   font-size: 13px;
   color: #9ca3b5;
-}
-
-.lang-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 9px;
-}
-
-@media (max-width: 560px) {
-  .lang-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-.lang-option-card {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 11px 13px;
-  border-radius: 13px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.04);
-  color: #f4f4f5;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-
-.lang-option-card:hover {
-  background: rgba(255, 255, 255, 0.09);
-}
-
-.lang-option-card.selected {
-  border-color: var(--sm-accent, #e11d48);
-  background: color-mix(in srgb, var(--sm-accent, #e11d48) 18%, rgba(255, 255, 255, 0.04));
-}
-
-.lang-option-card b {
-  font-size: 13.5px;
-  font-weight: 700;
-}
-
-.lang-option-card small {
-  font-size: 11px;
-  color: #8f96a6;
 }
 
 /* Friends Listening Activity (Spotify Photo 5 Aesthetic) */
@@ -16368,16 +16291,6 @@ body.sm-v2[data-theme-mode="light"] .sidebar-lang-pill {
 
 body.sm-v2[data-theme-mode="light"] .settings-top-header {
   border-bottom-color: rgba(15, 23, 42, 0.1);
-}
-
-body.sm-v2[data-theme-mode="light"] .st-lang-chip {
-  background: rgba(15, 23, 42, 0.05);
-  border-color: rgba(15, 23, 42, 0.1);
-  color: #334155;
-}
-
-body.sm-v2[data-theme-mode="light"] .st-lang-chip.selected {
-  color: #ffffff;
 }
 
 /* ============================================================================
@@ -17355,35 +17268,8 @@ body.sm-v2[data-theme-mode="light"] .active-color-dot {
   border: 1.5px solid rgba(15, 23, 42, 0.22) !important;
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14) !important;
 }
-body.sm-v2[data-theme-mode="light"] .st-lang-chip {
-  background: #ECEEF2 !important;
-  border: 1px solid rgba(15, 23, 42, 0.1) !important;
-  color: #111827 !important;
-}
-body.sm-v2[data-theme-mode="light"] .st-lang-chip:hover {
-  background: #DDE1E8 !important;
-  color: #111827 !important;
-}
-body.sm-v2[data-theme-mode="light"] .st-lang-chip.selected {
-  background: var(--sm-accent, #e11d48) !important;
-  border-color: transparent !important;
-  color: var(--sm-accent-on, #FFFFFF) !important;
-}
-body.sm-v2[data-theme-mode="light"] .lang-dialog-sub,
-body.sm-v2[data-theme-mode="light"] .lang-option-card small {
+body.sm-v2[data-theme-mode="light"] .lang-dialog-sub {
   color: #4B5563 !important;
-}
-body.sm-v2[data-theme-mode="light"] .lang-option-card {
-  background: #F4F5F7 !important;
-  border: 1px solid rgba(15, 23, 42, 0.1) !important;
-  color: #111827 !important;
-}
-body.sm-v2[data-theme-mode="light"] .lang-option-card:hover {
-  background: #ECEEF2 !important;
-}
-body.sm-v2[data-theme-mode="light"] .lang-option-card.selected {
-  border-color: var(--sm-accent, #e11d48) !important;
-  background: color-mix(in srgb, var(--sm-accent, #e11d48) 12%, #FFFFFF) !important;
 }
 
 body.sm-v2[data-theme-mode="light"] #artistVerifiedDialog.artist-info-dialog,
@@ -18488,4 +18374,220 @@ body.sm-v2 .fs-progress-row #fsSeekBar::-webkit-slider-thumb {
   border: 0 !important;
   background: #ffffff !important;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45) !important;
+}
+
+/* ============================================================================
+ * V182: Spotify-Style Settings Language Plashka & Ecosystem Connect Badges
+ * ============================================================================ */
+#st-sec-language,
+.settings-card.is-lang-card,
+.sp-lang-row {
+  overflow: visible !important;
+}
+
+.sp-lang-row {
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.sp-lang-picker-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  z-index: 40;
+}
+
+.sp-lang-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: min(280px, 64vw);
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f4f4f6;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.sp-lang-trigger:hover {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.sp-lang-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  width: min(360px, calc(100vw - 36px));
+  padding: 8px;
+  border-radius: 12px;
+  background: rgba(34, 35, 41, 0.98);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.65);
+  z-index: 80;
+}
+
+.sp-lang-search-wrap {
+  padding: 2px 2px 8px;
+}
+
+.sp-lang-search {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.34);
+  color: #ffffff;
+  font-size: 13px;
+  outline: none;
+}
+
+.sp-lang-search:focus {
+  border-color: var(--sm-accent, #e11d48);
+}
+
+.sp-lang-scroll {
+  max-height: 340px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-right: 2px;
+}
+
+.sp-lang-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #e4e4e7;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sp-lang-item:hover {
+  background: rgba(255, 255, 255, 0.11);
+  color: #ffffff;
+}
+
+.sp-lang-item.is-active {
+  background: rgba(30, 144, 255, 0.24);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.sp-lang-check {
+  width: 16px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 800;
+  color: #1ed760;
+  flex-shrink: 0;
+}
+
+.sp-lang-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sp-lang-empty {
+  padding: 18px 10px;
+  text-align: center;
+  color: #8f96a6;
+  font-size: 13px;
+}
+
+.st-eco-connected-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(16, 185, 129, 0.42);
+  color: #34d399;
+  font-size: 12.5px;
+  font-weight: 750;
+}
+
+.st-eco-disconnect-btn {
+  border-color: rgba(239, 68, 68, 0.4) !important;
+  color: #f87171 !important;
+}
+
+.st-eco-disconnect-btn:hover {
+  background: rgba(239, 68, 68, 0.16) !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .sp-lang-trigger {
+  background: #ECEEF2 !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+  color: #111827 !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .sp-lang-trigger:hover {
+  background: #DDE1E8 !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .sp-lang-popover {
+  background: #FFFFFF !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+  box-shadow: 0 18px 46px rgba(15, 23, 42, 0.16) !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .sp-lang-search {
+  background: #F4F5F7 !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+  color: #111827 !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .sp-lang-item {
+  color: #1F2937 !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .sp-lang-item:hover {
+  background: #ECEEF2 !important;
+  color: #111827 !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .sp-lang-item.is-active {
+  background: #0284C7 !important;
+  color: #FFFFFF !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .sp-lang-item.is-active .sp-lang-check {
+  color: #FFFFFF !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .st-eco-connected-badge {
+  background: rgba(5, 150, 105, 0.12) !important;
+  border-color: rgba(5, 150, 105, 0.35) !important;
+  color: #047857 !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .st-eco-disconnect-btn {
+  color: #DC2626 !important;
+  border-color: rgba(220, 38, 38, 0.32) !important;
 }

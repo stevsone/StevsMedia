@@ -1487,10 +1487,6 @@ html, body {
   outline: none;
 }
 
-.tg-auth-signed-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.tg-auth-signed-row b { display: block; font-size: 13.5px; }
-.tg-auth-signed-row small { color: #34d399; font-size: 11.5px; }
-
 .tg-empty-card {
   padding: 18px 14px;
   border-radius: 15px;
@@ -1652,48 +1648,6 @@ html, body {
 
 .tg-full-btn { width: 100%; }
 
-.tg-auth-mode-pills {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  padding: 4px;
-  border-radius: 13px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--border);
-  margin-bottom: 10px;
-}
-
-.tg-auth-tab {
-  min-height: 34px;
-  border-radius: 9px;
-  border: none;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12.5px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.tg-auth-tab.selected {
-  background: rgba(var(--accent-rgb), 0.22);
-  color: #ffffff;
-  border: 1px solid rgba(var(--accent-rgb), 0.55);
-}
-
-.tg-cloud-linked-box {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 12px;
-  border-radius: 14px;
-  background: rgba(16, 185, 129, 0.1);
-  border: 1px solid rgba(16, 185, 129, 0.35);
-}
-
-.tg-cloud-linked-box b { display: block; font-size: 13.5px; }
-.tg-cloud-linked-box small { color: #34d399; font-size: 11.5px; }
-
 .tg-danger-btn {
   min-height: 36px;
   padding: 0 13px;
@@ -1732,30 +1686,6 @@ html, body {
 .tg-theme-preview.p-violet { background: linear-gradient(135deg, #a855f7, #3b0764); }
 .tg-theme-preview.p-cobalt { background: linear-gradient(135deg, #3b82f6, #172554); }
 .tg-theme-preview.p-emerald { background: linear-gradient(135deg, #10b981, #064e3b); }
-
-.tg-lang-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 7px;
-}
-
-.tg-lang-pill {
-  min-height: 38px;
-  padding: 0 8px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.tg-lang-pill.selected {
-  border-color: rgba(var(--accent-rgb), 0.75);
-  background: rgba(var(--accent-rgb), 0.18);
-  color: #ffffff;
-}
 
 .tg-qr-scanner-body {
   display: flex;
@@ -1830,99 +1760,6 @@ html, body {
   transform: scale(1.04);
 }
 
-.tg-auth-modal-backdrop {
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-}
-
-.tg-auth-modal-card {
-  width: min(100%, 420px);
-  border-radius: 24px;
-  max-height: 88dvh;
-  overflow-y: auto;
-  padding: 18px;
-  background: rgba(15, 16, 21, 0.97);
-  border: 1px solid rgba(var(--accent-rgb), 0.34);
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.72);
-}
-
-.tg-auth-modal-body {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.tg-auth-modal-sub {
-  margin: 0;
-}
-
-.tg-oauth-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-}
-
-.tg-oauth-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 46px;
-  padding: 0 14px;
-  border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  font-size: 14px;
-  font-weight: 750;
-  cursor: pointer;
-  transition: transform 0.15s ease, filter 0.15s ease;
-}
-
-.tg-oauth-btn:active {
-  transform: scale(0.985);
-}
-
-.tg-oauth-btn.is-google {
-  background: #ffffff;
-  color: #0b0d14;
-  border-color: rgba(255, 255, 255, 0.9);
-}
-
-.tg-oauth-btn.is-apple {
-  background: #181920;
-  color: #ffffff;
-  border-color: rgba(255, 255, 255, 0.22);
-}
-
-.tg-auth-divider {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--muted);
-  font-size: 11.5px;
-}
-
-.tg-auth-divider::before,
-.tg-auth-divider::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--border);
-}
-
-.tg-modal-mode-tabs {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin-bottom: 0;
-}
-
-.tg-settings-auth-cta-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
 .tg-pl-pill-badge {
   font-size: 10px;
   font-weight: 750;
@@ -1931,13 +1768,6 @@ html, body {
   background: rgba(var(--accent-rgb), 0.16);
   color: #f4f4f6;
   border: 1px solid rgba(var(--accent-rgb), 0.35);
-}
-
-/* Keep old inline settings auth inputs hidden now that #tgAuthModal handles login cleanly */
-#tgSettingsSheet #tgCloudSignedOutBox .tg-auth-mode-pills,
-#tgSettingsSheet #tgCloudSignedOutBox #tgPasswordLoginForm,
-#tgSettingsSheet #tgCloudSignedOutBox #tgOtpLoginBox {
-  display: none !important;
 }
 
 /* ============================================================================
@@ -1959,28 +1789,6 @@ html, body {
   cursor: pointer;
   flex-shrink: 0;
   transition: transform 0.14s ease, filter 0.14s ease;
-}
-
-.tg-otp-sent-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 2px 2px 0;
-}
-
-.tg-otp-sent-bar small {
-  font-size: 12px;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tg-resend-link {
-  align-self: center;
-  margin-top: 2px;
-  font-size: 12px;
 }
 
 .tg-inspect-tracks-scroll {
@@ -2167,8 +1975,7 @@ body[data-theme-mode="graphite"] .tg-appbar {
   background: linear-gradient(180deg, rgba(18, 20, 26, 0.96), rgba(18, 20, 26, 0.78));
 }
 
-body[data-theme-mode="graphite"] .tg-sheet,
-body[data-theme-mode="graphite"] .tg-auth-modal-card {
+body[data-theme-mode="graphite"] .tg-sheet {
   background: #171a22;
 }
 
@@ -2225,9 +2032,6 @@ body[data-theme-mode="light"] .tg-mini-icon-btn,
 body[data-theme-mode="light"] .tg-chrome-btn,
 body[data-theme-mode="light"] .tg-icon-circle,
 body[data-theme-mode="light"] .tg-lib-ico-box,
-body[data-theme-mode="light"] .tg-code-display,
-body[data-theme-mode="light"] .tg-auth-mode-pills,
-body[data-theme-mode="light"] .tg-lang-pill,
 body[data-theme-mode="light"] .tg-set-section,
 body[data-theme-mode="light"] .tg-setting-card,
 body[data-theme-mode="light"] .tg-mode-card,
@@ -2304,9 +2108,7 @@ body[data-theme-mode="light"] .tg-genre-chip {
 
 body[data-theme-mode="light"] .tg-src-chip.selected,
 body[data-theme-mode="light"] .tg-lib-pill.selected,
-body[data-theme-mode="light"] .tg-genre-chip.selected,
-body[data-theme-mode="light"] .tg-lang-pill.selected,
-body[data-theme-mode="light"] .tg-auth-tab.selected {
+body[data-theme-mode="light"] .tg-genre-chip.selected {
   background: var(--accent);
   color: var(--accent-ink);
   border-color: transparent;
@@ -2421,8 +2223,7 @@ body[data-theme-mode="light"] .tg-sheet-backdrop {
   backdrop-filter: blur(8px);
 }
 
-body[data-theme-mode="light"] .tg-sheet,
-body[data-theme-mode="light"] .tg-auth-modal-card {
+body[data-theme-mode="light"] .tg-sheet {
   background: #FFFFFF;
   border-color: var(--border);
   box-shadow: 0 22px 60px rgba(15, 23, 42, 0.16);
@@ -2505,72 +2306,455 @@ body[data-theme-mode="light"] .tg-soft-btn {
   color: #111827;
 }
 
-
-.tg-modal-linked-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+/* ============================================================================
+ * V182 ADDITIONS: Telegram Chat Track Cards, Playlist Toolbar, Ecosystem Connect
+ * & Spotify-Style Settings + Searchable Language Plashka
+ * ============================================================================ */
+.tg-track-row.is-tg-chat {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.045), rgba(var(--accent-rgb), 0.06));
+  border-color: rgba(255, 255, 255, 0.09);
+  padding: 9px 11px;
   gap: 8px;
 }
 
-.tg-transfer-tg-btn {
-  height: 36px;
-  padding: 0 13px;
-  border-radius: 10px;
-  border: 1px solid rgba(52, 211, 153, 0.35);
-  background: rgba(52, 211, 153, 0.14);
+.tg-track-cover {
+  position: relative;
+  overflow: hidden;
+}
+
+.tg-chat-play-badge {
+  position: absolute;
+  inset: auto 3px 3px auto;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(9, 10, 15, 0.82);
+  color: #ffffff;
+  font-size: 8.5px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.tg-track-row.is-playing .tg-chat-play-badge {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: transparent;
+}
+
+.tg-track-sub-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.tg-track-sub-row small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tg-track-source-pill {
+  flex-shrink: 0;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(var(--accent-rgb), 0.14);
+  color: var(--text);
+  border: 1px solid rgba(var(--accent-rgb), 0.28);
+}
+
+.tg-track-source-pill.is-offline {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.35);
   color: #34d399;
-  font-family: inherit;
-  font-size: 12.5px;
+}
+
+.tg-row-btn.is-pl-add,
+.tg-row-btn.is-remove {
+  width: 32px;
+  height: 32px;
+  font-size: 14px;
   font-weight: 700;
+}
+
+.tg-row-btn.is-remove:hover {
+  color: #f87171;
+}
+
+.tg-detail-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.tg-detail-bar b {
+  flex: 1;
+  min-width: 100px;
+  font-size: 17px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tg-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tg-offline-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 750;
   cursor: pointer;
 }
 
-body[data-theme-mode="light"] .tg-transfer-tg-btn {
+.tg-offline-pill.is-cached {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #34d399;
+}
+
+.tg-icon-pill-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+  font-size: 14px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.tg-icon-pill-btn.is-danger {
+  border-color: rgba(239, 68, 68, 0.35);
+  color: #f87171;
+}
+
+.tg-create-pl-btn {
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.tg-eco-hero-card {
+  align-items: center;
+  flex-wrap: wrap;
+  cursor: default;
+}
+
+.tg-eco-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.tg-eco-btn.is-connected {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.42);
+}
+
+/* Spotify-style Settings Sheet */
+.tg-sp-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tg-sp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--border);
+  color: var(--text);
+  text-align: left;
+}
+
+.tg-sp-row-btn,
+.tg-sp-toggle-row {
+  width: 100%;
+  cursor: pointer;
+}
+
+.tg-sp-row-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tg-sp-row-copy b {
+  font-size: 13.5px;
+  font-weight: 750;
+}
+
+.tg-sp-row-copy small {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.tg-sp-row-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.tg-sp-lang-pill {
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--border-strong);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Spotify green switch look */
+.tg-sp-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 44px;
+  height: 26px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.18s ease;
+}
+
+.tg-sp-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
+  transition: transform 0.18s ease;
+}
+
+.tg-sp-switch:checked {
+  background: #1ed760;
+  border-color: #1ed760;
+}
+
+.tg-sp-switch:checked::after {
+  transform: translateX(18px);
+}
+
+/* Spotify Searchable Language Plashka Sheet */
+.tg-sp-lang-sheet,
+.tg-pl-editor-card,
+.tg-pick-pl-card {
+  width: min(100%, 460px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tg-sp-lang-sheet {
+  max-height: 82dvh;
+}
+
+.tg-sp-lang-search {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 13px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font-size: 14px;
+  outline: none;
+}
+
+.tg-sp-lang-list,
+.tg-pick-pl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 55dvh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.tg-sp-lang-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tg-sp-lang-opt:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.tg-sp-lang-opt.is-active {
+  background: rgba(var(--accent-rgb), 0.16);
+  border-color: rgba(var(--accent-rgb), 0.38);
+  font-weight: 750;
+}
+
+.tg-sp-lang-check {
+  color: #1ed760;
+  font-weight: 900;
+}
+
+.tg-stack-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tg-stack-form input {
+  min-height: 42px;
+  padding: 0 13px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: rgba(7, 7, 9, 0.78);
+  color: var(--text);
+  font-size: 14px;
+  outline: none;
+}
+
+.tg-pick-pl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.tg-pick-pl-row b { font-size: 13.5px; }
+.tg-pick-pl-row small { font-size: 11.5px; color: var(--muted); }
+
+/* Light Theme (Frost Light) Overrides for V182 Components */
+body[data-theme-mode="light"] .tg-track-row.is-tg-chat {
+  background: #FFFFFF;
+  border-color: var(--border);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+}
+
+body[data-theme-mode="light"] .tg-track-source-pill {
+  background: #ECEEF2;
+  color: #334155;
+  border-color: var(--border);
+}
+
+body[data-theme-mode="light"] .tg-track-source-pill.is-offline {
   background: rgba(5, 150, 105, 0.12);
   border-color: rgba(5, 150, 105, 0.3);
   color: #047857;
 }
 
-.tg-auth-tabs {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  padding: 4px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid var(--border);
-}
-
-.tg-auth-tab {
-  min-height: 36px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--muted);
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background 150ms ease, color 150ms ease;
-}
-
-.tg-auth-tab.is-active {
-  background: rgba(255, 255, 255, 0.14);
-  color: var(--ink);
-}
-
-body[data-theme-mode="light"] .tg-auth-tabs {
+body[data-theme-mode="light"] .tg-offline-pill,
+body[data-theme-mode="light"] .tg-icon-pill-btn,
+body[data-theme-mode="light"] .tg-sp-lang-pill,
+body[data-theme-mode="light"] .tg-pick-pl-row {
   background: #ECEEF2;
+  border-color: var(--border-strong);
+  color: #111827;
+}
+
+body[data-theme-mode="light"] .tg-offline-pill.is-cached,
+body[data-theme-mode="light"] .tg-eco-btn.is-connected {
+  background: rgba(5, 150, 105, 0.12);
+  border-color: rgba(5, 150, 105, 0.35);
+  color: #047857;
+}
+
+body[data-theme-mode="light"] .tg-sp-row {
+  background: #F8FAFC;
+  border-color: var(--border);
+  color: #111827;
+}
+
+body[data-theme-mode="light"] .tg-sp-lang-search,
+body[data-theme-mode="light"] .tg-stack-form input {
+  background: #F4F5F7;
+  border-color: var(--border-strong);
+  color: #111827;
+}
+
+body[data-theme-mode="light"] .tg-sp-lang-opt {
+  color: #111827;
+}
+
+body[data-theme-mode="light"] .tg-sp-lang-opt:hover {
+  background: #ECEEF2;
+}
+
+body[data-theme-mode="light"] .tg-sp-switch {
+  background: #CBD5E1;
+  border-color: rgba(15, 23, 42, 0.14);
+}
+
+body[data-theme-mode="light"] .tg-pl-pill-badge {
+  background: #ECEEF2;
+  color: #111827;
   border-color: var(--border-strong);
 }
 
-body[data-theme-mode="light"] .tg-auth-tab {
-  color: #4B5563;
-}
-
-body[data-theme-mode="light"] .tg-auth-tab.is-active {
-  background: #FFFFFF;
-  color: #111827;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+@media (min-width: 720px) {
+  .tg-sp-lang-sheet,
+  .tg-pl-editor-card,
+  .tg-pick-pl-card,
+  .tg-settings-sheet {
+    border-radius: 22px;
+    margin: auto;
+  }
 }

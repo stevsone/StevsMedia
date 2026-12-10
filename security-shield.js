@@ -1,5 +1,5 @@
 /* ============================================================================
- * StevsMedia Shield v1.5.1 — Zero-Exposure Account Protection & Breach Lockdown
+ * StevsMedia Shield v1.6.0 — Zero-Exposure Account Protection & Breach Lockdown
  * ----------------------------------------------------------------------------
  * Defends every user account (macOS, Windows, Web) against:
  *   1. Global incident / breach kill-switch via read-only Supabase security_status
@@ -17,7 +17,7 @@
   'use strict';
 
   const PINNED_SUPABASE_URL = 'https://jscitftgeeghztswzbfg.supabase.co';
-  const PINNED_APP_VERSION = '1.5.1';
+  const PINNED_APP_VERSION = '1.6.0';
   const SEAL_KEY = 'stevsmedia-shield-seal-v1';
   const AUTH_SESSION_KEY = 'stevsmedia-auth-session';
   const PROFILE_KEY = 'stevsmedia-user-profile-v1';

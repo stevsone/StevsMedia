@@ -8,7 +8,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http://127.0.0.1:* http://localhost:*; media-src 'self' blob: data: https: http://127.0.0.1:* http://localhost:*; font-src 'self' data:; connect-src 'self' https://jscitftgeeghztswzbfg.supabase.co https: http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'self'">
   <title>StevsMedia · Telegram Mini App</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="./tg-app.css?v=20">
+  <link rel="stylesheet" href="./tg-app.css?v=22">
 </head>
 <body data-theme-mode="obsidian" data-theme-preset="crimson">
   <div class="tg-shell" id="tgShell">
@@ -118,7 +118,8 @@
         <div class="tg-lib-filter-pills" id="tgLibFilterPills" role="tablist">
           <button type="button" class="tg-lib-pill selected" data-lib-filter="all" data-i18n="pillLibrary">Библиотека</button>
           <button type="button" class="tg-lib-pill" data-lib-filter="downloads" data-i18n="pillDownloads">↓ Загрузки</button>
-          <button type="button" class="tg-lib-pill" data-lib-filter="favorites" data-i18n="pillFavorites">♡ Избранное</button>
+          <button type="button" class="tg-lib-pill" data-lib-filter="playlists" data-i18n="pillPlaylists">♫ Плейлисты</button>
+          <button type="button" class="tg-lib-pill" data-lib-filter="favorites" id="tgLibFavPill" data-i18n="pillFavorites" hidden>♡ Избранное</button>
         </div>
 
         <div id="tgLibOverview" class="tg-lib-overview">
@@ -134,7 +135,7 @@
               <span class="tg-chevron">›</span>
             </button>
 
-            <button type="button" class="tg-lib-wide-card tg-wide-fav" id="tgOpenFavoritesBtn">
+            <button type="button" class="tg-lib-wide-card tg-wide-fav" id="tgOpenFavoritesBtn" hidden>
               <span class="tg-lib-ico-box is-accent" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20.5s-7-4.35-9.2-8.4C1.2 9.1 3.1 5.5 6.8 5.5c2.1 0 3.7 1.1 5.2 2.8 1.5-1.7 3.1-2.8 5.2-2.8 3.7 0 5.6 3.6 4 6.6-2.2 4.05-9.2 8.4-9.2 8.4Z"></path></svg>
               </span>
@@ -157,10 +158,13 @@
             </button>
           </div>
 
-          <section class="tg-block" id="tgEcoPlaylistsSection" hidden>
+          <section class="tg-block" id="tgEcoPlaylistsSection">
             <div class="tg-block-head">
-              <h2 data-i18n="ecoPlaylists">Экосистема StevsMedia</h2>
-              <span class="tg-muted-count" data-i18n="ecoSynced">Синхронизировано</span>
+              <div>
+                <h2 data-i18n="ecoPlaylists">Плейлисты</h2>
+                <span class="tg-muted-count" id="tgPlaylistsSyncSub" data-i18n="ecoSynced">Telegram и StevsMedia</span>
+              </div>
+              <button type="button" class="tg-all-pill tg-create-pl-btn" id="tgCreatePlaylistBtn" data-i18n="createPlBtn">＋ Создать</button>
             </div>
             <div id="tgEcoPlList" class="tg-pl-list"></div>
           </section>
@@ -170,7 +174,12 @@
           <div class="tg-detail-bar">
             <button type="button" class="tg-back-btn" id="tgLibBackBtn" data-i18n="back">‹ Назад</button>
             <b id="tgLibDetailTitle">Коллекция</b>
-            <button type="button" class="tg-all-pill" id="tgLibDetailSendAll" hidden data-i18n="toChat">↓ В чат</button>
+            <div class="tg-detail-actions">
+              <button type="button" class="tg-all-pill tg-offline-pill" id="tgLibDetailOfflineBtn" title="Скачать для офлайн-прослушивания">↓ Скачать</button>
+              <button type="button" class="tg-icon-pill-btn" id="tgLibDetailRenameBtn" title="Переименовать плейлист" aria-label="Переименовать плейлист" hidden>✎</button>
+              <button type="button" class="tg-icon-pill-btn is-danger" id="tgLibDetailDeleteBtn" title="Удалить плейлист" aria-label="Удалить плейлист" hidden>🗑</button>
+              <button type="button" class="tg-all-pill" id="tgLibDetailSendAll" hidden data-i18n="toChat">↓ В чат</button>
+            </div>
           </div>
           <div class="tg-track-list" id="tgLibDetailList"></div>
         </div>
@@ -216,20 +225,23 @@
           </div>
         </div>
 
-        <!-- Direct StevsMedia Account Login / Sync Card -->
-        <button type="button" class="tg-connect-card" id="tgConnectCardBtn">
+        <!-- One-Tap StevsMedia Ecosystem Connect / Disconnect Card -->
+        <div class="tg-connect-card tg-eco-hero-card" id="tgConnectCard">
           <div class="tg-connect-left">
             <span class="tg-connect-ico" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M2 20h20"></path></svg>
             </span>
             <div class="tg-connect-copy">
-              <b data-i18n="accountSyncTitle">Аккаунт StevsMedia</b>
-              <small data-i18n="accountSyncDesc">Войди по почте и паролю или через Gmail — синхронизируй загрузки и аватар</small>
-              <span class="tg-connect-status" id="tgConnectStatusLine">○ Не выполнен вход · нажми для входа</span>
+              <b data-i18n="ecoTitle">Экосистема StevsMedia</b>
+              <small data-i18n="ecoDesc">Подключи телефон, macOS, Windows и сайт для синхронизации музыки и плейлистов</small>
+              <span class="tg-connect-status" id="tgConnectStatusLine">○ Не подключено</span>
             </div>
           </div>
-          <span class="tg-connect-device-pill" id="tgConnectDevicePill" data-i18n="signIn">Войти ›</span>
-        </button>
+          <div class="tg-eco-actions" id="tgProfileEcoActions">
+            <button type="button" class="tg-primary-cta tg-eco-btn" id="tgConnectCardBtn" data-i18n="ecoConnectBtn">Подключиться</button>
+            <button type="button" class="tg-danger-btn tg-eco-disconnect-btn" id="tgProfileEcoDisconnectBtn" hidden data-i18n="ecoDisconnectBtn">Отключить</button>
+          </div>
+        </div>
 
         <!-- Clean 2-Tile Quick Actions (Загрузки + Язык — NO Playlists, NO QR Scanner!) -->
         <div class="tg-quick-tiles">
@@ -342,50 +354,63 @@
     </div>
 
     <!-- ================================================================
-         MODAL 2: UNIFIED SETTINGS SHEET (Profile + Avatar + Direct Account Login + Theme + Language)
+         MODAL 2: SPOTIFY-STYLE SETTINGS SHEET (Ecosystem Connect + Language + Audio + Theme + Profile)
          ================================================================ -->
     <div class="tg-sheet-backdrop" id="tgSettingsSheet" hidden>
       <div class="tg-sheet tg-settings-sheet">
         <div class="tg-sheet-head">
-          <b data-i18n="settingsTitle">Настройки и профиль</b>
+          <b data-i18n="settingsTitle">Настройки</b>
           <button type="button" class="tg-sheet-close" id="tgSettingsClose" aria-label="Закрыть">✕</button>
         </div>
 
-        <!-- Profile Editor -->
-        <div class="tg-set-section">
-          <h3 data-i18n="profileData">Данные профиля</h3>
-          <form id="tgProfileNameForm" class="tg-inline-form">
-            <input id="tgNameInput" type="text" maxlength="48" placeholder="Твоё имя">
-            <button type="submit" class="tg-primary-btn" data-i18n="save">Сохранить</button>
-          </form>
-          <div class="tg-two-col-btns">
-            <button type="button" class="tg-chrome-btn" id="tgPickAvatarFromSheet" data-i18n="pickAvatar">📷 Своя аватарка</button>
-            <button type="button" class="tg-chrome-btn" id="tgResetTgAvatarBtn" data-i18n="resetTgAvatar">↺ Из Telegram</button>
+        <!-- Ecosystem Connection (NO Gmail/Password/Login Forms!) -->
+        <div class="tg-set-section tg-sp-section">
+          <h3 data-i18n="ecoTitle">Экосистема StevsMedia</h3>
+          <div class="tg-sp-row">
+            <div class="tg-sp-row-copy">
+              <b id="tgSettingsEcoStatusTitle">○ Не подключено</b>
+              <small id="tgSettingsEcoSub" data-i18n="ecoSettingsDesc">Автоматическое подключение к приложению (iPhone, Android, macOS, Windows) или сайту</small>
+            </div>
+            <div class="tg-sp-row-controls">
+              <button type="button" class="tg-primary-cta" id="tgSettingsEcoConnectBtn" data-i18n="ecoConnectBtn">Подключиться к экосистеме</button>
+              <button type="button" class="tg-danger-btn" id="tgSettingsEcoDisconnectBtn" hidden data-i18n="ecoDisconnectBtn">Отключить</button>
+            </div>
           </div>
         </div>
 
-        <!-- StevsMedia Cloud Sync (Clean Auth Modal Launcher — matches main app) -->
-        <div class="tg-set-section">
-          <h3 data-i18n="accountSyncTitle">Аккаунт StevsMedia</h3>
-          <div id="tgCloudSignedOutBox">
-            <div class="tg-settings-auth-cta-row" id="tgSettingsAuthCtaRow">
-              <span class="tg-setting-desc" data-i18n="authSubtitleSettings">Google / Gmail, Apple или пароль</span>
-              <button type="button" class="tg-primary-cta" id="tgSettingsOpenAuthBtn" data-i18n="openAuthBtn">Войти</button>
+        <!-- Spotify-Style Language Selector -->
+        <div class="tg-set-section tg-sp-section" id="tgLangSettingsSection">
+          <h3 data-i18n="langSection">Язык</h3>
+          <button type="button" class="tg-sp-row tg-sp-row-btn" id="tgSettingsLangBtn">
+            <div class="tg-sp-row-copy">
+              <b data-i18n="langRowTitle">Язык интерфейса</b>
+              <small data-i18n="langRowSub">Выбери язык приложения — 55+ языков</small>
             </div>
-            <small class="tg-hint-text" id="tgCloudAuthMsg"></small>
-          </div>
+            <span class="tg-sp-lang-pill" id="tgSettingsLangVal">Русский (Russian) ▾</span>
+          </button>
+        </div>
 
-          <div id="tgCloudSignedInBox" class="tg-cloud-linked-box" hidden>
-            <div>
-              <b id="tgCloudLinkedEmail">you@gmail.com</b>
-              <small data-i18n="syncedAll">● Синхронизировано с Mac, ПК, Web и iPhone</small>
+        <!-- Explicit Content & Non-Stop Playback (Spotify Settings parity) -->
+        <div class="tg-set-section tg-sp-section">
+          <h3 data-i18n="playbackTitle">Воспроизведение и контент</h3>
+          <label class="tg-sp-row tg-sp-toggle-row" for="tgExplicitToggle">
+            <div class="tg-sp-row-copy">
+              <b data-i18n="explicitTitle">Контент для взрослых (Explicit)</b>
+              <small data-i18n="explicitSub">Разрешить треки с пометкой E</small>
             </div>
-            <button type="button" class="tg-danger-btn" id="tgCloudLogoutBtn" data-i18n="logout">Выйти</button>
-          </div>
+            <input type="checkbox" class="tg-sp-switch" id="tgExplicitToggle" checked>
+          </label>
+          <label class="tg-sp-row tg-sp-toggle-row" for="tgAutoplayToggle">
+            <div class="tg-sp-row-copy">
+              <b data-i18n="autoplayTitle">Музыка нон-стоп</b>
+              <small data-i18n="autoplaySub">Включать похожие треки после завершения очереди</small>
+            </div>
+            <input type="checkbox" class="tg-sp-switch" id="tgAutoplayToggle" checked>
+          </label>
         </div>
 
         <!-- Theme Modes (3: Obsidian / Graphite / Frost Light) + 7 Accent Colors -->
-        <div class="tg-set-section">
+        <div class="tg-set-section tg-sp-section">
           <h3 data-i18n="themeTitle">Внешний вид и тема</h3>
           <div class="tg-theme-mode-3" id="tgThemeModeGrid" role="group" aria-label="Тема оформления">
             <button type="button" class="tg-mode-card selected" data-theme-mode="obsidian">
@@ -425,86 +450,67 @@
           </div>
         </div>
 
-        <!-- Language Switcher -->
-        <div class="tg-set-section">
-          <h3 data-i18n="langSection">Язык интерфейса и бота</h3>
-          <div class="tg-lang-grid" id="tgLangGrid">
-            <button type="button" class="tg-lang-pill selected" data-lang="ru">🇷🇺 Русский</button>
-            <button type="button" class="tg-lang-pill" data-lang="en">🇬🇧 English</button>
-            <button type="button" class="tg-lang-pill" data-lang="zh">🇨🇳 中文</button>
-            <button type="button" class="tg-lang-pill" data-lang="de">🇩🇪 Deutsch</button>
-            <button type="button" class="tg-lang-pill" data-lang="es">🇪🇸 Español</button>
-            <button type="button" class="tg-lang-pill" data-lang="fr">🇫🇷 Français</button>
+        <!-- Profile Editor -->
+        <div class="tg-set-section tg-sp-section">
+          <h3 data-i18n="profileData">Профиль</h3>
+          <form id="tgProfileNameForm" class="tg-inline-form">
+            <input id="tgNameInput" type="text" maxlength="48" placeholder="Твоё имя">
+            <button type="submit" class="tg-primary-btn" data-i18n="save">Сохранить</button>
+          </form>
+          <div class="tg-two-col-btns">
+            <button type="button" class="tg-chrome-btn" id="tgPickAvatarFromSheet" data-i18n="pickAvatar">📷 Своя аватарка</button>
+            <button type="button" class="tg-chrome-btn" id="tgResetTgAvatarBtn" data-i18n="resetTgAvatar">↺ Из Telegram</button>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- Clean StevsMedia Account Auth Modal (Gmail + Email Code on top, Google & Apple below) -->
-    <div class="tg-sheet-backdrop tg-auth-modal-backdrop" id="tgAuthModal" hidden>
-      <div class="tg-sheet tg-auth-modal-card" role="dialog" aria-modal="true" aria-labelledby="tgAuthModalTitle">
+    <!-- ================================================================
+         MODAL 3: SPOTIFY-STYLE LANGUAGE PICKER PLASHKA
+         ================================================================ -->
+    <div class="tg-sheet-backdrop" id="tgLangSheet" hidden>
+      <div class="tg-sheet tg-sp-lang-sheet" role="dialog" aria-modal="true" aria-labelledby="tgLangSheetTitle">
         <div class="tg-sheet-head">
-          <b id="tgAuthModalTitle" data-i18n="authModalTitle">Вход в StevsMedia</b>
-          <button type="button" class="tg-sheet-close" id="tgAuthModalClose" aria-label="Закрыть">✕</button>
+          <b id="tgLangSheetTitle" data-i18n="langSection">Язык</b>
+          <button type="button" class="tg-sheet-close" id="tgLangSheetClose" aria-label="Закрыть">✕</button>
         </div>
-
-        <div id="tgModalLoggedOutBody" class="tg-auth-modal-body">
-          <p class="tg-setting-desc tg-auth-modal-sub" id="tgModalAuthSub" data-i18n="authModalSub">Введи Gmail — код придёт на почту, или войди по паролю прямо здесь внутри Telegram.</p>
-
-          <div class="tg-auth-tabs" id="tgModalAuthTabs" role="tablist" aria-label="Способ входа">
-            <button type="button" class="tg-auth-tab is-active" id="tgAuthTabOtpBtn" data-auth-tab="otp" role="tab" aria-selected="true">Код на Gmail</button>
-            <button type="button" class="tg-auth-tab" id="tgAuthTabPassBtn" data-auth-tab="password" role="tab" aria-selected="false">Почта и пароль</button>
-          </div>
-
-          <form id="tgModalAuthForm" class="tg-stack-form">
-            <input id="tgModalEmail" type="email" autocomplete="email" placeholder="Введите Gmail" required>
-            <button type="submit" class="tg-primary-cta tg-full-btn" id="tgModalAuthSubmit" data-i18n="signInBtn">Получить код и войти</button>
-          </form>
-
-          <form id="tgModalPasswordForm" class="tg-stack-form" hidden>
-            <input id="tgModalPassEmail" type="email" autocomplete="email" placeholder="Введите Gmail" required>
-            <input id="tgModalPassInput" type="password" autocomplete="current-password" minlength="6" placeholder="Пароль" required>
-            <button type="submit" class="tg-primary-cta tg-full-btn" id="tgModalPassSubmit">Войти</button>
-          </form>
-
-          <div id="tgModalOtpBox" class="tg-stack-form" hidden>
-            <div class="tg-otp-sent-bar">
-              <small id="tgModalSentToNote">Код отправлен на Gmail</small>
-              <button type="button" class="tg-text-link" id="tgModalChangeEmailBtn">Изменить</button>
-            </div>
-            <input id="tgModalOtpCode" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Введите код из письма">
-            <button type="button" class="tg-primary-cta tg-full-btn" id="tgModalVerifyOtpBtn" data-i18n="verifyBtn">Подтвердить</button>
-            <button type="button" class="tg-text-link tg-resend-link" id="tgModalResendOtpBtn">Отправить код ещё раз</button>
-          </div>
-
-          <small class="tg-hint-text" id="tgModalAuthStatus" aria-live="polite"></small>
-
-          <div id="tgOAuthExternalBlock">
-          <div class="tg-auth-divider"><span data-i18n="authOr">или</span></div>
-
-          <div class="tg-oauth-stack">
-            <button type="button" class="tg-oauth-btn is-google" id="tgOAuthGoogleBtn">
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
-              <span>Войти через Gmail / Google</span>
-            </button>
-            <button type="button" class="tg-oauth-btn is-apple" id="tgOAuthAppleBtn">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z"/></svg>
-              <span>Войти через Apple</span>
-            </button>
-          </div>
-          </div>
+        <div class="tg-sp-lang-search-wrap">
+          <input type="search" id="tgLangSearchInput" class="tg-sp-lang-search" placeholder="Поиск языка / Filter languages…" autocomplete="off">
         </div>
+        <div class="tg-sp-lang-list" id="tgLangList" role="listbox"></div>
+      </div>
+    </div>
 
-        <div id="tgModalLinkedBody" class="tg-cloud-linked-box" hidden>
-          <div>
-            <b id="tgModalLinkedEmail">email@gmail.com</b>
-            <small data-i18n="syncedAll">● Синхронизировано с Mac, PC, Web и Mobile</small>
-          </div>
-          <div class="tg-modal-linked-actions">
-            <button type="button" class="tg-transfer-tg-btn" id="tgTransferToBotBtn" hidden>📲 Перенести вход в Telegram</button>
-            <button type="button" class="tg-danger-btn" id="tgModalLogoutBtn" data-i18n="logout">Выйти</button>
-          </div>
+    <!-- ================================================================
+         MODAL 4: CREATE / RENAME PLAYLIST SHEET
+         ================================================================ -->
+    <div class="tg-sheet-backdrop" id="tgPlEditorModal" hidden>
+      <div class="tg-sheet tg-pl-editor-card" role="dialog" aria-modal="true" aria-labelledby="tgPlEditorTitle">
+        <div class="tg-sheet-head">
+          <b id="tgPlEditorTitle">Новый плейлист</b>
+          <button type="button" class="tg-sheet-close" id="tgPlEditorClose" aria-label="Закрыть">✕</button>
         </div>
+        <form id="tgPlEditorForm" class="tg-stack-form">
+          <input type="text" id="tgPlEditorInput" maxlength="64" placeholder="Название плейлиста" required>
+          <div class="tg-two-col-btns">
+            <button type="button" class="tg-chrome-btn" id="tgPlEditorCancel">Отмена</button>
+            <button type="submit" class="tg-primary-cta" id="tgPlEditorSubmit">Сохранить</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ================================================================
+         MODAL 5: ADD TRACK TO PLAYLIST PICKER SHEET
+         ================================================================ -->
+    <div class="tg-sheet-backdrop" id="tgPickPlModal" hidden>
+      <div class="tg-sheet tg-pick-pl-card" role="dialog" aria-modal="true" aria-labelledby="tgPickPlTitle">
+        <div class="tg-sheet-head">
+          <b id="tgPickPlTitle">Добавить в плейлист</b>
+          <button type="button" class="tg-sheet-close" id="tgPickPlClose" aria-label="Закрыть">✕</button>
+        </div>
+        <button type="button" class="tg-primary-cta tg-full-btn" id="tgPickPlCreateBtn">＋ Новый плейлист</button>
+        <div class="tg-pick-pl-list" id="tgPickPlList"></div>
       </div>
     </div>
 
@@ -512,7 +518,8 @@
     <audio id="tgAudio" preload="metadata"></audio>
   </div>
 
-  <script src="../bones-catalog.js?v=181"></script>
-  <script src="./tg-app.js?v=21"></script>
+  <script src="../i18n.js?v=183"></script>
+  <script src="../bones-catalog.js?v=183"></script>
+  <script src="./tg-app.js?v=23"></script>
 </body>
 </html>

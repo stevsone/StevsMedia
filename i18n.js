@@ -1,6 +1,5 @@
 /* ============================================================================
- * StevsMedia Multi-Language Engine (12 Languages · Zero-Reload Live Translation)
- * Languages: RU, EN, UK, DE, FR, ES, PT, IT, PL, TR, JA, KO
+ * StevsMedia Multi-Language Engine (55+ Spotify Languages · Searchable Plashka)
  * ============================================================================ */
 (function initStevsMediaI18n() {
   'use strict';
@@ -8,24 +7,83 @@
   const STORAGE_KEY = 'stevsmedia-lang-v1';
 
   const LANGUAGES = [
-    { code: 'ru', name: 'Русский', native: 'Русский', region: 'RU' },
+    { code: 'ru', name: 'Russian', native: 'Русский', region: 'RU' },
     { code: 'en', name: 'English', native: 'English', region: 'US / UK' },
     { code: 'uk', name: 'Ukrainian', native: 'Українська', region: 'UA' },
+    { code: 'be', name: 'Belarusian', native: 'Беларуская', region: 'BY' },
+    { code: 'kk', name: 'Kazakh', native: 'Қазақша', region: 'KZ' },
+    { code: 'uz', name: 'Uzbek', native: 'Oʻzbekcha', region: 'UZ' },
+    { code: 'az', name: 'Azerbaijani', native: 'Azərbaycan', region: 'AZ' },
     { code: 'de', name: 'German', native: 'Deutsch', region: 'DE' },
-    { code: 'fr', name: 'French', native: 'Français', region: 'FR' },
     { code: 'es', name: 'Spanish', native: 'Español', region: 'ES' },
-    { code: 'pt', name: 'Portuguese', native: 'Português', region: 'BR / PT' },
+    { code: 'es-419', name: 'Latin American Spanish', native: 'Español de Latinoamérica', region: 'LATAM' },
+    { code: 'fr', name: 'French', native: 'Français', region: 'FR' },
+    { code: 'fr-ca', name: 'Canadian French', native: 'Français canadien', region: 'CA' },
     { code: 'it', name: 'Italian', native: 'Italiano', region: 'IT' },
+    { code: 'nl', name: 'Dutch', native: 'Nederlands', region: 'NL' },
     { code: 'pl', name: 'Polish', native: 'Polski', region: 'PL' },
+    { code: 'pt-br', name: 'Brazilian Portuguese', native: 'Português do Brasil', region: 'BR' },
+    { code: 'pt-pt', name: 'European Portuguese', native: 'Português', region: 'PT' },
+    { code: 'ro', name: 'Romanian', native: 'Română', region: 'RO' },
+    { code: 'sk', name: 'Slovak', native: 'Slovenčina', region: 'SK' },
+    { code: 'sl', name: 'Slovenian', native: 'Slovenski', region: 'SI' },
+    { code: 'sr', name: 'Serbian', native: 'Srpski', region: 'RS' },
+    { code: 'hr', name: 'Croatian', native: 'Hrvatski', region: 'HR' },
+    { code: 'cs', name: 'Czech', native: 'Čeština', region: 'CZ' },
+    { code: 'bg', name: 'Bulgarian', native: 'Български', region: 'BG' },
+    { code: 'sv', name: 'Swedish', native: 'Svenska', region: 'SE' },
+    { code: 'nb', name: 'Norwegian', native: 'Norsk', region: 'NO' },
+    { code: 'da', name: 'Danish', native: 'Dansk', region: 'DK' },
+    { code: 'fi', name: 'Finnish', native: 'Suomi', region: 'FI' },
+    { code: 'et', name: 'Estonian', native: 'Eesti', region: 'EE' },
+    { code: 'lv', name: 'Latvian', native: 'Latviešu', region: 'LV' },
+    { code: 'lt', name: 'Lithuanian', native: 'Lietuvių', region: 'LT' },
+    { code: 'hu', name: 'Hungarian', native: 'Magyar', region: 'HU' },
+    { code: 'el', name: 'Greek', native: 'Ελληνικά', region: 'GR' },
     { code: 'tr', name: 'Turkish', native: 'Türkçe', region: 'TR' },
+    { code: 'ar', name: 'Arabic', native: 'العربية', region: 'MENA' },
+    { code: 'he', name: 'Hebrew', native: 'עברית', region: 'IL' },
+    { code: 'fa', name: 'Persian', native: 'فارسی', region: 'IR' },
+    { code: 'ur', name: 'Urdu', native: 'اردو', region: 'PK' },
+    { code: 'hi', name: 'Hindi', native: 'हिन्दी', region: 'IN' },
+    { code: 'bn', name: 'Bengali', native: 'বাংলা', region: 'BD' },
+    { code: 'pa', name: 'Punjabi', native: 'ਪੰਜਾਬੀ', region: 'IN' },
+    { code: 'mr', name: 'Marathi', native: 'मराठी', region: 'IN' },
+    { code: 'ta', name: 'Tamil', native: 'தமிழ்', region: 'IN' },
+    { code: 'te', name: 'Telugu', native: 'తెలుగు', region: 'IN' },
+    { code: 'ml', name: 'Malayalam', native: 'മലയാളം', region: 'IN' },
+    { code: 'ne', name: 'Nepali', native: 'नेपाली', region: 'NP' },
+    { code: 'th', name: 'Thai', native: 'ภาษาไทย', region: 'TH' },
+    { code: 'vi', name: 'Vietnamese', native: 'Tiếng Việt', region: 'VN' },
+    { code: 'id', name: 'Indonesian', native: 'Indonesia', region: 'ID' },
+    { code: 'ms', name: 'Melayu (Malay)', native: 'Melayu', region: 'MY' },
+    { code: 'sw', name: 'Swahili', native: 'Kiswahili', region: 'KE' },
+    { code: 'zu', name: 'Zulu', native: 'isiZulu', region: 'ZA' },
     { code: 'ja', name: 'Japanese', native: '日本語', region: 'JP' },
-    { code: 'ko', name: 'Korean', native: '한국어', region: 'KR' }
+    { code: 'ko', name: 'Korean', native: '한국어', region: 'KR' },
+    { code: 'zh-cn', name: 'Simplified Chinese', native: '简体中文', region: 'CN' },
+    { code: 'zh-hk', name: 'Chinese (Traditional) Hong Kong', native: '繁體中文（香港）', region: 'HK' },
+    { code: 'zh-tw', name: 'Traditional Chinese', native: '中文', region: 'TW' }
   ];
 
   const VALID_CODES = new Set(LANGUAGES.map((l) => l.code));
+  const LEGACY_MAP = { pt: 'pt-br', zh: 'zh-cn', no: 'nb' };
+  const DICT_ALIAS = {
+    'pt-br': 'pt',
+    'pt-pt': 'pt',
+    'es-419': 'es',
+    'fr-ca': 'fr',
+    'zh-cn': 'zh',
+    'zh-hk': 'zh',
+    'zh-tw': 'zh',
+    be: 'ru',
+    kk: 'ru',
+    uz: 'en',
+    az: 'tr',
+  };
 
-  // Canonical RU string -> [en, uk, de, fr, es, pt, it, pl, tr, ja, ko]
-  const LANG_ORDER = ['en', 'uk', 'de', 'fr', 'es', 'pt', 'it', 'pl', 'tr', 'ja', 'ko'];
+  // Canonical RU string -> [en, uk, de, fr, es, pt, it, pl, tr, ja, ko, zh]
+  const LANG_ORDER = ['en', 'uk', 'de', 'fr', 'es', 'pt', 'it', 'pl', 'tr', 'ja', 'ko', 'zh'];
 
   const PHRASES = {
     // Topbar & Navigation
@@ -156,7 +214,18 @@
     'Офлайн-кэш, проверка SHA-256 и официальные релизы': ['Offline cache, SHA-256 verification & official releases', 'Офлайн-кеш, перевірка SHA-256 та офіційні релізи', 'Offline-Cache, SHA-256-Prüfung & offizielle Releases', 'Cache hors ligne, vérification SHA-256 et versions officielles', 'Caché sin conexión, verificación SHA-256 y lanzamientos', 'Cache offline, verificação SHA-256 e lançamentos', 'Cache offline, verifica SHA-256 e rilasci ufficiali', 'Pamięć offline, weryfikacja SHA-256 i oficjalne wydania', 'Çevrimdışı önbellek, SHA-256 doğrulama ve sürümler', 'オフラインキャッシュ・SHA-256検証・公式リリース', '오프라인 캐시, SHA-256 검증 및 공식 릴리스'],
     'Исполнитель': ['Artist', 'Виконавець', 'Künstler', 'Artiste', 'Artista', 'Artista', 'Artista', 'Wykonawca', 'Sanatçı', 'アーティスト', '아티스트'],
     'Твоя музыка ждёт': ['Your music awaits', 'Твоя музика чекає', 'Deine Musik wartet', 'Votre musique vous attend', 'Tu música te espera', 'Sua música espera', 'La tua musica ti aspetta', 'Twoja muzyka czeka', 'Müziğin seni bekliyor', '音楽が待っています', '음악이 기다리고 있어요'],
-    'Выбери трек из медиатеки': ['Choose a track from your library', 'Вибери трек з медіатеки', 'Wähle einen Titel aus deiner Bibliothek', 'Choisissez un titre', 'Elige una canción', 'Escolha uma faixa', 'Scegli un brano', 'Wybierz utwór z biblioteki', 'Kitaplıktan bir parça seç', 'ライブラリから曲を選択', '라이브러리에서 트랙 선택']
+    'Выбери трек из медиатеки': ['Choose a track from your library', 'Вибери трек з медіатеки', 'Wähle einen Titel aus deiner Bibliothek', 'Choisissez un titre', 'Elige una canción', 'Escolha uma faixa', 'Scegli un brano', 'Wybierz utwór z biblioteki', 'Kitaplıktan bir parça seç', 'ライブラリから曲を選択', '라이브러리에서 트랙 선택', '从音乐库选择曲目'],
+    'Язык': ['Language', 'Мова', 'Sprache', 'Langue', 'Idioma', 'Idioma', 'Lingua', 'Język', 'Dil', '言語', '언어', '语言'],
+    'Поиск языка…': ['Filter languages…', 'Пошук мови…', 'Sprache suchen…', 'Rechercher une langue…', 'Buscar idioma…', 'Pesquisar idioma…', 'Cerca lingua…', 'Szukaj języka…', 'Dil ara…', '言語を検索…', '언어 검색…', '搜索语言…'],
+    'Экосистема StevsMedia': ['StevsMedia Ecosystem', 'Екосистема StevsMedia', 'StevsMedia-Ökosystem', 'Écosystème StevsMedia', 'Ecosistema StevsMedia', 'Ecossistema StevsMedia', 'Ecosistema StevsMedia', 'Ekosystem StevsMedia', 'StevsMedia Ekosistemi', 'StevsMediaエコシステム', 'StevsMedia 에코시스템', 'StevsMedia 生态'],
+    'Подключиться к экосистеме': ['Connect to ecosystem', 'Підключитися до екосистеми', 'Mit Ökosystem verbinden', 'Se connecter à l’écosystème', 'Conectar al ecosistema', 'Conectar ao ecossistema', 'Connetti all’ecosistema', 'Połącz z ekosystemem', 'Ekosisteme bağlan', 'エコシステムに接続', '에코시스템에 연결', '连接到生态'],
+    'Подключено': ['Connected', 'Підключено', 'Verbunden', 'Connecté', 'Conectado', 'Conectado', 'Connesso', 'Połączono', 'Bağlandı', '接続済み', '연결됨', '已连接'],
+    'Отключить': ['Disconnect', 'Відключити', 'Trennen', 'Déconnecter', 'Desconectar', 'Desconectar', 'Disconnetti', 'Rozłącz', 'Bağlantıyı kes', '切断', '연결 해제', '断开连接'],
+    'Не подключено': ['Not connected', 'Не підключено', 'Nicht verbunden', 'Non connecté', 'Sin conectar', 'Não conectado', 'Non connesso', 'Niepołączono', 'Bağlı değil', '未接続', '연결되지 않음', '未连接'],
+    'Контент для взрослых (Explicit)': ['Explicit content', 'Контент для дорослих (Explicit)', 'Explicit-Inhalte', 'Contenu explicite', 'Contenido explícito', 'Conteúdo explícito', 'Contenuto esplicito', 'Treści nieprzyzwoite', 'Sansürsüz içerik', '露骨な表現 (Explicit)', '성인용 콘텐츠', '露骨内容'],
+    'Разрешить контент для взрослых (E)': ['Allow explicit content', 'Дозволити контент для дорослих (E)', 'Explicit-Inhalte zulassen', 'Autoriser les contenus explicites', 'Permitir contenido explícito', 'Permitir conteúdo explícito', 'Consenti contenuti espliciti', 'Zezwalaj na treści (E)', 'Sansürsüz içeriğe izin ver', '露骨なコンテンツを許可', '성인용 콘텐츠 허용', '允许露骨内容'],
+    'Музыка нон-стоп': ['Autoplay', 'Музика нон-стоп', 'Autoplay', 'Lecture en continu', 'Reproducción automática', 'Reprodução automática', 'Autoplay', 'Autoodtwarzanie', 'Otomatik oynat', '自動再生', '자동 재생', '自动播放'],
+    'Качество звука': ['Audio quality', 'Якість звуку', 'Audioqualität', 'Qualité sonore', 'Calidad de audio', 'Qualidade de áudio', 'Qualità audio', 'Jakość dźwięku', 'Ses kalitesi', '音質', '오디오 음질', '音质']
   };
 
   // Build fast lookup maps per language code
@@ -170,7 +239,8 @@
 
   let currentLang = 'ru';
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
+    const rawSaved = localStorage.getItem(STORAGE_KEY);
+    const saved = LEGACY_MAP[rawSaved] || rawSaved;
     if (saved && VALID_CODES.has(saved)) currentLang = saved;
   } catch {}
 
@@ -179,27 +249,51 @@
   let applying = false;
   let rafQueued = false;
 
+  function resolveDictCode(lang = currentLang) {
+    const mapped = DICT_ALIAS[lang] || lang;
+    if (DICT[mapped]) return mapped;
+    const base = String(lang || '').split('-')[0];
+    if (DICT[base]) return base;
+    return lang === 'ru' ? 'ru' : 'en';
+  }
+
   function getLang() {
     return currentLang;
   }
 
   function getLanguageMeta(code = currentLang) {
-    return LANGUAGES.find((l) => l.code === code) || LANGUAGES[0];
+    const clean = LEGACY_MAP[code] || code;
+    return LANGUAGES.find((l) => l.code === clean) || LANGUAGES[0];
+  }
+
+  function formatLanguageLabel(item) {
+    if (!item) return 'Русский (Russian)';
+    const obj = typeof item === 'string' ? getLanguageMeta(item) : item;
+    if (obj.name && obj.native && obj.name.toLowerCase() !== obj.native.toLowerCase()) {
+      return `${obj.native} (${obj.name})`;
+    }
+    return obj.native || obj.name || obj.code;
+  }
+
+  function isRtlLanguage(code = currentLang) {
+    return /^(ar|he|fa|ur)/i.test(String(code || '').trim());
   }
 
   function translateString(raw, lang = currentLang) {
     if (!raw || typeof raw !== 'string') return raw;
-    if (lang === 'ru' || !DICT[lang]) return raw;
+    if (lang === 'ru') return raw;
+    const dictCode = resolveDictCode(lang);
+    const map = DICT[dictCode];
+    if (!map) return raw;
     const trimmed = raw.trim();
     if (!trimmed) return raw;
 
-    const map = DICT[lang];
     const exact = map.get(trimmed);
     if (exact) {
       return raw.replace(trimmed, exact);
     }
 
-    // Dynamic prefix patterns (e.g. "Только для тебя, Stevsone", "Воспроизведение на другом устройстве · ...")
+    // Dynamic prefix patterns
     if (trimmed.startsWith('Только для тебя, ')) {
       const name = trimmed.slice('Только для тебя, '.length);
       const base = map.get('Только для тебя') || 'Made for you';
@@ -217,7 +311,7 @@
     }
     if (trimmed.startsWith('Твой ID: ')) {
       const rest = trimmed.slice('Твой ID: '.length);
-      const prefix = { en: 'Your ID: ', uk: 'Твій ID: ', de: 'Deine ID: ', fr: 'Votre ID : ', es: 'Tu ID: ', pt: 'Seu ID: ', it: 'Il tuo ID: ', pl: 'Twoje ID: ', tr: 'Kimliğin: ', ja: 'あなたのID: ', ko: '내 ID: ' }[lang] || 'ID: ';
+      const prefix = { en: 'Your ID: ', uk: 'Твій ID: ', de: 'Deine ID: ', fr: 'Votre ID : ', es: 'Tu ID: ', pt: 'Seu ID: ', it: 'Il tuo ID: ', pl: 'Twoje ID: ', tr: 'Kimliğin: ', ja: 'あなたのID: ', ko: '내 ID: ', zh: '你的 ID: ' }[dictCode] || 'ID: ';
       return raw.replace(trimmed, `${prefix}${rest}`);
     }
     return raw;
@@ -275,8 +369,8 @@
     const meta = getLanguageMeta(currentLang);
     const pillLbl = document.getElementById('sidebarLangLabel');
     if (pillLbl) pillLbl.textContent = meta.native;
-    const sel = document.getElementById('stLanguageSelect');
-    if (sel && sel.value !== currentLang) sel.value = currentLang;
+    const stLbl = document.getElementById('stLangDropdownLabel');
+    if (stLbl) stLbl.textContent = formatLanguageLabel(meta);
     document.documentElement.lang = currentLang;
   }
 
@@ -292,14 +386,14 @@
   }
 
   function setLang(code) {
-    const clean = String(code || '').trim().toLowerCase();
-    if (!VALID_CODES.has(clean)) return false;
-    currentLang = clean;
+    const mapped = LEGACY_MAP[String(code || '').trim().toLowerCase()] || String(code || '').trim().toLowerCase();
+    if (!VALID_CODES.has(mapped)) return false;
+    currentLang = mapped;
     try {
-      localStorage.setItem(STORAGE_KEY, clean);
+      localStorage.setItem(STORAGE_KEY, mapped);
     } catch {}
     applyTranslations(document.body);
-    window.dispatchEvent(new CustomEvent('stevsmedia:lang-changed', { detail: { code: clean, meta: getLanguageMeta(clean) } }));
+    window.dispatchEvent(new CustomEvent('stevsmedia:lang-changed', { detail: { code: mapped, meta: getLanguageMeta(mapped) } }));
     return true;
   }
 
@@ -330,19 +424,73 @@
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
   }
 
+  function buildSpotifyLangListHtml(filterText = '') {
+    const q = String(filterText || '').trim().toLowerCase();
+    const list = q
+      ? LANGUAGES.filter((l) => `${l.native} ${l.name} ${l.code}`.toLowerCase().includes(q))
+      : LANGUAGES;
+    if (!list.length) {
+      return '<div class="sp-lang-empty">Ничего не найдено</div>';
+    }
+    return list
+      .map((l) => {
+        const active = l.code === currentLang;
+        return `<button type="button" class="sp-lang-item ${active ? 'is-active' : ''}" role="option" aria-selected="${active}" data-pick-lang="${l.code}">
+          <span class="sp-lang-check" aria-hidden="true">${active ? '✓' : ''}</span>
+          <span class="sp-lang-label">${formatLanguageLabel(l)}</span>
+        </button>`;
+      })
+      .join('');
+  }
+
+  function renderSpotifyLangPicker(containerEl, onSelect) {
+    if (!containerEl) return;
+    containerEl.innerHTML = `
+      <div class="sp-lang-search-wrap" data-no-i18n="true">
+        <input type="search" class="sp-lang-search" placeholder="Поиск языка / Filter languages…" autocomplete="off">
+      </div>
+      <div class="sp-lang-scroll" role="listbox" data-no-i18n="true">${buildSpotifyLangListHtml()}</div>
+    `;
+    const listBox = containerEl.querySelector('.sp-lang-scroll');
+    const searchInput = containerEl.querySelector('.sp-lang-search');
+    const bindClicks = () => {
+      listBox?.querySelectorAll('[data-pick-lang]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const next = btn.dataset.pickLang;
+          if (!next) return;
+          setLang(next);
+          if (typeof onSelect === 'function') onSelect(next, getLanguageMeta(next));
+        });
+      });
+    };
+    bindClicks();
+    searchInput?.addEventListener('input', () => {
+      if (listBox) {
+        listBox.innerHTML = buildSpotifyLangListHtml(searchInput.value);
+        bindClicks();
+      }
+    });
+    setTimeout(() => {
+      const activeEl = listBox?.querySelector('.sp-lang-item.is-active');
+      activeEl?.scrollIntoView({ block: 'nearest' });
+    }, 20);
+  }
+
   function ensureLanguageDialog() {
     let dlg = document.getElementById('langPickerDialog');
     if (dlg) return dlg;
     dlg = document.createElement('dialog');
     dlg.id = 'langPickerDialog';
-    dlg.className = 'glass-dialog lang-picker-dialog';
+    dlg.className = 'glass-dialog lang-picker-dialog sp-lang-dialog';
     dlg.innerHTML = `
       <div class="dialog-card lang-dialog-card">
         <button type="button" class="dialog-close" id="langDialogClose" aria-label="Закрыть">×</button>
         <p class="eyebrow">STEVSMEDIA · LANGUAGE</p>
-        <h2 id="langDialogTitle">Выберите язык</h2>
-        <p class="lang-dialog-sub">Выбери язык приложения — переводится весь интерфейс</p>
-        <div class="lang-grid" id="langPickerGrid" data-no-i18n="true"></div>
+        <h2 id="langDialogTitle">Язык</h2>
+        <p class="lang-dialog-sub">Выбери язык приложения — интерфейс обновится мгновенно</p>
+        <div id="langPickerHost" class="sp-lang-host" data-no-i18n="true"></div>
       </div>`;
     document.body.appendChild(dlg);
     dlg.querySelector('#langDialogClose')?.addEventListener('click', () => dlg.close());
@@ -354,27 +502,13 @@
 
   function openLanguageModal() {
     const dlg = ensureLanguageDialog();
-    const grid = dlg.querySelector('#langPickerGrid');
-    if (grid) {
-      grid.innerHTML = LANGUAGES.map(
-        (l) => `
-          <button type="button" class="lang-option-card ${l.code === currentLang ? 'selected' : ''}" data-pick-lang="${l.code}">
-            <b>${l.native}</b>
-            <small>${l.name} · ${l.region}</small>
-          </button>`
-      ).join('');
-      grid.querySelectorAll('[data-pick-lang]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const next = btn.dataset.pickLang;
-          setLang(next);
-          dlg.close();
-          if (typeof window.toast === 'function') {
-            const meta = getLanguageMeta(next);
-            window.toast(`${meta.native} (${meta.code.toUpperCase()})`);
-          }
-        });
-      });
-    }
+    const host = dlg.querySelector('#langPickerHost');
+    renderSpotifyLangPicker(host, (next, meta) => {
+      dlg.close();
+      if (typeof window.toast === 'function') {
+        window.toast(`${formatLanguageLabel(meta)}`);
+      }
+    });
     applyTranslations(dlg);
     if (!dlg.open) dlg.showModal();
   }
@@ -393,6 +527,10 @@
     getLang,
     setLang,
     getLanguageMeta,
+    formatLanguageLabel,
+    resolveDictCode,
+    isRtlLanguage,
+    renderSpotifyLangPicker,
     t: translateString,
     translateString,
     applyTranslations,
