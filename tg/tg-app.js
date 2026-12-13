@@ -499,17 +499,16 @@
 
   const EXTRA_I18N = {
     ru: {
-      ecoTitle: 'Экосистема StevsMedia',
-      ecoDesc: 'Подключи телефон, macOS, Windows и сайт для синхронизации музыки и плейлистов',
-      ecoSettingsDesc: 'Автоматическое подключение к приложению (iPhone, Android, macOS, Windows) или сайту',
-      ecoConnectBtn: 'Подключиться к экосистеме',
-      ecoConnectedBtn: '✓ Подключено',
+      ecoTitle: 'Подключение',
+      ecoConnectBtn: 'Подключить',
+      ecoConnectedBtn: 'Подключено',
       ecoDisconnectBtn: 'Отключить',
-      ecoStatusOff: '○ Не подключено',
-      ecoStatusOn: '● Подключено к экосистеме',
-      langRowTitle: 'Язык интерфейса',
-      langRowSub: '57 языков · формат Spotify',
+      ecoStatusOff: 'Не подключено',
+      ecoStatusOn: 'Подключено',
+      langRowTitle: 'Язык',
+      langRowSub: 'Выбери язык приложения',
       langSection: 'Язык',
+      langSearchPlaceholder: 'Поиск языка…',
       playbackTitle: 'Воспроизведение и контент',
       explicitTitle: 'Контент для взрослых (Explicit)',
       explicitSub: 'Разрешить треки с пометкой E',
@@ -524,17 +523,16 @@
       offlineSaved: '✓ Офлайн',
     },
     en: {
-      ecoTitle: 'StevsMedia Ecosystem',
-      ecoDesc: 'Connect phone, macOS, Windows & Web to sync your music and playlists',
-      ecoSettingsDesc: 'One-tap link with Phone (iPhone/Android), macOS, Windows app or Website',
-      ecoConnectBtn: 'Connect to Ecosystem',
-      ecoConnectedBtn: '✓ Connected',
+      ecoTitle: 'Connection',
+      ecoConnectBtn: 'Connect',
+      ecoConnectedBtn: 'Connected',
       ecoDisconnectBtn: 'Disconnect',
-      ecoStatusOff: '○ Not connected',
-      ecoStatusOn: '● Connected to Ecosystem',
+      ecoStatusOff: 'Not connected',
+      ecoStatusOn: 'Connected',
       langRowTitle: 'Language',
-      langRowSub: '57 languages · Spotify format',
+      langRowSub: 'Choose app language',
       langSection: 'Language',
+      langSearchPlaceholder: 'Filter languages…',
       playbackTitle: 'Playback & Content',
       explicitTitle: 'Explicit Content',
       explicitSub: 'Allow tracks marked E (Explicit)',
@@ -547,6 +545,102 @@
       pillPlaylists: 'Playlists',
       offlineDownload: '↓ Download',
       offlineSaved: '✓ Offline',
+    },
+    zh: {
+      ecoTitle: '连接',
+      ecoConnectBtn: '连接',
+      ecoConnectedBtn: '已连接',
+      ecoDisconnectBtn: '断开',
+      ecoStatusOff: '未连接',
+      ecoStatusOn: '已连接',
+      langRowTitle: '语言',
+      langRowSub: '选择应用语言',
+      langSection: '语言',
+      langSearchPlaceholder: '搜索语言…',
+      playbackTitle: '播放与内容',
+      explicitTitle: '露骨内容 (Explicit)',
+      explicitSub: '允许标记为 E 的曲目',
+      autoplayTitle: '自动连播',
+      autoplaySub: '播放结束后自动推荐相似曲目',
+      settingsTitle: '设置',
+      ecoPlaylists: '歌单',
+      ecoSynced: 'Telegram 与 StevsMedia',
+      createPlBtn: '＋ 创建',
+      pillPlaylists: '歌单',
+      offlineDownload: '↓ 下载',
+      offlineSaved: '✓ 已离线',
+    },
+    de: {
+      ecoTitle: 'Verbindung',
+      ecoConnectBtn: 'Verbinden',
+      ecoConnectedBtn: 'Verbunden',
+      ecoDisconnectBtn: 'Trennen',
+      ecoStatusOff: 'Nicht verbunden',
+      ecoStatusOn: 'Verbunden',
+      langRowTitle: 'Sprache',
+      langRowSub: 'App-Sprache wählen',
+      langSection: 'Sprache',
+      langSearchPlaceholder: 'Sprache suchen…',
+      playbackTitle: 'Wiedergabe & Inhalt',
+      explicitTitle: 'Explicit-Inhalte',
+      explicitSub: 'Titel mit E-Markierung erlauben',
+      autoplayTitle: 'Autoplay',
+      autoplaySub: 'Ähnliche Titel nach der Warteschlange abspielen',
+      settingsTitle: 'Einstellungen',
+      ecoPlaylists: 'Playlists',
+      ecoSynced: 'Telegram & StevsMedia',
+      createPlBtn: '＋ Erstellen',
+      pillPlaylists: 'Playlists',
+      offlineDownload: '↓ Laden',
+      offlineSaved: '✓ Offline',
+    },
+    es: {
+      ecoTitle: 'Conexión',
+      ecoConnectBtn: 'Conectar',
+      ecoConnectedBtn: 'Conectado',
+      ecoDisconnectBtn: 'Desconectar',
+      ecoStatusOff: 'Sin conectar',
+      ecoStatusOn: 'Conectado',
+      langRowTitle: 'Idioma',
+      langRowSub: 'Elige el idioma de la app',
+      langSection: 'Idioma',
+      langSearchPlaceholder: 'Buscar idioma…',
+      playbackTitle: 'Reproducción y contenido',
+      explicitTitle: 'Contenido explícito',
+      explicitSub: 'Permitir canciones con etiqueta E',
+      autoplayTitle: 'Reproducción automática',
+      autoplaySub: 'Seguir reproduciendo temas similares',
+      settingsTitle: 'Ajustes',
+      ecoPlaylists: 'Playlists',
+      ecoSynced: 'Telegram y StevsMedia',
+      createPlBtn: '＋ Crear',
+      pillPlaylists: 'Playlists',
+      offlineDownload: '↓ Descargar',
+      offlineSaved: '✓ Sin conexión',
+    },
+    fr: {
+      ecoTitle: 'Connexion',
+      ecoConnectBtn: 'Connecter',
+      ecoConnectedBtn: 'Connecté',
+      ecoDisconnectBtn: 'Déconnecter',
+      ecoStatusOff: 'Non connecté',
+      ecoStatusOn: 'Connecté',
+      langRowTitle: 'Langue',
+      langRowSub: 'Choisir la langue de l’app',
+      langSection: 'Langue',
+      langSearchPlaceholder: 'Rechercher une langue…',
+      playbackTitle: 'Lecture et contenu',
+      explicitTitle: 'Contenu explicite',
+      explicitSub: 'Autoriser les titres marqués E',
+      autoplayTitle: 'Lecture en continu',
+      autoplaySub: 'Lire des titres similaires après la file',
+      settingsTitle: 'Réglages',
+      ecoPlaylists: 'Playlists',
+      ecoSynced: 'Telegram et StevsMedia',
+      createPlBtn: '＋ Créer',
+      pillPlaylists: 'Playlists',
+      offlineDownload: '↓ Télécharger',
+      offlineSaved: '✓ Hors ligne',
     },
   };
 
@@ -672,9 +766,26 @@
 
   function fmtDur(sec) {
     const s = Math.round(Number(sec) || 0);
-    if (!s) return '';
+    if (!s || s < 0) return '';
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   }
+
+  function fmtChatDur(sec) {
+    const s = Math.round(Number(sec) || 0);
+    if (!s || s < 0) return '';
+    return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  }
+
+  function cleanDisplayTitle(rawTitle, fallbackArtist = '') {
+    const tStr = String(rawTitle || '').trim();
+    if (!tStr || /^скачать через @?stevsmedia/i.test(tStr) || /^скачать музык/i.test(tStr)) {
+      return fallbackArtist && !/^https?:\/\//i.test(fallbackArtist) ? fallbackArtist : 'Аудио';
+    }
+    return tStr;
+  }
+
+  const SVG_CHAT_PLAY = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M8 5.4v13.2a1 1 0 0 0 1.52.85l10.2-6.6a1 1 0 0 0 0-1.7L9.52 4.55A1 1 0 0 0 8 5.4Z"></path></svg>';
+  const SVG_CHAT_PAUSE = '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.2"></rect><rect x="13.5" y="5" width="4" height="14" rx="1.2"></rect></svg>';
 
   let toastTimer = null;
   function toast(msg) {
@@ -696,7 +807,9 @@
     const tileVal = $('#tgTileLangVal');
     if (tileVal) tileVal.textContent = meta.native || formatMiniLangLabel(state.lang);
     const setLangVal = $('#tgSettingsLangVal');
-    if (setLangVal) setLangVal.textContent = `${formatMiniLangLabel(state.lang)} ▾`;
+    if (setLangVal) setLangVal.textContent = formatMiniLangLabel(state.lang);
+    const langSearchInp = $('#tgLangSearchInput');
+    if (langSearchInp) langSearchInp.placeholder = t('langSearchPlaceholder');
     const input = $('#tgOmniInput');
     if (input) input.placeholder = t('searchPlaceholder');
     const shzStatus = $('#tgShazamStatus');
@@ -817,7 +930,8 @@
   // -------------------------------------------------------------------------
   async function apiFetch(endpoint, { method = 'GET', body = null, timeoutMs = 28000, base = API_BASE } = {}) {
     if (!base) throw new Error('API offline');
-    const headers = { 'Content-Type': 'application/json' };
+    const headers = {};
+    if (body) headers['Content-Type'] = 'application/json';
     if (INIT_DATA) headers['X-Telegram-Init-Data'] = INIT_DATA;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -938,7 +1052,15 @@
           if (typeof p.ecoConnected === 'boolean') {
             state.ecoConnected = p.ecoConnected;
             saveJson(k('ecoConnected'), state.ecoConnected);
-            if (typeof syncEcosystemUI === 'function') syncEcosystemUI();
+            if (!p.ecoConnected) {
+              state.cloudEmail = null;
+              saveJson(k('cloudEmail'), null);
+            }
+            if (typeof syncEcosystemSettingsUI === 'function') syncEcosystemSettingsUI();
+            renderProfileTab();
+          }
+          if (p.lang && p.lang !== state.lang) {
+            setLanguage(p.lang, false);
           }
           if (p.ecoConnected) void loadServerProfile();
         } catch {}
@@ -1062,7 +1184,10 @@
   function highlightPlayingRows() {
     const curId = state.playingTrack ? (state.playingTrack.catalogId || state.playingTrack.id) : '';
     $$('.tg-track-row').forEach((row) => {
-      row.classList.toggle('is-playing', Boolean(curId && row.dataset.tid === curId && !audioEl.paused));
+      const active = Boolean(curId && row.dataset.tid === curId && !audioEl.paused);
+      row.classList.toggle('is-playing', active);
+      const overlay = row.querySelector('.tg-chat-play-overlay');
+      if (overlay) overlay.innerHTML = active ? SVG_CHAT_PAUSE : SVG_CHAT_PLAY;
     });
   }
 
@@ -1167,26 +1292,30 @@
 
   async function downloadTrackToTelegram(track) {
     if (!track) return;
-    const localItem = {
-      id: track.catalogId || track.id || `tg-${Date.now().toString(36)}`,
-      catalogId: track.catalogId || '',
-      title: track.title || 'Track',
-      artist: track.artist || 'StevsMedia',
-      duration: Number(track.duration) || 0,
-      cover: track.cover || track.thumbUrl || track.thumb || '',
-      thumbUrl: track.thumbUrl || track.cover || track.thumb || '',
-      url: track.url || '',
-      source: track.source || 'web',
-      audioId: track.audioId || '',
-      streamUrl: track.streamUrl || '',
-      ts: Date.now(),
-    };
-    state.telegramDownloads = [
-      localItem,
-      ...state.telegramDownloads.filter((x) => (x.catalogId || x.id) !== (localItem.catalogId || localItem.id)),
-    ].slice(0, 200);
-    saveJson(k('tgDownloads'), state.telegramDownloads);
-    refreshAllViews();
+    const rawTitle = String(track.title || '').trim();
+    const isPlaceholderTitle = !rawTitle || /^скачать через @?stevsmedia/i.test(rawTitle) || /^аудио по ссылке$/i.test(rawTitle);
+    if (!isPlaceholderTitle) {
+      const localItem = {
+        id: track.catalogId || track.id || `tg-${Date.now().toString(36)}`,
+        catalogId: track.catalogId || '',
+        title: rawTitle,
+        artist: track.artist || 'StevsMedia',
+        duration: Number(track.duration) || 0,
+        cover: track.cover || track.thumbUrl || track.thumb || '',
+        thumbUrl: track.thumbUrl || track.cover || track.thumb || '',
+        url: track.url || '',
+        source: track.source || 'web',
+        audioId: track.audioId || '',
+        streamUrl: track.streamUrl || '',
+        ts: Date.now(),
+      };
+      state.telegramDownloads = [
+        localItem,
+        ...state.telegramDownloads.filter((x) => (x.catalogId || x.id) !== (localItem.catalogId || localItem.id)),
+      ].slice(0, 200);
+      saveJson(k('tgDownloads'), state.telegramDownloads);
+      refreshAllViews();
+    }
 
     if (state.apiLive && INIT_DATA) {
       try {
@@ -1258,23 +1387,55 @@
         const tid = String(tr.catalogId || tr.id || idx);
         const cov = tr.cover || tr.thumbUrl || tr.thumb || '';
         const dur = fmtDur(tr.duration);
+        const chatDur = fmtChatDur(tr.duration);
         const fav = isMiniFavorite(tid);
         const playing = Boolean(curId && curId === tid && !audioEl.paused);
         const isHi = Boolean(hiId && hiId === tid);
         const downloaded = isDl(tr);
         const isOffline = offlineSet.has(tid);
-        const isChatCard = Boolean(opts.telegramCard || tr.source === 'telegram' || tr.audioId || tr.streamUrl || tr.fileId);
+        const isChatCard = Boolean(opts.telegramCard);
+        const displayTitle = cleanDisplayTitle(tr.title, tr.artist);
+        const displayArtist = String(tr.artist || 'StevsMedia').trim();
+
+        if (isChatCard) {
+          const chatSub = chatDur ? `${displayArtist} · ${chatDur}` : displayArtist;
+          return `
+            <div class="tg-track-row is-tg-chat ${playing ? 'is-playing' : ''} ${isHi ? 'is-highlighted' : ''}" data-tid="${esc(tid)}">
+              <button type="button" class="tg-track-main tg-chat-main" data-play-idx="${idx}">
+                <span class="tg-chat-circle-cover" style="${cov ? `background-image:url('${esc(cov)}')` : ''}">
+                  <span class="tg-chat-play-overlay" aria-hidden="true">${playing ? SVG_CHAT_PAUSE : SVG_CHAT_PLAY}</span>
+                </span>
+                <span class="tg-track-meta tg-chat-meta">
+                  <b>${esc(displayTitle)}</b>
+                  <span class="tg-chat-subline">
+                    <small>${esc(chatSub)}</small>
+                    ${isOffline ? '<span class="tg-chat-offline-dot" title="Доступно офлайн" aria-label="Офлайн">●</span>' : ''}
+                  </span>
+                </span>
+              </button>
+              <div class="tg-row-actions tg-chat-actions">
+                <button type="button" class="tg-row-btn tg-chat-act-btn ${fav ? 'is-fav' : ''}" data-fav-idx="${idx}" aria-label="Favorite">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="${fav ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="M12 20.5s-7-4.35-9.2-8.4C1.2 9.1 3.1 5.5 6.8 5.5c2.1 0 3.7 1.1 5.2 2.8 1.5-1.7 3.1-2.8 5.2-2.8 3.7 0 5.6 3.6 4 6.6-2.2 4.05-9.2 8.4-9.2 8.4Z"></path></svg>
+                </button>
+                ${
+                  opts.playlistId
+                    ? `<button type="button" class="tg-row-btn tg-chat-act-btn is-remove" data-rm-pl-idx="${idx}" title="Убрать из плейлиста" aria-label="Убрать из плейлиста">✕</button>`
+                    : `<button type="button" class="tg-row-btn tg-chat-act-btn is-pl-add" data-add-pl-idx="${idx}" title="Добавить в плейлист" aria-label="Добавить в плейлист">＋</button>`
+                }
+              </div>
+            </div>`;
+        }
+
         const rawSrc = tr.platformLabel || srcLabelMap[tr.source] || (tr.source && tr.source !== 'stevsmedia' ? tr.source : '');
-        const subText = `${tr.artist || 'StevsMedia'}${dur ? ` · ${dur}` : ''}`;
+        const subText = `${displayArtist}${dur ? ` · ${dur}` : ''}`;
         return `
-          <div class="tg-track-row ${isChatCard ? 'is-tg-chat' : ''} ${playing ? 'is-playing' : ''} ${downloaded ? 'is-downloaded' : ''} ${isHi ? 'is-highlighted' : ''}" data-tid="${esc(tid)}">
+          <div class="tg-track-row ${playing ? 'is-playing' : ''} ${downloaded ? 'is-downloaded' : ''} ${isHi ? 'is-highlighted' : ''}" data-tid="${esc(tid)}">
             <button type="button" class="tg-track-main" data-play-idx="${idx}">
               <span class="tg-track-cover" style="${cov ? `background-image:url('${esc(cov)}')` : ''}">
                 ${cov ? '' : '♫'}
-                ${isChatCard ? `<span class="tg-chat-play-badge">${playing ? '❚❚' : '▶'}</span>` : ''}
               </span>
               <span class="tg-track-meta">
-                <b>${esc(tr.title || 'Трек')}</b>
+                <b>${esc(displayTitle)}</b>
                 <span class="tg-track-sub-row">
                   <small>${esc(subText)}</small>
                   ${rawSrc ? `<span class="tg-track-source-pill">${esc(rawSrc)}</span>` : ''}
@@ -1360,7 +1521,7 @@
       return;
     }
     block.hidden = false;
-    renderTrackRows(list, state.telegramDownloads.slice(0, 5), '');
+    renderTrackRows(list, state.telegramDownloads.slice(0, 5), '', { telegramCard: true });
   }
 
   $('#tgJumpToLibBtn').addEventListener('click', () => {
@@ -2111,9 +2272,9 @@
       avEl.textContent = initial;
     }
 
-    const synced = Boolean(state.ecoConnected || state.cloudEmail || state.supabaseSession?.user?.email);
+    const synced = Boolean(state.ecoConnected);
     const pillEl = $('#tgProfileEcoPill');
-    if (pillEl) pillEl.textContent = synced ? '● StevsMedia Ecosystem' : '● Mini App';
+    if (pillEl) pillEl.textContent = synced ? `● ${t('ecoStatusOn')}` : '● Mini App';
     const stLine = $('#tgConnectStatusLine');
     if (stLine) {
       stLine.textContent = synced
@@ -2123,8 +2284,8 @@
     }
     const connectCardBtn = $('#tgConnectCardBtn');
     if (connectCardBtn) {
-      connectCardBtn.textContent = synced ? t('ecoConnectedBtn') : t('ecoConnectBtn');
-      connectCardBtn.classList.toggle('is-connected', synced);
+      connectCardBtn.hidden = synced;
+      connectCardBtn.textContent = t('ecoConnectBtn');
     }
     const profileDiscBtn = $('#tgProfileEcoDisconnectBtn');
     if (profileDiscBtn) profileDiscBtn.hidden = !synced;
@@ -2211,9 +2372,9 @@
     img.src = objUrl;
   });
 
-  // Settings Sheet + 2 Clean Quick Tiles + Spotify Language Plashka
+  // Settings Sheet + 2 Clean Quick Tiles + Spotify Language Menu
   function syncEcosystemSettingsUI() {
-    const connected = Boolean(state.ecoConnected || state.cloudEmail || state.supabaseSession?.user?.email);
+    const connected = Boolean(state.ecoConnected);
     const titleEl = $('#tgSettingsEcoStatusTitle');
     const connectBtn = $('#tgSettingsEcoConnectBtn');
     const discBtn = $('#tgSettingsEcoDisconnectBtn');
@@ -2221,11 +2382,11 @@
       titleEl.textContent = connected
         ? (state.cloudEmail ? `${t('ecoStatusOn')} · ${state.cloudEmail}` : t('ecoStatusOn'))
         : t('ecoStatusOff');
-      titleEl.style.color = connected ? '#1ed760' : '';
+      titleEl.classList.toggle('is-on', connected);
     }
     if (connectBtn) {
-      connectBtn.textContent = connected ? t('ecoConnectedBtn') : t('ecoConnectBtn');
-      connectBtn.classList.toggle('is-connected', connected);
+      connectBtn.hidden = connected;
+      connectBtn.textContent = t('ecoConnectBtn');
     }
     if (discBtn) discBtn.hidden = !connected;
   }
@@ -2236,29 +2397,30 @@
     const langs = Array.isArray(window.StevsI18n?.LANGUAGES)
       ? window.StevsI18n.LANGUAGES
       : [
-          { code: 'ru', native: 'Русский', english: 'Russian' },
-          { code: 'en', native: 'English', english: 'English' },
-          { code: 'zh', native: '中文', english: 'Chinese' },
-          { code: 'de', native: 'Deutsch', english: 'German' },
-          { code: 'es', native: 'Español', english: 'Spanish' },
-          { code: 'fr', native: 'Français', english: 'French' },
+          { code: 'ru', native: 'Русский', name: 'Russian' },
+          { code: 'en', native: 'English', name: 'English' },
+          { code: 'zh-cn', native: '简体中文', name: 'Simplified Chinese' },
+          { code: 'de', native: 'Deutsch', name: 'German' },
+          { code: 'es', native: 'Español', name: 'Spanish' },
+          { code: 'fr', native: 'Français', name: 'French' },
         ];
     const q = String(filterQuery || '').trim().toLowerCase();
     const filtered = q
-      ? langs.filter((l) => `${l.native} ${l.english || l.name || l.code} ${l.code}`.toLowerCase().includes(q))
+      ? langs.filter((l) => `${l.native} ${l.name || l.english || l.code} ${l.code}`.toLowerCase().includes(q))
       : langs;
     if (!filtered.length) {
       box.innerHTML = '<div class="tg-empty-card">Ничего не найдено</div>';
       return;
     }
+    const activeNorm = String(window.StevsI18n?.getLanguageMeta?.(state.lang)?.code || state.lang || 'ru').toLowerCase();
     box.innerHTML = filtered
       .map((l) => {
-        const active = String(state.lang).toLowerCase() === String(l.code).toLowerCase();
-        const englishName = l.english || l.name || l.code;
+        const active = activeNorm === String(l.code).toLowerCase();
+        const englishName = l.name || l.english || l.code;
         const lbl = l.native.toLowerCase() === englishName.toLowerCase() ? l.native : `${l.native} (${englishName})`;
         return `<button type="button" class="tg-sp-lang-opt ${active ? 'is-active' : ''}" role="option" aria-selected="${active}" data-lang-pick="${esc(l.code)}">
-          <span>${esc(lbl)}</span>
-          ${active ? '<span class="tg-sp-lang-check">✓</span>' : ''}
+          <span class="tg-sp-lang-check" aria-hidden="true">${active ? '✓' : ''}</span>
+          <span class="tg-sp-lang-label">${esc(lbl)}</span>
         </button>`;
       })
       .join('');
@@ -2276,10 +2438,16 @@
     const sheet = $('#tgLangSheet');
     if (!sheet) return;
     const inp = $('#tgLangSearchInput');
-    if (inp) inp.value = '';
+    if (inp) {
+      inp.value = '';
+      inp.placeholder = t('langSearchPlaceholder');
+    }
     renderLangSheetList('');
     sheet.hidden = false;
-    setTimeout(() => inp?.focus(), 60);
+    requestAnimationFrame(() => {
+      const activeEl = $('#tgLangList')?.querySelector('.tg-sp-lang-opt.is-active');
+      activeEl?.scrollIntoView({ block: 'center' });
+    });
   }
   function closeLangSheet() {
     const sheet = $('#tgLangSheet');
@@ -2411,10 +2579,13 @@
           applyTheme(me.user.themePreset || state.themePreset, me.user.accentColor || state.accentColor, me.user.themeMode || state.themeMode);
         }
         if (me.user.lang) setLanguage(me.user.lang, false);
-        if (typeof me.user.ecoConnected === 'boolean') {
-          state.ecoConnected = me.user.ecoConnected;
-          saveJson(k('ecoConnected'), state.ecoConnected);
-        }
+      }
+      const serverEco = typeof me.ecoConnected === 'boolean'
+        ? me.ecoConnected
+        : (typeof me.user?.ecoConnected === 'boolean' ? me.user.ecoConnected : null);
+      if (serverEco !== null) {
+        state.ecoConnected = serverEco;
+        saveJson(k('ecoConnected'), state.ecoConnected);
       }
       if (Array.isArray(me.accountKeys) && me.accountKeys.length) state.accountKeys = me.accountKeys;
       if (Array.isArray(me.searchHistory)) { state.searchHistory = me.searchHistory; saveJson(k('searchHistory'), state.searchHistory); }
@@ -2582,10 +2753,12 @@
 
   function markTrackDownloadedOptimistic(tr) {
     if (!tr || isTrackDownloadedV11(tr)) return;
+    const rawTitle = String(tr.title || '').trim();
+    if (!rawTitle || /^скачать через @?stevsmedia/i.test(rawTitle) || /^аудио по ссылке$/i.test(rawTitle)) return;
     const item = {
       id: tr.id || `tg-${Date.now().toString(36)}`,
       catalogId: tr.catalogId || '',
-      title: tr.title || 'Трек',
+      title: rawTitle,
       artist: tr.artist || 'StevsMedia',
       duration: Number(tr.duration) || 0,
       thumbUrl: tr.cover || tr.thumbUrl || tr.thumb || '',
@@ -2881,8 +3054,8 @@
       {
         kind: 'track',
         platform: { id: 'web', label: 'Ссылка' },
-        title: 'Скачать через @StevsMedia_bot',
-        artist: cleanUrl,
+        title: 'Аудио по ссылке',
+        artist: cleanUrl.replace(/^https?:\/\/(?:www\.)?/i, '').slice(0, 48),
         url: cleanUrl,
       },
       cleanUrl
@@ -3178,19 +3351,19 @@
 
   async function connectToEcosystem() {
     if (state.ecoConnected) {
-      toast('✓ Уже подключено к экосистеме StevsMedia');
+      toast('✓ Подключено');
       return;
     }
     if (!state.apiLive) state.apiLive = await probeLiveApi();
     if (!state.apiLive || !INIT_DATA) {
       openBotDeepLink('connect_eco');
-      toast('Открой подключение через @StevsMedia_bot');
+      toast('Открой подключение в @StevsMedia_bot');
       return;
     }
     const platRaw = String(tg?.platform || navigator.platform || 'web').toLowerCase();
     const isPhone = /ios|android|iphone|ipad|ipod/.test(platRaw) || (navigator.maxTouchPoints > 1 && window.innerWidth <= 1024);
     try {
-      toast('⏳ Подключаю к экосистеме…');
+      toast('Подключаю…');
       const startRes = await apiFetch('/api/ecosystem/start', {
         method: 'POST',
         body: { platform: platRaw, lang: state.lang },
@@ -3209,24 +3382,28 @@
             body: JSON.stringify({ token: startRes.token, apiBase: API_BASE, tgUser: TG_USER || null }),
           }).then((r) => r.json()).catch(() => null);
           if (bridgeRes?.ok) {
-            state.ecoConnected = true;
-            saveJson(k('ecoConnected'), true);
-            await loadServerProfile();
-            refreshAllViews();
-            toast('✅ Подключено к приложению StevsMedia на компьютере!');
+            toast('Подключаю к приложению…');
+            for (let i = 0; i < 6; i++) {
+              await new Promise((r) => setTimeout(r, 450));
+              const st = await apiFetch(`/api/ecosystem/status?token=${encodeURIComponent(startRes.token)}`, { timeoutMs: 2500 }).catch(() => null);
+              if (st?.status === 'linked' || st?.status === 'connected') {
+                stopEcosystemPoll();
+                state.ecoConnected = true;
+                saveJson(k('ecoConnected'), true);
+                await loadServerProfile();
+                refreshAllViews();
+                toast('✅ Подключено');
+                return;
+              }
+            }
             return;
           }
         }
-        const targetWebUrl = startRes.webUrl || `https://stevsone.github.io/StevsMedia/?eco_connect=${encodeURIComponent(startRes.token)}&api=${encodeURIComponent(API_BASE)}`;
-        if (tg?.openLink) tg.openLink(targetWebUrl);
-        else window.open(targetWebUrl, '_blank', 'noopener');
-        toast('Откроется сайт StevsMedia для мгновенного подключения…');
-      } else {
-        const mobileTarget = startRes.mobileWebUrl || startRes.webUrl;
-        if (tg?.openLink) tg.openLink(mobileTarget);
-        else window.open(mobileTarget, '_blank', 'noopener');
-        toast('Переходим в мобильное приложение StevsMedia…');
       }
+      const targetWebUrl = startRes.webUrl || `https://stevsone.github.io/StevsMedia/?eco_connect=${encodeURIComponent(startRes.token)}&api=${encodeURIComponent(API_BASE)}`;
+      if (tg?.openLink) tg.openLink(targetWebUrl);
+      else window.open(targetWebUrl, '_blank', 'noopener');
+      toast('Открываю сайт StevsMedia…');
     } catch (err) {
       toast(`❌ ${err?.message || 'Ошибка подключения'}`);
     }

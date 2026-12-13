@@ -718,6 +718,33 @@
     return isLocal ? 'http://127.0.0.1:4380' : '';
   }
 
+  async function discoverReachableBotApiBase() {
+    const candidates = [];
+    const saved = resolveBotApiBase();
+    if (saved) candidates.push(saved);
+    if (!candidates.includes('http://127.0.0.1:4380')) candidates.push('http://127.0.0.1:4380');
+    for (const base of candidates) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 1400);
+      try {
+        const res = await fetch(`${base}/api/health`, { signal: ctrl.signal });
+        clearTimeout(timer);
+        if (res.ok) {
+          const data = await res.json().catch(() => null);
+          if (data?.ok) {
+            if (data.apiUrl && /^https:\/\//i.test(data.apiUrl)) {
+              try { localStorage.setItem('stevsmedia-tg-api-url-v1', data.apiUrl.replace(/\/+$/, '')); } catch {}
+            }
+            return base;
+          }
+        }
+      } catch {
+        clearTimeout(timer);
+      }
+    }
+    return '';
+  }
+
   function getTotpConfig() {
     try {
       const raw = JSON.parse(localStorage.getItem(TOTP_STORAGE_KEY) || 'null');
@@ -3113,8 +3140,8 @@
             <div class="st-card-title-group">
               <span class="st-card-icon">${stIcons.account}</span>
               <div>
-                <h2>Аккаунт и Экосистема StevsMedia</h2>
-                <p class="st-card-sub">Мгновенная синхронизация между сайтом, macOS, Windows, iPhone, Android и Telegram</p>
+                <h2>Аккаунт и подключение</h2>
+                <p class="st-card-sub">Профиль и синхронизация устройств</p>
               </div>
             </div>
             <span class="st-live-status-pill"><i aria-hidden="true"></i>${(() => {
@@ -3139,31 +3166,31 @@
             </div>
           </div>
 
-          <div class="settings-row st-tg-link-row st-eco-row">
-            <div class="st-tg-link-copy">
-              ${(() => {
-                let linked = null;
-                try { linked = JSON.parse(localStorage.getItem('stevsmedia-linked-tg-v1') || 'null'); } catch {}
-                const isEcoConnected = localStorage.getItem('stevsmedia-eco-connected-v1') === 'true' || Boolean(linked?.id);
-                return `
-                  <b>Экосистема StevsMedia
-                    <span class="st-tg-status-pill ${isEcoConnected ? 'is-linked' : ''}" id="stEcoStatusPill">
-                      ${isEcoConnected ? `✓ Подключено${linked?.username ? ` · @${esc(linked.username)}` : ''}` : '○ Не подключено'}
-                    </span>
-                  </b>
-                  <small>Синхронизирует музыку, плейлисты и статус подключения на телефоне (iPhone, Android), macOS, Windows, сайте и в Telegram Mini App.</small>
-                  <div class="st-tg-oneclick-actions">
-                    ${
-                      isEcoConnected
-                        ? `<span class="st-eco-connected-badge" id="stEcoConnectedBadge">✓ Подключено</span>
-                           <button type="button" class="settings-pill-btn" id="stTgSyncNowBtn">Синхронизировать</button>
-                           <button type="button" class="settings-pill-btn st-eco-disconnect-btn" id="stEcoDisconnectBtn">Отключить</button>`
-                        : `<button type="button" class="auth-primary-btn small" id="stEcoConnectBtn">Подключиться к экосистеме</button>`
-                    }
-                  </div>
-                  <small class="st-tg-link-msg" id="stTgLinkMsg" aria-live="polite"></small>`;
-              })()}
-            </div>
+          <div class="settings-row st-eco-row">
+            ${(() => {
+              let linked = null;
+              try { linked = JSON.parse(localStorage.getItem('stevsmedia-linked-tg-v1') || 'null'); } catch {}
+              const isEcoConnected = localStorage.getItem('stevsmedia-eco-connected-v1') === 'true' || Boolean(linked?.id);
+              return `
+                <div class="st-eco-copy">
+                  <b>Подключение</b>
+                  <span class="st-eco-status-line ${isEcoConnected ? 'is-linked' : ''}" id="stEcoStatusPill">
+                    <span class="st-eco-status-dot" aria-hidden="true"></span>
+                    <span>${isEcoConnected ? `Подключено${linked?.username ? ` · @${esc(linked.username)}` : ''}` : 'Не подключено'}</span>
+                  </span>
+                  <small class="st-tg-link-msg" id="stTgLinkMsg" aria-live="polite"></small>
+                </div>
+                <div class="st-eco-controls">
+                  ${
+                    isEcoConnected
+                      ? `<button type="button" class="st-eco-sync-icon-btn" id="stTgSyncNowBtn" title="Синхронизировать" aria-label="Синхронизировать">
+                           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+                         </button>
+                         <button type="button" class="st-eco-disconnect-btn" id="stEcoDisconnectBtn">Отключить</button>`
+                      : `<button type="button" class="st-eco-connect-btn" id="stEcoConnectBtn">Подключить</button>`
+                  }
+                </div>`;
+            })()}
           </div>
 
           <div class="settings-row st-shield-row">
@@ -3191,30 +3218,17 @@
           </div>
         </section>
 
-        <!-- 1B. SPOTIFY-STYLE SEARCHABLE LANGUAGE PLASHKA -->
+        <!-- 1B. SPOTIFY-STYLE LANGUAGE PICKER -->
         <section class="settings-card" id="st-sec-language" data-st-group="language" data-settings-section="язык language перевод русский english deutsch français español polski türkçe 日本語 한국어 українська italiano português">
-          <div class="st-card-title-group">
-            <span class="st-card-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"></circle><path d="M3.5 12h17M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18"></path></svg></span>
-            <div>
-              <h2>Язык</h2>
-              <p class="st-card-sub">Выберите язык. Изменения применяются ко всему интерфейсу и синхронизируются с экосистемой.</p>
-            </div>
-          </div>
-
           <div class="settings-row sp-lang-row">
-            <div>
-              <b>Язык приложения</b>
-              <small>Доступно ${langs.length} языков</small>
+            <div class="sp-lang-row-copy">
+              <h2>Язык</h2>
+              <small>Выбери язык приложения</small>
             </div>
-            <div class="sp-lang-picker-wrap" data-no-i18n="true">
-              <button type="button" class="sp-lang-trigger" id="stLangDropdownBtn" aria-haspopup="listbox" aria-expanded="false">
-                <span id="stLangDropdownLabel">${esc(window.StevsI18n?.formatLanguageLabel?.(activeLang) || 'Русский (Russian)')}</span>
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
-              </button>
-              <div class="sp-lang-popover" id="stLangPopover" hidden>
-                <div id="stLangPopoverHost"></div>
-              </div>
-            </div>
+            <button type="button" class="sp-lang-trigger" id="stLangDropdownBtn" aria-haspopup="listbox" aria-expanded="false" data-no-i18n="true">
+              <span id="stLangDropdownLabel">${esc(window.StevsI18n?.formatLanguageLabel?.(activeLang) || 'Русский (Russian)')}</span>
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+            </button>
           </div>
         </section>
 
@@ -3613,43 +3627,16 @@
       });
     });
 
-    // Spotify-style Language Plashka Picker (57 languages)
+    // Unified Spotify-style Floating Language Menu (body-portal — never clipped!)
     const langTrigger = root.querySelector('#stLangDropdownBtn');
-    const langPopover = root.querySelector('#stLangPopover');
-    const langHost = root.querySelector('#stLangPopoverHost');
-    const closeLangPopover = () => {
-      if (langPopover) langPopover.hidden = true;
-      langTrigger?.setAttribute('aria-expanded', 'false');
-    };
     langTrigger?.addEventListener('click', e => {
       e.stopPropagation();
-      if (!langPopover || !langHost) return;
-      const opening = langPopover.hidden;
-      if (opening) {
-        window.StevsI18n?.renderSpotifyLangPicker?.(langHost, (nextCode, meta) => {
-          closeLangPopover();
-          const lbl = root.querySelector('#stLangDropdownLabel');
-          if (lbl) lbl.textContent = window.StevsI18n?.formatLanguageLabel?.(meta) || meta?.native || nextCode;
-          toast(window.StevsI18n?.formatLanguageLabel?.(meta) || nextCode);
-        });
-        langPopover.hidden = false;
-        langTrigger.setAttribute('aria-expanded', 'true');
-        setTimeout(() => langHost.querySelector('.sp-lang-search')?.focus(), 20);
-      } else {
-        closeLangPopover();
-      }
-    });
-    if (!window.__spLangDocOutsideBound) {
-      window.__spLangDocOutsideBound = true;
-      document.addEventListener('click', e => {
-        const pop = document.getElementById('stLangPopover');
-        const trig = document.getElementById('stLangDropdownBtn');
-        if (pop && !pop.hidden && !e.target?.closest?.('.sp-lang-picker-wrap')) {
-          pop.hidden = true;
-          trig?.setAttribute('aria-expanded', 'false');
-        }
+      window.StevsI18n?.openSpotifyLangMenu?.(langTrigger, (nextCode, meta) => {
+        const lbl = root.querySelector('#stLangDropdownLabel');
+        if (lbl) lbl.textContent = window.StevsI18n?.formatLanguageLabel?.(meta) || meta?.native || nextCode;
+        toast(window.StevsI18n?.formatLanguageLabel?.(meta) || nextCode);
       });
-    }
+    });
 
     root.querySelector('#stOpenProfileBtn')?.addEventListener('click', () => setPage('profile'));
     root.querySelector('#stShieldPanicBtn')?.addEventListener('click', async e => {
@@ -3833,23 +3820,28 @@
     const tgMsgEl = root.querySelector('#stTgLinkMsg');
 
     ecoConnectBtn?.addEventListener('click', async () => {
-      const apiBase = resolveBotApiBase();
+      ecoConnectBtn.disabled = true;
+      if (tgMsgEl) tgMsgEl.textContent = 'Подключаю…';
+      const apiBase = await discoverReachableBotApiBase();
       if (!apiBase) {
+        ecoConnectBtn.disabled = false;
         window.open('https://t.me/StevsMedia_bot?start=connect_eco', '_blank', 'noopener');
-        if (tgMsgEl) tgMsgEl.textContent = 'Откройте @StevsMedia_bot в Telegram и подтвердите подключение экосистемы.';
+        if (tgMsgEl) tgMsgEl.textContent = 'Нажми «Запустить» в @StevsMedia_bot и перейди по кнопке подключения.';
         return;
       }
-      ecoConnectBtn.disabled = true;
-      if (tgMsgEl) tgMsgEl.textContent = 'Создаю подключение к экосистеме…';
       try {
         const cloud = window.stevsCloudAuth;
         const sess = cloud?.getSession?.();
         const usr = cloud?.getUser?.() || sess?.user;
+        const devLabel = window.stevsmediaDesktop
+          ? (window.stevsmediaDesktop.platform === 'win32' ? 'Windows · StevsMedia' : 'MacBook · StevsMedia')
+          : 'Веб-плеер · StevsMedia';
         const res = await fetch(`${apiBase}/api/ecosystem/start`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             platform: window.stevsmediaDesktop ? 'desktop' : 'web',
+            deviceLabel: devLabel,
             lang: window.StevsI18n?.getLang?.() || 'ru',
             userId: usr?.id || '',
             email: usr?.email || userProfile.email || '',
@@ -3869,7 +3861,7 @@
         if (data.botDeepLink) {
           window.open(data.botDeepLink, '_blank', 'noopener');
         }
-        if (tgMsgEl) tgMsgEl.textContent = 'Подтверди в @StevsMedia_bot (кнопка «Запустить») — статус обновится автоматически…';
+        if (tgMsgEl) tgMsgEl.textContent = 'Нажми «Запустить» в @StevsMedia_bot…';
 
         let attempts = 0;
         const pollTimer = setInterval(async () => {
@@ -3887,20 +3879,26 @@
                   localStorage.setItem('stevsmedia-linked-tg-v1', JSON.stringify(stData.telegramUser));
                   localStorage.setItem('stevsmedia-linked-tg-owner-v1', window.stevsCloudAuth?.getUser?.()?.id || '');
                 }
-                if (stData.apiUrl) localStorage.setItem('stevsmedia-tg-api-url-v1', stData.apiUrl);
+                if (stData.apiUrl) localStorage.setItem('stevsmedia-tg-api-url-v1', stData.apiUrl.replace(/\/+$/, ''));
+                if (Array.isArray(stData.telegramDownloads) && stData.telegramDownloads.length && localStorage.getItem('stevsmedia-telegram-saved-v1') === null) {
+                  localStorage.setItem('stevsmedia-telegram-saved-v1', 'true');
+                }
               } catch {}
+              if (stData.appLanguage && window.StevsI18n?.getLang?.() !== stData.appLanguage) {
+                window.StevsI18n?.setLang?.(stData.appLanguage);
+              }
               window.stevsMergeTelegramDownloads?.(stData.telegramDownloads || [], stData.telegramUser || null);
               window.stevsMergeBotPlaylists?.(stData.playlists || []);
               window.dispatchEvent(new CustomEvent('stevsmedia:telegram-linked', { detail: stData }));
-              toast('✅ Экосистема StevsMedia подключена!');
+              toast('✅ Подключено');
               renderSettingsPage();
             } else if (stData.status === 'expired') {
               clearInterval(pollTimer);
             }
           } catch {}
-        }, 1600);
+        }, 1200);
       } catch (err) {
-        if (tgMsgEl) tgMsgEl.textContent = `Не удалось связаться с ботом (${err.message}). Открываю @StevsMedia_bot…`;
+        if (tgMsgEl) tgMsgEl.textContent = `Открываю @StevsMedia_bot…`;
         window.open('https://t.me/StevsMedia_bot?start=connect_eco', '_blank', 'noopener');
       } finally {
         ecoConnectBtn.disabled = false;
@@ -3908,41 +3906,44 @@
     });
 
     ecoDisconnectBtn?.addEventListener('click', async () => {
-      const apiBase = resolveBotApiBase();
-      let linked = null;
-      try { linked = JSON.parse(localStorage.getItem('stevsmedia-linked-tg-v1') || 'null'); } catch {}
-      if (apiBase && linked?.id) {
+      const apiBase = (await discoverReachableBotApiBase()) || resolveBotApiBase();
+      if (apiBase) {
         const sess = window.stevsCloudAuth?.getSession?.();
         const deviceToken = localStorage.getItem('stevsmedia-eco-device-token-v1') || '';
-        await fetch(`${apiBase}/api/ecosystem/disconnect`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...((sess?.access_token || deviceToken) ? { Authorization: `Bearer ${sess?.access_token || deviceToken}` } : {}) },
-          body: JSON.stringify({}),
-        }).catch(() => {});
+        const bearer = sess?.access_token || deviceToken;
+        if (bearer) {
+          await fetch(`${apiBase}/api/ecosystem/disconnect`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${bearer}` },
+            body: JSON.stringify({}),
+          }).catch(() => {});
+        }
       }
-      try {
-        localStorage.removeItem('stevsmedia-eco-connected-v1');
-        localStorage.removeItem('stevsmedia-eco-device-token-v1');
-        localStorage.removeItem('stevsmedia-linked-tg-v1');
-        localStorage.removeItem('stevsmedia-linked-tg-owner-v1');
-        localStorage.removeItem('stevsmedia-telegram-downloads-v1');
-        localStorage.removeItem('stevsmedia-telegram-saved-v1');
-      } catch {}
-      if (typeof window.stevsMergeTelegramDownloads === 'function') {
-        try { window.stevsMergeTelegramDownloads([], null); } catch {}
+      if (typeof window.stevsDisconnectTelegramLocal === 'function') {
+        window.stevsDisconnectTelegramLocal();
+      } else {
+        try {
+          localStorage.removeItem('stevsmedia-eco-connected-v1');
+          localStorage.removeItem('stevsmedia-eco-device-token-v1');
+          localStorage.removeItem('stevsmedia-linked-tg-v1');
+          localStorage.removeItem('stevsmedia-linked-tg-owner-v1');
+          localStorage.removeItem('stevsmedia-telegram-downloads-v1');
+          localStorage.removeItem('stevsmedia-telegram-saved-v1');
+        } catch {}
+        window.stevsMergeTelegramDownloads?.([], null);
       }
-      toast('Отключено от экосистемы StevsMedia');
+      toast('Отключено');
       renderSettingsPage();
     });
 
     tgSyncBtn?.addEventListener('click', async () => {
-      if (tgMsgEl) tgMsgEl.textContent = 'Синхронизирую с экосистемой StevsMedia…';
+      if (tgMsgEl) tgMsgEl.textContent = 'Синхронизация…';
       const count = await (window.stevsPullTelegramDownloads?.() ?? Promise.resolve(-1));
       if (count >= 0) {
-        if (tgMsgEl) tgMsgEl.textContent = `Синхронизировано! Треков из Telegram: ${count}`;
-        toast(`Синхронизировано с экосистемой (${count} тр.)`);
+        if (tgMsgEl) tgMsgEl.textContent = `Синхронизировано (${count} тр.)`;
+        toast(`Синхронизировано (${count} тр.)`);
       } else {
-        if (tgMsgEl) tgMsgEl.textContent = 'Не удалось подключиться к серверу бота.';
+        if (tgMsgEl) tgMsgEl.textContent = 'Сервер бота недоступен.';
       }
     });
 
@@ -4264,12 +4265,15 @@
 
   async function completeIncomingEcoConnect(token, apiOverride = '') {
     if (!token) return false;
-    const apiBase = String(apiOverride || resolveBotApiBase() || '').replace(/\/+$/, '');
+    const apiBase = String(apiOverride || (await discoverReachableBotApiBase()) || resolveBotApiBase() || '').replace(/\/+$/, '');
     if (!apiBase) return false;
     try {
       const cloud = window.stevsCloudAuth;
       const sess = cloud?.getSession?.();
       const usr = cloud?.getUser?.() || sess?.user;
+      const devLabel = window.stevsmediaDesktop
+        ? (window.stevsmediaDesktop.platform === 'win32' ? 'Windows · StevsMedia' : 'MacBook · StevsMedia')
+        : 'Website · StevsMedia';
       const res = await fetch(`${apiBase}/api/ecosystem/complete`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -4277,7 +4281,7 @@
           token,
           email: usr?.email || userProfile.email || '',
           displayName: getDisplayName(),
-          device: window.stevsmediaDesktop ? `Desktop (${window.stevsmediaDesktop.platform})` : 'Website',
+          deviceLabel: devLabel,
           supabaseSession: sess?.access_token && usr?.id
             ? {
                 email: usr.email || '',
@@ -4290,7 +4294,10 @@
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data?.ok) return false;
+      if (!res.ok || !data?.ok) {
+        if (data?.error) toast(data.error);
+        return false;
+      }
       try {
         localStorage.setItem('stevsmedia-eco-connected-v1', 'true');
         if (data.deviceToken) localStorage.setItem('stevsmedia-eco-device-token-v1', data.deviceToken);
@@ -4299,6 +4306,9 @@
           localStorage.setItem('stevsmedia-linked-tg-v1', JSON.stringify(data.telegramUser));
           localStorage.setItem('stevsmedia-linked-tg-owner-v1', usr?.id || '');
         }
+        if (Array.isArray(data.telegramDownloads) && data.telegramDownloads.length && localStorage.getItem('stevsmedia-telegram-saved-v1') === null) {
+          localStorage.setItem('stevsmedia-telegram-saved-v1', 'true');
+        }
       } catch {}
       if (data.appLanguage && window.StevsI18n?.getLang?.() !== data.appLanguage) {
         window.StevsI18n?.setLang?.(data.appLanguage);
@@ -4306,7 +4316,7 @@
       window.stevsMergeTelegramDownloads?.(data.telegramDownloads || [], data.telegramUser || null);
       window.stevsMergeBotPlaylists?.(data.playlists || []);
       window.dispatchEvent(new CustomEvent('stevsmedia:telegram-linked', { detail: data }));
-      toast('✅ Экосистема StevsMedia подключена!');
+      toast('✅ Подключено');
       if ($('#page-settings')?.classList.contains('active')) renderSettingsPage();
       return true;
     } catch {
@@ -4325,6 +4335,7 @@
     if (ecoToken) {
       try {
         sp.delete('eco_connect');
+        sp.delete('api');
         const nextQs = sp.toString();
         history.replaceState(null, '', location.pathname + (nextQs ? `?${nextQs}` : '') + location.hash);
       } catch {}
@@ -4338,19 +4349,35 @@
     }
   });
 
+  window.addEventListener('stevsmedia:ecosystem-updated', e => {
+    const detail = e?.detail || {};
+    if (detail.ecoConnected === false) {
+      window.stevsDisconnectTelegramLocal?.();
+      if ($('#page-settings')?.classList.contains('active')) renderSettingsPage();
+    } else if (detail.ecoConnected === true) {
+      try { localStorage.setItem('stevsmedia-eco-connected-v1', 'true'); } catch {}
+      void window.stevsPullTelegramDownloads?.();
+      if ($('#page-settings')?.classList.contains('active')) renderSettingsPage();
+    }
+    if (detail.lang && window.StevsI18n?.getLang?.() !== detail.lang) {
+      window.StevsI18n?.setLang?.(detail.lang);
+    }
+  });
+
   window.addEventListener('stevsmedia:lang-changed', e => {
     const code = e?.detail?.code;
     if (!code) return;
     appPrefs.language = code;
     savePrefs();
     const apiBase = resolveBotApiBase();
-    let linked = null;
-    try { linked = JSON.parse(localStorage.getItem('stevsmedia-linked-tg-v1') || 'null'); } catch {}
-    if (apiBase && linked?.id) {
+    const sess = window.stevsCloudAuth?.getSession?.();
+    const deviceToken = localStorage.getItem('stevsmedia-eco-device-token-v1') || '';
+    const bearer = sess?.access_token || deviceToken;
+    if (apiBase && bearer) {
       fetch(`${apiBase}/api/profile`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tgId: linked.id, lang: code }),
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${bearer}` },
+        body: JSON.stringify({ lang: code }),
       }).catch(() => {});
     }
   });

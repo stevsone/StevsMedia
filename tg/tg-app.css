@@ -509,7 +509,7 @@ html, body {
   overflow: hidden;
 }
 
-.tg-track-row.is-playing .tg-track-cover::after {
+.tg-track-row.is-playing:not(.is-tg-chat) .tg-track-cover::after {
   content: "▶";
   position: absolute;
   inset: 0;
@@ -2307,39 +2307,123 @@ body[data-theme-mode="light"] .tg-soft-btn {
 }
 
 /* ============================================================================
- * V182 ADDITIONS: Telegram Chat Track Cards, Playlist Toolbar, Ecosystem Connect
- * & Spotify-Style Settings + Searchable Language Plashka
+ * V184: Native Telegram Chat Audio Cards, Compact Connect & Spotify Lang Sheet
  * ============================================================================ */
 .tg-track-row.is-tg-chat {
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.045), rgba(var(--accent-rgb), 0.06));
-  border-color: rgba(255, 255, 255, 0.09);
-  padding: 9px 11px;
+  background: #171d26;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 16px;
+  padding: 9px 10px 9px 11px;
   gap: 8px;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.tg-track-row.is-tg-chat:active {
+  background: #1d2531;
+}
+
+.tg-track-row.is-tg-chat.is-playing {
+  background: #1c2430;
+  border-color: rgba(var(--accent-rgb), 0.55);
+  box-shadow: 0 4px 18px rgba(var(--accent-rgb), 0.14);
+}
+
+.tg-chat-main {
+  gap: 12px;
+}
+
+.tg-chat-circle-cover {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: linear-gradient(145deg, #273244, #141a23);
+  background-size: cover;
+  background-position: center;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.34);
+}
+
+.tg-chat-play-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(8, 12, 18, 0.44);
+  color: #ffffff;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.tg-chat-play-overlay svg {
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.48));
+}
+
+.tg-track-row.is-tg-chat.is-playing .tg-chat-play-overlay {
+  background: rgba(var(--accent-rgb), 0.78);
+  color: var(--accent-ink);
+}
+
+.tg-chat-meta {
+  gap: 3px;
+}
+
+.tg-chat-meta b {
+  font-size: 14.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+.tg-chat-subline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tg-chat-subline small {
+  font-size: 12.5px;
+  color: #8ea0b5;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tg-chat-offline-dot {
+  color: #1ed760;
+  font-size: 9px;
+  flex-shrink: 0;
+}
+
+.tg-chat-actions {
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.tg-chat-act-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: #8ea0b5;
+}
+
+.tg-chat-act-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.tg-chat-act-btn.is-fav {
+  color: var(--accent);
 }
 
 .tg-track-cover {
   position: relative;
   overflow: hidden;
-}
-
-.tg-chat-play-badge {
-  position: absolute;
-  inset: auto 3px 3px auto;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: rgba(9, 10, 15, 0.82);
-  color: #ffffff;
-  font-size: 8.5px;
-  display: grid;
-  place-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-}
-
-.tg-track-row.is-playing .tg-chat-play-badge {
-  background: var(--accent);
-  color: var(--accent-ink);
-  border-color: transparent;
 }
 
 .tg-track-sub-row {
@@ -2456,31 +2540,87 @@ body[data-theme-mode="light"] .tg-soft-btn {
   cursor: pointer;
 }
 
+/* Compact Ecosystem Connect Card & Buttons */
 .tg-eco-hero-card {
+  padding: 12px 13px !important;
+  border-radius: 16px !important;
+  border-color: var(--border) !important;
+  background: var(--surface) !important;
+  align-items: center !important;
+  flex-wrap: nowrap !important;
+  cursor: default !important;
+}
+
+.tg-eco-hero-card .tg-connect-left {
   align-items: center;
-  flex-wrap: wrap;
-  cursor: default;
+  gap: 10px;
+}
+
+.tg-eco-hero-card .tg-connect-ico {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+
+.tg-eco-hero-card .tg-connect-copy b {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.tg-eco-hero-card .tg-connect-status {
+  margin-top: 0;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .tg-eco-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 6px;
   flex-shrink: 0;
 }
 
-.tg-eco-btn.is-connected {
-  background: rgba(16, 185, 129, 0.16);
-  color: #34d399;
-  border: 1px solid rgba(16, 185, 129, 0.42);
+.tg-eco-compact-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 15px;
+  border-radius: 999px;
+  border: 0;
+  background: #ffffff;
+  color: #09090b;
+  font-size: 12.5px;
+  font-weight: 750;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tg-eco-disc-compact-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(239, 68, 68, 0.42);
+  background: transparent;
+  color: #f87171;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+#tgSettingsEcoStatusTitle.is-on {
+  color: #1ed760;
 }
 
 /* Spotify-style Settings Sheet */
 .tg-sp-section {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .tg-sp-row {
@@ -2512,7 +2652,7 @@ body[data-theme-mode="light"] .tg-soft-btn {
 
 .tg-sp-row-copy b {
   font-size: 13.5px;
-  font-weight: 750;
+  font-weight: 700;
 }
 
 .tg-sp-row-copy small {
@@ -2526,19 +2666,33 @@ body[data-theme-mode="light"] .tg-soft-btn {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
-  flex-wrap: wrap;
 }
 
 .tg-sp-lang-pill {
-  padding: 7px 12px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 185px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.08);
   border: 1px solid var(--border-strong);
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 12.5px;
+  font-weight: 550;
   color: var(--text);
-  white-space: nowrap;
   flex-shrink: 0;
+}
+
+.tg-sp-lang-pill span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tg-sp-lang-pill svg {
+  flex-shrink: 0;
+  opacity: 0.75;
 }
 
 /* Spotify green switch look */
@@ -2578,38 +2732,58 @@ body[data-theme-mode="light"] .tg-soft-btn {
   transform: translateX(18px);
 }
 
-/* Spotify Searchable Language Plashka Sheet */
+/* Spotify World Language Menu Sheet */
 .tg-sp-lang-sheet,
 .tg-pl-editor-card,
 .tg-pick-pl-card {
-  width: min(100%, 460px);
+  width: min(100%, 420px);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .tg-sp-lang-sheet {
   max-height: 82dvh;
+  background: rgba(30, 31, 37, 0.96);
+  backdrop-filter: blur(26px) saturate(170%);
+  -webkit-backdrop-filter: blur(26px) saturate(170%);
+}
+
+.tg-sp-lang-search-wrap {
+  position: relative;
+}
+
+.tg-sp-lang-search-ico {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  opacity: 0.55;
+  pointer-events: none;
 }
 
 .tg-sp-lang-search {
   width: 100%;
-  min-height: 40px;
-  padding: 0 13px;
-  border-radius: 12px;
+  height: 36px;
+  padding: 0 12px 0 33px;
+  border-radius: 9px;
   border: 1px solid var(--border-strong);
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(0, 0, 0, 0.28);
   color: var(--text);
-  font-size: 14px;
+  font-size: 13.5px;
   outline: none;
+}
+
+.tg-sp-lang-search:focus {
+  border-color: #0A84FF;
 }
 
 .tg-sp-lang-list,
 .tg-pick-pl-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  max-height: 55dvh;
+  gap: 2px;
+  max-height: 58dvh;
   overflow-y: auto;
   padding-right: 2px;
 }
@@ -2617,34 +2791,50 @@ body[data-theme-mode="light"] .tg-soft-btn {
 .tg-sp-lang-opt {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  min-height: 42px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  border: 1px solid transparent;
+  min-height: 38px;
+  padding: 6px 10px 6px 7px;
+  border-radius: 7px;
+  border: 0;
   background: transparent;
   color: var(--text);
   font-size: 13.5px;
-  font-weight: 600;
+  font-weight: 450;
   text-align: left;
   cursor: pointer;
 }
 
 .tg-sp-lang-opt:hover {
-  background: rgba(255, 255, 255, 0.07);
+  background: #0A84FF;
+  color: #ffffff;
 }
 
 .tg-sp-lang-opt.is-active {
-  background: rgba(var(--accent-rgb), 0.16);
-  border-color: rgba(var(--accent-rgb), 0.38);
-  font-weight: 750;
+  background: rgba(10, 132, 255, 0.24);
+  color: #ffffff;
+  font-weight: 650;
+}
+
+.tg-sp-lang-opt.is-active:hover {
+  background: #0A84FF;
 }
 
 .tg-sp-lang-check {
-  color: #1ed760;
-  font-weight: 900;
+  width: 16px;
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.tg-sp-lang-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tg-stack-form {
@@ -2682,11 +2872,29 @@ body[data-theme-mode="light"] .tg-soft-btn {
 .tg-pick-pl-row b { font-size: 13.5px; }
 .tg-pick-pl-row small { font-size: 11.5px; color: var(--muted); }
 
-/* Light Theme (Frost Light) Overrides for V182 Components */
+/* Light Theme (Frost Light) Overrides */
 body[data-theme-mode="light"] .tg-track-row.is-tg-chat {
   background: #FFFFFF;
-  border-color: var(--border);
+  border-color: rgba(15, 23, 42, 0.08);
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+}
+
+body[data-theme-mode="light"] .tg-track-row.is-tg-chat.is-playing {
+  background: #F8FAFC;
+  border-color: rgba(var(--accent-rgb), 0.45);
+}
+
+body[data-theme-mode="light"] .tg-chat-subline small {
+  color: #6B7280;
+}
+
+body[data-theme-mode="light"] .tg-chat-act-btn {
+  color: #6B7280;
+}
+
+body[data-theme-mode="light"] .tg-chat-act-btn:hover {
+  background: #ECEEF2;
+  color: #111827;
 }
 
 body[data-theme-mode="light"] .tg-track-source-pill {
@@ -2710,10 +2918,24 @@ body[data-theme-mode="light"] .tg-pick-pl-row {
   color: #111827;
 }
 
-body[data-theme-mode="light"] .tg-offline-pill.is-cached,
-body[data-theme-mode="light"] .tg-eco-btn.is-connected {
+body[data-theme-mode="light"] .tg-offline-pill.is-cached {
   background: rgba(5, 150, 105, 0.12);
   border-color: rgba(5, 150, 105, 0.35);
+  color: #047857;
+}
+
+body[data-theme-mode="light"] .tg-eco-compact-btn {
+  background: #111827;
+  color: #FFFFFF;
+}
+
+body[data-theme-mode="light"] .tg-eco-disc-compact-btn {
+  color: #DC2626;
+  border-color: rgba(220, 38, 38, 0.34);
+}
+
+body[data-theme-mode="light"] #tgSettingsEcoStatusTitle.is-on,
+body[data-theme-mode="light"] .tg-connect-status.is-on {
   color: #047857;
 }
 
@@ -2721,6 +2943,10 @@ body[data-theme-mode="light"] .tg-sp-row {
   background: #F8FAFC;
   border-color: var(--border);
   color: #111827;
+}
+
+body[data-theme-mode="light"] .tg-sp-lang-sheet {
+  background: rgba(255, 255, 255, 0.97);
 }
 
 body[data-theme-mode="light"] .tg-sp-lang-search,
@@ -2735,7 +2961,23 @@ body[data-theme-mode="light"] .tg-sp-lang-opt {
 }
 
 body[data-theme-mode="light"] .tg-sp-lang-opt:hover {
-  background: #ECEEF2;
+  background: #007AFF;
+  color: #FFFFFF;
+}
+
+body[data-theme-mode="light"] .tg-sp-lang-opt.is-active {
+  background: rgba(0, 122, 255, 0.14);
+  color: #005BB5;
+}
+
+body[data-theme-mode="light"] .tg-sp-lang-opt.is-active .tg-sp-lang-check {
+  color: #007AFF;
+}
+
+body[data-theme-mode="light"] .tg-sp-lang-opt.is-active:hover,
+body[data-theme-mode="light"] .tg-sp-lang-opt.is-active:hover .tg-sp-lang-check {
+  background: #007AFF;
+  color: #FFFFFF;
 }
 
 body[data-theme-mode="light"] .tg-sp-switch {

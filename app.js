@@ -1472,12 +1472,23 @@ const telegramSavedKey='stevsmedia-telegram-saved-v1';
 let tgPlaylistFilter='all';
 function clearLocalTelegramSyncState(){
   try{
+    localStorage.removeItem('stevsmedia-eco-connected-v1');
+    localStorage.removeItem('stevsmedia-eco-device-token-v1');
     localStorage.removeItem('stevsmedia-linked-tg-v1');
     localStorage.removeItem('stevsmedia-linked-tg-owner-v1');
     localStorage.removeItem(telegramDownloadsKey);
     localStorage.removeItem(telegramSavedKey);
   }catch{}
+  if(Array.isArray(state.playlists)&&state.playlists.some(p=>p?.isBot)){
+    state.playlists=state.playlists.filter(p=>!p?.isBot);
+    save();
+  }
 }
+window.stevsDisconnectTelegramLocal=()=>{
+  clearLocalTelegramSyncState();
+  refreshAllSyncedViews();
+  scheduleCloudSave();
+};
 function isTelegramAccountLinked(){
   const uid=cloudUser?.id||'';
   try{
@@ -1586,11 +1597,15 @@ function mergeTelegramDownloads(items=[],linkedUser=null){
   });
   const merged=[...map.values()].sort((a,b)=>(Number(b.ts)||0)-(Number(a.ts)||0)).slice(0,200);
   try{localStorage.setItem(telegramDownloadsKey,JSON.stringify(merged));}catch{}
-  if(linkedUser&&linkedUser.id&&cloudUser?.id){
+  const ecoActive=localStorage.getItem('stevsmedia-eco-connected-v1')==='true';
+  if(linkedUser&&linkedUser.id&&(cloudUser?.id||ecoActive)){
     try{
       localStorage.setItem('stevsmedia-linked-tg-v1',JSON.stringify(linkedUser));
-      localStorage.setItem('stevsmedia-linked-tg-owner-v1',cloudUser.id);
+      if(cloudUser?.id)localStorage.setItem('stevsmedia-linked-tg-owner-v1',cloudUser.id);
     }catch{}
+  }
+  if(merged.length>0&&(cloudUser?.id||ecoActive)&&localStorage.getItem(telegramSavedKey)===null){
+    try{localStorage.setItem(telegramSavedKey,'true');}catch{}
   }
   refreshAllSyncedViews();
   scheduleCloudSave();
