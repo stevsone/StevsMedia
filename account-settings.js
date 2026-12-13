@@ -1163,6 +1163,7 @@
   let otpResendUntil = 0;
   let otpResendTimer = null;
   let pendingNewCloudUser = null;
+  let otpDeliveryHint = '';
 
   async function sendPasswordlessCode(emailVal) {
     const clean = String(emailVal || '').trim().toLowerCase();
@@ -1173,28 +1174,63 @@
     }
     otpEmail = clean;
     draftSignup.email = clean;
+    otpDeliveryHint = '';
     authBusy = true;
     authStatusMsg = '';
     renderAuthModal();
-    try {
-      if (!window.stevsCloudAuth?.configured) {
-        throw new Error('Сервер авторизации недоступен.');
-      }
-      await window.stevsCloudAuth.sendEmailOtp(clean, getAuthRedirectUrl());
+
+    let sbOk = false;
+    let sbErr = '';
+    let botChannels = [];
+
+    const sbPromise = window.stevsCloudAuth?.configured
+      ? window.stevsCloudAuth.sendEmailOtp(clean, getAuthRedirectUrl())
+          .then(() => { sbOk = true; })
+          .catch(err => { sbErr = err?.message || ''; })
+      : Promise.resolve();
+
+    const botPromise = discoverReachableBotApiBase()
+      .then(async apiBase => {
+        if (!apiBase) return;
+        const r = await fetch(`${apiBase}/api/auth/email-otp/send`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: clean }),
+        });
+        const j = await r.json().catch(() => null);
+        if (r.ok && j?.ok && Array.isArray(j.deliveredVia)) {
+          botChannels = j.deliveredVia;
+        }
+      })
+      .catch(() => {});
+
+    await Promise.all([sbPromise, botPromise]);
+
+    if (sbOk || botChannels.length > 0) {
       otpSent = true;
       otpResendUntil = Date.now() + 30000;
       authStep = 'email-otp';
       authBusy = false;
+      if (botChannels.includes('telegram') && (botChannels.includes('email') || sbOk)) {
+        otpDeliveryHint = 'Код отправлен на почту и мгновенно продублирован в @StevsMedia_bot.';
+      } else if (botChannels.includes('telegram')) {
+        otpDeliveryHint = '6-значный код мгновенно отправлен в твой чат @StevsMedia_bot в Telegram.';
+      } else {
+        otpDeliveryHint = 'Проверь «Входящие» и папку «Спам». Если код не пришёл — войди мгновенно через Google.';
+      }
       authStatusMsg = '';
-      toast(`Код отправлен на ${clean}`);
+      toast(`Код отправлен (${botChannels.includes('telegram') ? 'Telegram + почта' : clean})`);
       renderAuthModal();
       return true;
-    } catch (err) {
-      authBusy = false;
-      authStatusMsg = err?.message || 'Не удалось отправить код на почту. Попробуй через минуту.';
-      renderAuthModal();
-      return false;
     }
+
+    authBusy = false;
+    const isRate = /rate|limit|too many|429/i.test(sbErr);
+    authStatusMsg = isRate
+      ? 'Лимит отправки писем временно исчерпан (подожди пару минут) — либо войди мгновенно через «Продолжить с Google» ниже.'
+      : (sbErr || 'Не удалось отправить код на почту. Войди через «Продолжить с Google» или попробуй позже.');
+    renderAuthModal();
+    return false;
   }
 
   function renderAuthModal() {
@@ -1220,8 +1256,8 @@
           </div>
 
           <p class="auth-otp-lead">
-            Мы отправили 6-значный код на <b>${esc(otpEmail)}</b>.<br>
-            Он действует в течение 20 минут.
+            Мы отправили 6-значный код для <b>${esc(otpEmail)}</b>.<br>
+            ${esc(otpDeliveryHint || 'Он действует в течение 20 минут.')}
           </p>
 
           <form id="smOtpVerifyForm" class="auth-form">
@@ -1260,9 +1296,31 @@
         authStatusMsg = '';
         renderAuthModal();
         try {
-          const { user } = await window.stevsCloudAuth.verifyEmailOtp(otpEmail, clean);
+          let verifiedUser = null;
+          let methodUsed = '6-значный код';
+          try {
+            const res = await window.stevsCloudAuth.verifyEmailOtp(otpEmail, clean);
+            verifiedUser = res?.user || null;
+          } catch (sbErr) {
+            const apiBase = await discoverReachableBotApiBase();
+            if (!apiBase) throw sbErr;
+            const r = await fetch(`${apiBase}/api/auth/email-otp/verify`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ email: otpEmail, code: clean }),
+            });
+            const j = await r.json().catch(() => null);
+            if (!r.ok || !j?.ok || !j?.session?.access_token) {
+              throw new Error(j?.error || sbErr?.message || 'Код не подошёл или истёк.');
+            }
+            window.stevsCloudAuth?.storeSession?.(j.session);
+            void window.stevsCloudAuth?.loadLibrary?.();
+            verifiedUser = j.user || j.session.user;
+            methodUsed = '6-значный код (StevsMedia)';
+          }
           authBusy = false;
           authStatusMsg = '';
+          const user = verifiedUser;
           const existingName = user?.user_metadata?.full_name || user?.user_metadata?.name || user?.user_metadata?.username || '';
           const existingLocal = findAccountByEmail(otpEmail);
           if (!existingName && !existingLocal?.name) {
@@ -1271,7 +1329,7 @@
             renderAuthModal();
             return;
           }
-          applySupabaseCloudUser(user || { email: otpEmail, app_metadata: { provider: 'email' }, user_metadata: {} }, { method: '6-значный код' });
+          applySupabaseCloudUser(user || { email: otpEmail, app_metadata: { provider: 'email' }, user_metadata: {} }, { method: methodUsed });
         } catch (err) {
           authBusy = false;
           authStatusMsg = err?.message || 'Код не подошёл или истёк. Запроси новый код.';
@@ -1829,9 +1887,9 @@
     const period = 'year';
     const cutoff = new Date(year, 0, 1).getTime();
     const periodTitle = `Итоги Нового года ${year}`;
-    const periodShort = `1 — 31 декабря · ${year}`;
+    const periodShort = `Итоги · ${year}`;
     const periodBadge = `ИТОГИ НОВОГО ГОДА · ${year}`;
-    const dateRangeLabel = `Весь ${year} год (1 — 31 декабря)`;
+    const dateRangeLabel = `Весь ${year} год`;
     const themeClass = 'recap-theme-year';
 
     const rawLog = (window.stevsPlayLogApi?.getLog?.() || []).filter(ev => ev && ev.id && Number(ev.ts) >= cutoff);
@@ -2432,52 +2490,41 @@
   window.isYearRecapSeasonActive = isYearRecapSeasonActive;
   window.getYearRecapTargetYear = getYearRecapTargetYear;
   window.stevsGetYearRecapStats = () => computeRecapStats('year');
-  window.stevsIsRecapEnabled = () => appPrefs.profileShowRecapStories !== false;
+  window.stevsIsRecapEnabled = () => isYearRecapSeasonActive();
   setTimeout(() => window.syncHomeRecapPillVisibility?.(), 0);
+  setInterval(() => window.syncHomeRecapPillVisibility?.(), 60000);
 
   function buildProfileRecapSectionHtml() {
-    const enabled = appPrefs.profileShowRecapStories !== false;
-    const seasonActive = isYearRecapSeasonActive();
+    if (!isYearRecapSeasonActive()) return '';
     const targetYear = getYearRecapTargetYear();
-    const yearStats = enabled ? computeRecapStats('year') : null;
+    const yearStats = computeRecapStats('year');
     const cov = yearStats?.topTrack?.track?.cover || yearStats?.topArtist?.avatar || '';
     const metricLine = !yearStats || yearStats.isEmpty
-      ? 'Послушай треки — и здесь зафиксируются твои итоги года'
+      ? 'Послушай треки — и здесь появятся твои итоги года'
       : `${yearStats.totalMinutes} мин · Топ артист: ${yearStats.topArtist?.name || 'StevsMedia'}`;
-    const seasonNote = seasonActive
-      ? `Сезон итогов открыт: 1 — 31 декабря`
-      : `Доступны с 1 по 31 декабря (сейчас доступен предпросмотр)`;
     return `
-      <section class="profile-section profile-recap-section ${enabled ? '' : 'is-disabled'}">
+      <section class="profile-section profile-recap-section">
         <div class="profile-section-head profile-recap-head">
           <div class="profile-recap-title-wrap">
-            <span class="profile-recap-kicker">ИТОГИ НОВОГО ГОДА · 1 — 31 ДЕК</span>
+            <span class="profile-recap-kicker">ИТОГИ НОВОГО ГОДА</span>
             <h2>Итоги Нового года ${targetYear}</h2>
-            <p class="profile-recap-sub">${esc(seasonNote)}</p>
           </div>
-          <label class="recap-toggle-pill" for="profileRecapToggle" title="${enabled ? 'Скрыть итоги года' : 'Включить итоги года'}">
-            <span>${enabled ? 'Вкл' : 'Выкл'}</span>
-            <input type="checkbox" id="profileRecapToggle" ${enabled ? 'checked' : ''}>
-            <span class="st-switch" aria-hidden="true"></span>
-          </label>
         </div>
-        ${enabled
-          ? `<div class="recap-cards-grid recap-cards-single">
-              <button type="button" class="recap-preview-card recap-theme-year recap-year-wide" data-open-recap="year">
-                <div class="recap-card-bg" style="${cov ? `background-image:url('${esc(cov)}')` : ''}" aria-hidden="true"></div>
-                <div class="recap-card-scrim" aria-hidden="true"></div>
-                <div class="recap-card-top">
-                  <span class="recap-card-pill">ИТОГИ ${targetYear} · 1 — 31 ДЕК</span>
-                  <span class="recap-story-ring" aria-hidden="true">▶</span>
-                </div>
-                <div class="recap-card-bottom">
-                  <small>ТВОЙ МУЗЫКАЛЬНЫЙ ГОД</small>
-                  <b>Это твой ${targetYear}</b>
-                  <span>${esc(metricLine)}</span>
-                </div>
-              </button>
-            </div>`
-          : `<p class="empty-note recap-disabled-note">Блок «Итоги Нового года» выключен. Включи тумблер справа или в Настройках, чтобы открыть итоги с 1 по 31 декабря.</p>`}
+        <div class="recap-cards-grid recap-cards-single">
+          <button type="button" class="recap-preview-card recap-theme-year recap-year-wide" data-open-recap="year">
+            <div class="recap-card-bg" style="${cov ? `background-image:url('${esc(cov)}')` : ''}" aria-hidden="true"></div>
+            <div class="recap-card-scrim" aria-hidden="true"></div>
+            <div class="recap-card-top">
+              <span class="recap-card-pill">ИТОГИ ${targetYear}</span>
+              <span class="recap-story-ring" aria-hidden="true">▶</span>
+            </div>
+            <div class="recap-card-bottom">
+              <small>ТВОЙ МУЗЫКАЛЬНЫЙ ГОД</small>
+              <b>Это твой ${targetYear}</b>
+              <span>${esc(metricLine)}</span>
+            </div>
+          </button>
+        </div>
       </section>`;
   }
 
@@ -2790,13 +2837,6 @@
       renderProfilePage();
       toast('Профиль сохранён');
     });
-    root.querySelector('#profileRecapToggle')?.addEventListener('change', e => {
-      appPrefs.profileShowRecapStories = e.currentTarget.checked;
-      savePrefs();
-      renderProfilePage();
-      window.syncHomeRecapPillVisibility?.();
-      toast(appPrefs.profileShowRecapStories ? 'Итоги года включены' : 'Итоги года скрыты');
-    });
     root.querySelectorAll('[data-open-recap]').forEach(btn => {
       btn.onclick = () => openRecapStory(btn.dataset.openRecap || 'year');
     });
@@ -2844,23 +2884,6 @@
     const activeTheme = window.stevsThemeApi?.getTheme?.() || 'obsidian';
     const glassOn = window.stevsThemeApi?.getGlass?.() ?? true;
     const cf = window.stevsCrossfadeApi?.get?.() || { enabled: true, seconds: 5 };
-    const pinnedSet = typeof getPinnedLibraryKeys === 'function' ? getPinnedLibraryKeys() : new Set();
-
-    // Pinnable library entries
-    const pinItems = [];
-    if (state.favorites.map(trackById).filter(Boolean).length) {
-      pinItems.push({ key: 'favorite', label: 'Любимые треки' });
-    }
-    if (typeof isWeeklySaved === 'function' && isWeeklySaved()) {
-      pinItems.push({ key: `playlist:${weeklyDiscoveriesId}`, label: 'Открытия недели' });
-    }
-    if (typeof isRadarSaved === 'function' && isRadarSaved()) {
-      pinItems.push({ key: `playlist:${releaseRadarId}`, label: 'Радар новинок' });
-    }
-    state.playlists.forEach(p => {
-      pinItems.push({ key: `playlist:${p.id}`, label: p.name });
-    });
-
     const scaleSteps = [70, 80, 90, 100, 110, 120, 130];
     const devicesList = window.playbackSyncService?.getDevicesList?.() || [];
     const activeDev = devicesList.find(d => d.isActive) || devicesList[0];
@@ -2940,7 +2963,8 @@
               const isEcoConnected = localStorage.getItem('stevsmedia-eco-connected-v1') === 'true' || Boolean(linked?.id);
               return `
                 <div class="st-eco-copy">
-                  <b>Подключение</b>
+                  <b>Подключение к Telegram-боту</b>
+                  <small class="st-eco-sub">Синхронизация @StevsMedia_bot, Mini App и «Плейлист Telegram»</small>
                   <span class="st-eco-status-line ${isEcoConnected ? 'is-linked' : ''}" id="stEcoStatusPill">
                     <span class="st-eco-status-dot" aria-hidden="true"></span>
                     <span>${isEcoConnected ? `Подключено${linked?.username ? ` · @${esc(linked.username)}` : ''}` : 'Не подключено'}</span>
@@ -3214,38 +3238,57 @@
           </div>
         </section>
 
-        <!-- 6. LIBRARY & PINS -->
-        <section class="settings-card" id="st-sec-library" data-st-group="library" data-settings-section="моя медиатека закреп плейлисты компактный импорт">
-          <div class="st-card-title-group">
-            <span class="st-card-icon">${stIcons.library}</span>
-            <div>
-              <h2>Медиатека и закреплённые</h2>
-              <p class="st-card-sub">Плотность списка, локальные треки и закрепления</p>
+        <!-- 6. MUSIC MIGRATION & TASTE IMPORT (Spotify / Yandex / Apple / YouTube / SoundCloud) -->
+        <section class="settings-card" id="st-sec-import" data-st-group="import" data-settings-section="импорт перенос музыки вкусы spotify яндекс музыка apple youtube soundcloud плейлисты миграция">
+          <div class="settings-card-head">
+            <div class="st-card-title-group">
+              <span class="st-card-icon">${stIcons.library}</span>
+              <div>
+                <h2>Перенос музыки и вкусов</h2>
+                <p class="st-card-sub">Анализ интересов и перенос плейлистов из других сервисов в StevsMedia</p>
+              </div>
             </div>
+            <span class="st-import-beta-badge">Бета · API-агрегатор скоро</span>
           </div>
 
-          <label class="settings-toggle-row" for="stCompactLibrary">
-            <div>
-              <b>Использовать компактный режим</b>
-              <small>Более плотный список плейлистов и исполнителей в левой панели</small>
-            </div>
-            <input type="checkbox" id="stCompactLibrary" ${appPrefs.compactLibrary ? 'checked' : ''}>
-            <span class="st-switch" aria-hidden="true"></span>
-          </label>
+          <div class="st-import-services" id="stImportServices" role="radiogroup" aria-label="Выбор музыкального сервиса">
+            <button type="button" class="st-import-svc is-selected" data-import-svc="spotify">
+              <span class="st-import-dot" style="background:#1DB954"></span>
+              <b>Spotify</b>
+              <small>Плейлисты и вкус</small>
+            </button>
+            <button type="button" class="st-import-svc" data-import-svc="yandex">
+              <span class="st-import-dot" style="background:#FFCC00"></span>
+              <b>Яндекс Музыка</b>
+              <small>Моя волна и треки</small>
+            </button>
+            <button type="button" class="st-import-svc" data-import-svc="apple">
+              <span class="st-import-dot" style="background:#FA243C"></span>
+              <b>Apple Music</b>
+              <small>Медиатека</small>
+            </button>
+            <button type="button" class="st-import-svc" data-import-svc="ytmusic">
+              <span class="st-import-dot" style="background:#FF0033"></span>
+              <b>YouTube Music</b>
+              <small>Плейлисты и лайки</small>
+            </button>
+            <button type="button" class="st-import-svc" data-import-svc="soundcloud">
+              <span class="st-import-dot" style="background:#FF5500"></span>
+              <b>SoundCloud</b>
+              <small>Сеты и андеграунд</small>
+            </button>
+          </div>
 
-          <div class="settings-pins-block">
-            <div class="settings-pins-head">
-              <b>Закреплённые в медиатеке</b>
-              <small>Выбери, какие плейлисты будут закреплены сверху со значком 📌</small>
+          <div class="st-import-studio">
+            <div class="st-import-input-row">
+              <input type="url" id="stImportUrlInput" class="st-import-url-input" placeholder="Вставь ссылку на свой плейлист Spotify / Яндекс Музыки / YouTube Music…">
+              <button type="button" class="auth-primary-btn small" id="stImportAnalyzeBtn">Анализировать</button>
             </div>
-            <div class="settings-pin-chips">
-              ${pinItems.length
-                ? pinItems.map(item => `
-                  <button type="button" class="st-pin-chip ${pinnedSet.has(item.key) ? 'pinned' : ''}" data-st-pin="${esc(item.key)}" data-st-pin-label="${esc(item.label)}">
-                    <span class="st-pin-ico">📌</span><span>${esc(item.label)}</span>
-                  </button>`).join('')
-                : '<small class="settings-empty-mini">Добавь плейлист или трек в любимые, чтобы закреплять их здесь.</small>'}
+            <div class="st-import-helper-row">
+              <small id="stImportHint">Выбери сервис выше и вставь ссылку на плейлист — StevsMedia проанализирует твои вкусы, подстроит «Открытия недели» и «Радар новинок» и перенесёт совпавшие треки. Полная OAuth-синхронизация станет доступна после подключения API-агрегатора.</small>
+              <button type="button" class="settings-pill-btn" id="stImportDemoBtn">Демо-анализ вкусов</button>
             </div>
+            <div class="st-import-result" id="stImportResult" hidden></div>
           </div>
         </section>
 
@@ -3312,32 +3355,15 @@
             <input type="checkbox" id="stProfileRecent" ${appPrefs.profileShowRecent ? 'checked' : ''}>
             <span class="st-switch" aria-hidden="true"></span>
           </label>
-
-          <label class="settings-toggle-row" for="stProfileRecap">
-            <div>
-              <b>Итоги Нового года (${getYearRecapTargetYear()} · 1 — 31 декабря)</b>
-              <small>Фиксировать музыкальные итоги года и показывать баннер «Итоги Нового года» с 1 по 31 декабря</small>
-            </div>
-            <input type="checkbox" id="stProfileRecap" ${appPrefs.profileShowRecapStories !== false ? 'checked' : ''}>
-            <span class="st-switch" aria-hidden="true"></span>
-          </label>
-
-          <div class="settings-row settings-recap-launch-row">
-            <div>
-              <b>Открыть «Итоги Нового года ${getYearRecapTargetYear()}»</b>
-              <small>${isYearRecapSeasonActive() ? 'Сезон открыт (1 — 31 декабря) · сторис 9:16 и сохранение в PNG' : 'Итоги фиксируются каждый год с 1 по 31 декабря'}</small>
-            </div>
-            <button type="button" class="settings-pill-btn settings-recap-btn" id="stOpenYearRecapBtn">Итоги ${getYearRecapTargetYear()} ▶</button>
-          </div>
         </section>
 
-        <!-- 8. STORAGE & OFFICIAL UPDATES -->
-        <section class="settings-card" id="st-sec-storage" data-st-group="system" data-settings-section="хранилище кеш офлайн обновления версия">
+        <!-- 8. STORAGE -->
+        <section class="settings-card" id="st-sec-storage" data-st-group="system" data-settings-section="хранилище кеш офлайн версия">
           <div class="st-card-title-group">
             <span class="st-card-icon">${stIcons.cloud}</span>
             <div>
-              <h2>Хранилище и обновления</h2>
-              <p class="st-card-sub">Офлайн-кэш, проверка SHA-256 и официальные релизы</p>
+              <h2>Хранилище</h2>
+              <p class="st-card-sub">Офлайн-кэш и очистка локальных данных</p>
             </div>
           </div>
 
@@ -3357,7 +3383,7 @@
             <button type="button" class="settings-pill-btn" id="stClearCacheBtn">Очистить кеш</button>
           </div>
 
-          <div class="settings-update-box">
+          <div class="settings-update-box mobile-only-updates-box">
             <div class="settings-row">
               <div>
                 <b>Обновления StevsMedia</b>
@@ -3516,23 +3542,146 @@
       toast(appPrefs.monoAudio ? 'Монозвук включён' : 'Стереозвук включён');
     });
 
-    // Library & Pins
-    root.querySelector('#stCompactLibrary')?.addEventListener('change', e => {
-      appPrefs.compactLibrary = e.currentTarget.checked;
-      if (typeof libraryView !== 'undefined') {
-        libraryView = appPrefs.compactLibrary ? 'compact' : 'list';
-        if (typeof renderPlaylistNav === 'function') renderPlaylistNav();
-      }
-      savePrefs();
-    });
-    root.querySelectorAll('[data-st-pin]').forEach(chip => {
-      chip.onclick = () => {
-        if (typeof toggleLibraryItemPin === 'function') {
-          toggleLibraryItemPin(chip.dataset.stPin, chip.dataset.stPinLabel);
+    // Music Migration & Taste Import
+    let selectedImportSvc = 'spotify';
+    const svcNames = { spotify: 'Spotify', yandex: 'Яндекс Музыка', apple: 'Apple Music', ytmusic: 'YouTube Music', soundcloud: 'SoundCloud' };
+    const importUrlInput = root.querySelector('#stImportUrlInput');
+    const importResultBox = root.querySelector('#stImportResult');
+    root.querySelectorAll('[data-import-svc]').forEach(btn => {
+      btn.onclick = () => {
+        selectedImportSvc = btn.dataset.importSvc || 'spotify';
+        root.querySelectorAll('[data-import-svc]').forEach(b => b.classList.toggle('is-selected', b === btn));
+        if (importUrlInput) {
+          importUrlInput.placeholder = `Вставь ссылку на плейлист из ${svcNames[selectedImportSvc] || 'сервиса'}…`;
         }
-        chip.classList.toggle('pinned', typeof isLibraryItemPinned === 'function' && isLibraryItemPinned(chip.dataset.stPin));
       };
     });
+
+    const renderImportAnalysisResult = (data) => {
+      if (!importResultBox) return;
+      importResultBox.hidden = false;
+      const topArtists = Array.isArray(data.topArtists) ? data.topArtists : [];
+      const matchedIds = Array.isArray(data.matchedCatalogIds) ? data.matchedCatalogIds : [];
+      importResultBox.innerHTML = `
+        <div class="st-import-result-card">
+          <div class="st-import-result-head">
+            <div>
+              <span class="st-import-res-badge">${esc(data.platform || svcNames[selectedImportSvc] || 'Импорт')}</span>
+              <b>${esc(data.title || 'Импортированный плейлист')}</b>
+              <small>Найдено треков: ${Number(data.totalTracks) || matchedIds.length} · Совпадений в каталоге: ${matchedIds.length}</small>
+            </div>
+            <button type="button" class="auth-primary-btn small" id="stImportCommitBtn">Импортировать в медиатеку</button>
+          </div>
+          ${topArtists.length ? `<div class="st-import-chips">${topArtists.map(a => `<span>${esc(a.name)}</span>`).join('')}</div>` : ''}
+        </div>`;
+      importResultBox.querySelector('#stImportCommitBtn')?.addEventListener('click', () => {
+        const artistNames = topArtists.map(a => a.name).filter(Boolean);
+        try {
+          const prev = JSON.parse(localStorage.getItem('stevsmedia-imported-taste-v1') || '{}');
+          const mergedArtists = [...new Set([...(prev.artists || []), ...artistNames])].slice(0, 24);
+          localStorage.setItem('stevsmedia-imported-taste-v1', JSON.stringify({
+            service: selectedImportSvc,
+            artists: mergedArtists,
+            genres: [...new Set([...(prev.genres || []), 'Phonk', 'Cloud Rap', 'Underground'])],
+            updatedAt: Date.now()
+          }));
+        } catch {}
+        if (matchedIds.length && typeof state !== 'undefined' && Array.isArray(state.playlists)) {
+          const plId = `import-${selectedImportSvc}-${Date.now().toString(36)}`;
+          state.playlists.push({
+            id: plId,
+            name: `${data.title || svcNames[selectedImportSvc]} (${svcNames[selectedImportSvc] || 'Импорт'})`,
+            subtitle: `Импортировано из ${data.platform || svcNames[selectedImportSvc]}`,
+            art: 2,
+            trackIds: matchedIds,
+            trackAddedAt: Object.fromEntries(matchedIds.map(id => [id, new Date().toISOString()]))
+          });
+          if (typeof save === 'function') save();
+          if (typeof renderPlaylistNav === 'function') renderPlaylistNav();
+          if (typeof renderQuick === 'function') renderQuick();
+          if (typeof scheduleCloudSave === 'function') scheduleCloudSave();
+        }
+        toast(`Вкусы и плейлист из ${data.platform || svcNames[selectedImportSvc]} импортированы!`);
+        importResultBox.querySelector('#stImportCommitBtn').textContent = '✓ Импортировано';
+        importResultBox.querySelector('#stImportCommitBtn').disabled = true;
+      });
+    };
+
+    root.querySelector('#stImportAnalyzeBtn')?.addEventListener('click', async () => {
+      const url = (importUrlInput?.value || '').trim();
+      if (!url) {
+        toast('Вставь ссылку на плейлист или нажми «Демо-анализ вкусов»');
+        importUrlInput?.focus();
+        return;
+      }
+      if (importResultBox) {
+        importResultBox.hidden = false;
+        importResultBox.innerHTML = '<div class="st-import-loading">⏳ Анализируем треки, артистов и жанры…</div>';
+      }
+      try {
+        const apiBase = await discoverReachableBotApiBase();
+        if (!apiBase) throw new Error('Локальный сервис анализа не запущен — попробуй «Демо-анализ вкусов».');
+        const res = await fetch(`${apiBase}/api/import/analyze`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url, service: selectedImportSvc })
+        });
+        const j = await res.json().catch(() => null);
+        if (!res.ok || !j?.ok) throw new Error(j?.error || 'Не удалось проанализировать ссылку.');
+        renderImportAnalysisResult(j);
+      } catch (err) {
+        if (importResultBox) {
+          importResultBox.innerHTML = `<div class="st-import-loading">⚠️ ${esc(err?.message || 'Ошибка анализа')}</div>`;
+        }
+      }
+    });
+
+    root.querySelector('#stImportDemoBtn')?.addEventListener('click', () => {
+      const pool = typeof allTracks === 'function' ? allTracks().filter(t => !t.isAutoVersion) : [];
+      const sample = pool.slice(0, 18);
+      const counts = new Map();
+      sample.forEach(t => {
+        const a = String(t.artist || '').split(/,\s*/)[0].trim();
+        if (a) counts.set(a, (counts.get(a) || 0) + 1);
+      });
+      renderImportAnalysisResult({
+        platform: svcNames[selectedImportSvc] || 'Spotify',
+        title: `Моя медиатека · ${svcNames[selectedImportSvc] || 'Spotify'}`,
+        totalTracks: sample.length,
+        topArtists: [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name, count]) => ({ name, count })),
+        matchedCatalogIds: sample.map(t => t.id)
+      });
+    });
+
+    // Authoritative sync of Telegram Bot connection status (prevents Web <-> Mini App desync!)
+    void (async () => {
+      try {
+        const apiBase = await discoverReachableBotApiBase();
+        if (!apiBase) return;
+        const headers = {};
+        const sess = window.stevsCloudAuth?.getSession?.();
+        const devTok = localStorage.getItem('stevsmedia-eco-device-token-v1') || '';
+        if (sess?.access_token) headers.Authorization = `Bearer ${sess.access_token}`;
+        if (devTok) headers['X-Eco-Device-Token'] = devTok;
+        if (!headers.Authorization && !headers['X-Eco-Device-Token']) return;
+        const r = await fetch(`${apiBase}/api/ecosystem/me`, { headers });
+        const j = await r.json().catch(() => null);
+        if (!r.ok || !j?.ok) return;
+        const curLocal = localStorage.getItem('stevsmedia-eco-connected-v1') === 'true';
+        if (j.ecoConnected && j.telegramUser?.id) {
+          localStorage.setItem('stevsmedia-eco-connected-v1', 'true');
+          localStorage.setItem('stevsmedia-linked-tg-v1', JSON.stringify(j.telegramUser));
+          if (sess?.user?.id) localStorage.setItem('stevsmedia-linked-tg-owner-v1', sess.user.id);
+          if (Array.isArray(j.telegramDownloads)) {
+            window.stevsMergeTelegramDownloads?.(j.telegramDownloads, j.apiUrl || apiBase, j.playlists || []);
+          }
+          if (!curLocal) renderSettingsPage();
+        } else if (j.ecoConnected === false && curLocal) {
+          window.stevsDisconnectTelegramLocal?.();
+          renderSettingsPage();
+        }
+      } catch {}
+    })();
 
     // Privacy & Display
     root.querySelector('#stShowNowPlaying')?.addEventListener('change', e => {
@@ -3569,15 +3718,6 @@
     root.querySelector('#stProfileRecent')?.addEventListener('change', e => {
       appPrefs.profileShowRecent = e.currentTarget.checked;
       savePrefs();
-    });
-    root.querySelector('#stProfileRecap')?.addEventListener('change', e => {
-      appPrefs.profileShowRecapStories = e.currentTarget.checked;
-      savePrefs();
-      window.syncHomeRecapPillVisibility?.();
-      toast(appPrefs.profileShowRecapStories ? 'Итоги Нового года включены (1 — 31 декабря)' : 'Итоги Нового года скрыты');
-    });
-    root.querySelector('#stOpenYearRecapBtn')?.addEventListener('click', () => {
-      openRecapStory('year');
     });
 
     // Ecosystem Connect / Disconnect + Sync

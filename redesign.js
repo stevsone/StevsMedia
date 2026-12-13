@@ -322,35 +322,67 @@
     }
 
     ctx.clearRect(0, 0, cw, ch);
-    const bars = 46;
+    const bars = 52;
     const step = cw / bars;
     const mid = ch / 2;
     const isLight = document.body.dataset.themeMode === 'light';
-    ctx.fillStyle = isLight
-      ? (isPlaying ? 'rgba(17,20,30,.76)' : 'rgba(17,20,30,.24)')
-      : (isPlaying ? 'rgba(255,255,255,.82)' : 'rgba(255,255,255,.42)');
+    const progress = audio && Number.isFinite(audio.duration) && audio.duration > 0
+      ? Math.max(0, Math.min(1, audio.currentTime / audio.duration))
+      : 0;
+    const accentHex = (getComputedStyle(document.body).getPropertyValue('--sm-accent') || '#e11d48').trim() || '#e11d48';
+    const accentLight = (getComputedStyle(document.body).getPropertyValue('--sm-accent-text') || accentHex).trim() || accentHex;
+    const activeColor = isLight ? accentLight : accentHex;
+    const barW = Math.max(2, step - 2.4);
+
+    if (!window._smWaveSmooth || window._smWaveSmooth.length !== bars) {
+      window._smWaveSmooth = new Float32Array(bars);
+    }
+    const smooth = window._smWaveSmooth;
+
+    // Subtle baseline horizon glow
+    ctx.fillStyle = isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.09)';
+    ctx.fillRect(0, mid - 0.5, cw, 1);
+
     for (let i = 0; i < bars; i++) {
       const position = i / (bars - 1);
-      const envelope = Math.sin(position * Math.PI);
+      const envelope = 0.28 + 0.72 * Math.pow(Math.sin(position * Math.PI), 0.72);
       const live = rpFreqBuf && isPlaying ? rpFreqBuf[Math.floor((i * rpFreqBuf.length) / bars)] / 255 : 0;
-      const idle = isPlaying
-        ? 0.24 + 0.76 * Math.abs(Math.sin(rpWavePhase * 1.9 + i * 0.42) * Math.cos(rpWavePhase * 0.85 - i * 0.19))
-        : 0.16 + 0.3 * Math.abs(Math.sin(i * 0.72));
-      const energy = isPlaying && live > 0.02 ? live * 0.72 + idle * 0.28 : idle;
-      const amplitude = Math.max(2, envelope * energy * (mid - 3));
-      const x = i * step + 1;
+      const organic = isPlaying
+        ? 0.24 + 0.74 * Math.abs(Math.sin(rpWavePhase * 2.1 + i * 0.37) * Math.cos(rpWavePhase * 0.92 - i * 0.23))
+        : 0.16 + 0.34 * Math.abs(Math.sin(i * 0.58 + 0.8) * Math.cos(i * 0.27));
+      const target = isPlaying && live > 0.02 ? live * 0.74 + organic * 0.26 : organic;
+      smooth[i] = isPlaying ? smooth[i] * 0.58 + target * 0.42 : target;
+      const amplitude = Math.max(2.2, envelope * smooth[i] * (mid - 3.5));
+      const x = i * step + (step - barW) * 0.5;
+      const isPlayed = progress > 0 && position <= progress;
+
+      if (isPlayed) {
+        const grad = ctx.createLinearGradient(0, mid - amplitude, 0, mid + amplitude);
+        grad.addColorStop(0, activeColor);
+        grad.addColorStop(0.5, isLight ? activeColor : '#ffffff');
+        grad.addColorStop(1, activeColor);
+        ctx.fillStyle = grad;
+        ctx.shadowColor = isPlaying ? activeColor : 'transparent';
+        ctx.shadowBlur = isPlaying ? 7 : 0;
+      } else {
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = isLight
+          ? (isPlaying ? 'rgba(15, 23, 42, 0.28)' : 'rgba(15, 23, 42, 0.16)')
+          : (isPlaying ? 'rgba(255, 255, 255, 0.34)' : 'rgba(255, 255, 255, 0.2)');
+      }
+
       ctx.beginPath();
-      ctx.roundRect(x, mid - amplitude, Math.max(2, step - 2.6), amplitude * 2, 1.8);
+      ctx.roundRect(x, mid - amplitude, barW, amplitude * 2, barW * 0.5);
       ctx.fill();
     }
+    ctx.shadowBlur = 0;
 
     if (isPlaying) {
-      rpWavePhase += 0.068;
+      rpWavePhase += 0.072;
       rpWaveRunning = true;
       clearTimeout(rpWaveTimer);
-      rpWaveTimer = window.setTimeout(() => requestAnimationFrame(drawRightPanelWaveform), 42);
+      rpWaveTimer = window.setTimeout(() => requestAnimationFrame(drawRightPanelWaveform), 36);
     } else {
-      // Zero-CPU idle state: static wave is already drawn; wake on next play/theme event
       rpWaveRunning = false;
     }
   }
@@ -425,6 +457,22 @@
         <button type="button" data-rp-tab="similar">Похожие</button>
       </div>`;
     meta.insertAdjacentElement('afterend', waveWrap);
+
+    const waveCanvas = waveWrap.querySelector('#rpWaveCanvas');
+    if (waveCanvas) {
+      waveCanvas.style.cursor = 'pointer';
+      waveCanvas.title = 'Нажми для перемотки';
+      waveCanvas.addEventListener('click', ev => {
+        const audio = $('#audioPlayer');
+        if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
+        const rect = waveCanvas.getBoundingClientRect();
+        const pct = Math.max(0, Math.min(1, (ev.clientX - rect.left) / Math.max(1, rect.width)));
+        try {
+          audio.currentTime = pct * audio.duration;
+          wakeRightPanelWaveform();
+        } catch {}
+      });
+    }
 
     if (!hasNativeTabs) {
       waveWrap.querySelectorAll('[data-rp-tab]').forEach(btn => {

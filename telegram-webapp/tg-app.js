@@ -77,14 +77,14 @@
   const I18N = {
     ru: {
       searchPlaceholder: 'Трек, артист или ссылка…',
-      servicesHint: 'Spotify · YouTube · SoundCloud · Apple · Яндекс',
+      servicesHint: 'Автоопределение: Spotify · YouTube · SoundCloud · Apple · Яндекс',
       shazamBtn: 'Shazam',
       srcAll: 'Все',
       results: 'Результаты',
       recentSearches: 'Недавние поиски',
       clear: 'Очистить',
       genres: 'Жанры',
-      tgDownloads: 'Скачанное в Telegram',
+      tgDownloads: 'Плейлист Telegram',
       all: 'Все ›',
       libraryTitle: 'Медиатека',
       librarySub: 'Твоя музыка и загрузки в Telegram — в одном месте',
@@ -1568,14 +1568,22 @@
   const inspectCard = $('#tgInspectCard');
   const searchBlock = $('#tgSearchBlock');
   const discoverIdle = $('#tgDiscoverIdle');
-  const sourcePills = $('#tgSourcePills');
   let searchDebounce = null;
   let searchReqSeq = 0;
+
+  function extractAnyMediaUrl(raw) {
+    const str = String(raw || '').trim();
+    if (!str) return '';
+    const full = str.match(/https?:\/\/[^\s"'<>]+/i);
+    if (full) return full[0].replace(/[),.;]+$/, '');
+    const bare = str.match(/\b((?:open\.spotify\.com|spotify\.link|youtu\.be|(?:www\.|m\.|music\.)?youtube\.com|soundcloud\.com|on\.soundcloud\.com|music\.apple\.com|music\.yandex\.(?:ru|com|kz|by|uz)|(?:www\.|vm\.|vt\.)?tiktok\.com|(?:www\.)?instagram\.com)\/[^\s"'<>]+)/i);
+    if (bare) return `https://${bare[1].replace(/[),.;]+$/, '')}`;
+    return '';
+  }
 
   function resetSearchIdle() {
     inspectCard.hidden = true;
     searchBlock.hidden = true;
-    sourcePills.hidden = true;
     discoverIdle.hidden = false;
     omniClear.hidden = true;
   }
@@ -1596,43 +1604,59 @@
       }
     } catch {}
     omniInput.focus();
-    toast('Вставь ссылку Spotify / YouTube / SoundCloud / Apple Music / Яндекс Музыка');
-  });
-
-  $$('#tgSourcePills .tg-src-chip').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.searchSource = btn.dataset.src || 'all';
-      $$('#tgSourcePills .tg-src-chip').forEach((b) => b.classList.toggle('selected', b === btn));
-      const val = omniInput.value.trim();
-      if (val && !/^https?:\/\//i.test(val)) void runTextSearch(val);
-    });
+    toast('Вставь любую ссылку — Spotify, YouTube, YouTube Music, SoundCloud, Apple или Яндекс Музыка');
   });
 
   function renderInspectedCard(info, fallbackUrl = '') {
     if (!info) { inspectCard.hidden = true; return; }
     inspectCard.hidden = false;
     if (info.kind === 'playlist') {
-      const count = info.tracks?.length || 0;
+      const tracks = Array.isArray(info.tracks) ? info.tracks : [];
+      const count = tracks.length;
+      const thumb = info.thumb || tracks[0]?.thumb || tracks[0]?.thumbUrl || '';
       inspectCard.innerHTML = `
         <div class="tg-inspect-top">
-          <div class="tg-inspect-cover">☰</div>
+          <div class="tg-inspect-cover" style="${thumb ? `background:center/cover url('${esc(thumb)}')` : ''}">${thumb ? '' : '☰'}</div>
           <div class="tg-inspect-meta">
-            <span class="tg-platform-badge">${esc(info.platform?.label || 'Collection')}</span>
-            <b>${esc(info.title || 'Collection')}</b>
-            <small>${pluralTracks(count)}</small>
+            <span class="tg-platform-badge">${esc(info.platform?.label || 'Плейлист')}</span>
+            <b>${esc(info.title || 'Плейлист')}</b>
+            <small>${pluralTracks(count)} · нажми на трек ниже или скачай всё</small>
           </div>
         </div>
-        <button type="button" class="tg-primary-btn tg-full-btn" id="tgInspDlPl">↓ Скачать в чат (${Math.min(10, count)})</button>`;
+        <div class="tg-inspect-actions">
+          <button type="button" class="tg-primary-btn" id="tgInspDlPl">↓ Скачать в чат (${Math.min(30, count)})</button>
+          <button type="button" class="tg-chrome-btn" id="tgInspSavePl">＋ В плейлисты</button>
+        </div>`;
       $('#tgInspDlPl')?.addEventListener('click', async () => {
         if (state.apiLive && INIT_DATA) {
           try {
-            const res = await apiFetch('/api/download-batch', { method: 'POST', body: { title: info.title, tracks: (info.tracks || []).slice(0, 10) } });
-            toast(res.message || 'Скачиваю треки…');
+            const res = await apiFetch('/api/download-batch', { method: 'POST', body: { title: info.title, tracks: tracks.slice(0, 30) } });
+            toast(res.message || 'Скачиваю плейлист в чат…');
             return;
           } catch (e) { toast(e.message); return; }
         }
         openBotDeepLink(`u_${encodeBase64Url(fallbackUrl || info.url || '')}`);
       });
+      $('#tgInspSavePl')?.addEventListener('click', async () => {
+        if (!state.apiLive || !INIT_DATA) { toast('Подключи Telegram-бота для сохранения плейлиста'); return; }
+        try {
+          const created = await apiFetch('/api/playlists', { method: 'POST', body: { name: String(info.title || 'Импорт').slice(0, 48) } });
+          const plId = created?.playlist?.id;
+          if (plId) {
+            for (const tr of tracks.slice(0, 50)) {
+              await apiFetch(`/api/playlists/${encodeURIComponent(plId)}/tracks`, { method: 'POST', body: { track: tr } }).catch(() => {});
+            }
+            await loadServerProfile();
+            toast(`Плейлист «${info.title || 'Импорт'}» сохранён (${Math.min(50, count)} тр.)!`);
+          }
+        } catch (e) { toast(e.message || 'Не удалось сохранить плейлист'); }
+      });
+      if (tracks.length) {
+        searchBlock.hidden = false;
+        $('#tgSearchTitle').textContent = info.title || 'Треки плейлиста';
+        $('#tgSearchCount').textContent = pluralTracks(count);
+        renderTrackRows($('#tgSearchList'), tracks, 'В этом плейлисте пока нет доступных треков.');
+      }
       return;
     }
 
@@ -1641,8 +1665,8 @@
       <div class="tg-inspect-top">
         <div class="tg-inspect-cover" style="${tr.thumb ? `background:center/cover url('${esc(tr.thumb)}')` : ''}">${tr.thumb ? '' : '♫'}</div>
         <div class="tg-inspect-meta">
-          <span class="tg-platform-badge">${esc(info.platform?.label || 'Track')}</span>
-          <b>${esc(tr.title || 'Track')}</b>
+          <span class="tg-platform-badge">${esc(info.platform?.label || 'Трек')}</span>
+          <b>${esc(tr.title || 'Трек')}</b>
           <small>${esc(tr.artist || '')}${tr.duration ? ` · ${fmtDur(tr.duration)}` : ''}</small>
         </div>
       </div>
@@ -1657,12 +1681,15 @@
   async function runLinkInspect(rawUrl) {
     discoverIdle.hidden = true;
     searchBlock.hidden = true;
-    sourcePills.hidden = true;
     inspectCard.hidden = false;
-    inspectCard.innerHTML = '<div class="tg-empty-card">⏳ Проверяю ссылку (Spotify / YouTube / SoundCloud / Apple Music / Яндекс Музыка)…</div>';
+    inspectCard.innerHTML = '<div class="tg-empty-card">⏳ Автоопределение ссылки (Spotify / YouTube / SoundCloud / Apple Music / Яндекс Музыка)…</div>';
+    if (!state.apiLive) {
+      const recovered = await probeLiveApi();
+      if (recovered) await onLiveTunnelConnected();
+    }
     if (state.apiLive) {
       try {
-        const res = await apiFetch('/api/inspect-url', { method: 'POST', body: { url: rawUrl }, timeoutMs: 32000 });
+        const res = await apiFetch('/api/inspect-url', { method: 'POST', body: { url: rawUrl }, timeoutMs: 36000 });
         if (res.ok && res.info) {
           renderInspectedCard(res.info, rawUrl);
           return;
@@ -1700,31 +1727,21 @@
     const mySeq = ++searchReqSeq;
     discoverIdle.hidden = true;
     inspectCard.hidden = true;
-    sourcePills.hidden = false;
     searchBlock.hidden = false;
     $('#tgSearchTitle').textContent = `${t('results')}: «${query}»`;
     $('#tgSearchCount').textContent = '…';
     recordSearchLocal(query);
 
     const smMatches = searchLocalCatalog(query);
-    if (state.searchSource === 'sm') {
-      $('#tgSearchCount').textContent = pluralTracks(smMatches.length);
-      renderTrackRows($('#tgSearchList'), smMatches, 'В каталоге StevsMedia не найдено — выбери Spotify, YouTube или SoundCloud.');
-      return;
-    }
-
-    const searchStageLabel =
-      state.searchSource === 'sp'
-        ? 'Spotify'
-        : state.searchSource === 'sc'
-          ? 'SoundCloud'
-          : state.searchSource === 'yt'
-            ? 'YouTube'
-            : 'Spotify и каталоге StevsMedia';
-    if (smMatches.length && state.searchSource === 'all') {
+    if (smMatches.length) {
       renderTrackRows($('#tgSearchList'), smMatches);
     } else {
-      $('#tgSearchList').innerHTML = `<div class="tg-empty-card">🔎 Ищу треки в ${searchStageLabel}…</div>`;
+      $('#tgSearchList').innerHTML = `<div class="tg-empty-card">🔎 Ищу треки…</div>`;
+    }
+
+    if (!state.apiLive) {
+      const recovered = await probeLiveApi();
+      if (recovered) await onLiveTunnelConnected();
     }
 
     if (!state.apiLive) {
@@ -1741,18 +1758,15 @@
     }
 
     try {
-      const fetches = [];
-      if (state.searchSource === 'all' || state.searchSource === 'sp') {
-        fetches.push(apiFetch(`/api/search?q=${encodeURIComponent(query)}&source=sp`, { timeoutMs: 28000 }).catch(() => ({ items: [] })));
-      } else if (state.searchSource === 'yt') {
-        fetches.push(apiFetch(`/api/search?q=${encodeURIComponent(query)}&source=yt`, { timeoutMs: 28000 }).catch(() => ({ items: [] })));
-      } else if (state.searchSource === 'sc') {
-        fetches.push(apiFetch(`/api/search?q=${encodeURIComponent(query)}&source=sc`, { timeoutMs: 28000 }).catch(() => ({ items: [] })));
-      }
-      const results = await Promise.all(fetches);
+      const res = await apiFetch(`/api/search?q=${encodeURIComponent(query)}&source=sp`, { timeoutMs: 28000 }).catch(() => ({ items: [] }));
       if (mySeq !== searchReqSeq) return;
-      const extItems = results.flatMap((r) => (Array.isArray(r?.items) ? r.items : []));
-      const combined = state.searchSource === 'all' ? [...extItems, ...smMatches] : extItems;
+      let extItems = Array.isArray(res?.items) ? res.items : [];
+      if (extItems.length < 3) {
+        const ytRes = await apiFetch(`/api/search?q=${encodeURIComponent(query)}&source=yt`, { timeoutMs: 20000 }).catch(() => ({ items: [] }));
+        if (mySeq !== searchReqSeq) return;
+        extItems = [...extItems, ...(Array.isArray(ytRes?.items) ? ytRes.items : [])];
+      }
+      const combined = [...extItems, ...smMatches];
       const seen = new Set();
       const dedup = combined.filter((x) => {
         const key = x.url || x.catalogId || `${x.title}:${x.artist}`;
@@ -1761,7 +1775,7 @@
         return true;
       });
       $('#tgSearchCount').textContent = pluralTracks(dedup.length);
-      renderTrackRows($('#tgSearchList'), dedup, 'Ничего не найдено. Попробуй другое название или вставь ссылку.');
+      renderTrackRows($('#tgSearchList'), dedup, 'Ничего не найдено. Попробуй другое название или вставь любую ссылку.');
     } catch (err) {
       if (mySeq !== searchReqSeq) return;
       $('#tgSearchCount').textContent = pluralTracks(smMatches.length);
@@ -1775,8 +1789,9 @@
     const val = String(raw || '').trim();
     omniClear.hidden = !val;
     if (!val) { resetSearchIdle(); return; }
-    if (/^https?:\/\//i.test(val)) {
-      await runLinkInspect(val);
+    const detectedUrl = extractAnyMediaUrl(val);
+    if (detectedUrl) {
+      await runLinkInspect(detectedUrl);
     } else {
       await runTextSearch(val);
     }
@@ -2684,13 +2699,8 @@
     const initTab = qs.get('tab');
     const initView = qs.get('view');
     const initQ = qs.get('q');
-    const initSrc = qs.get('src');
     const initPl = qs.get('pl');
     const initShazam = qs.get('shazam');
-    if (initSrc && ['all', 'sp', 'yt', 'sc', 'sm'].includes(initSrc)) {
-      state.searchSource = initSrc;
-      $$('#tgSourcePills .tg-src-chip').forEach((b) => b.classList.toggle('selected', b.dataset.src === initSrc));
-    }
     if (initTab === 'library' || initTab === 'playlists') {
       switchTab('library');
       if (initView === 'downloads' || state.highlightTrackId) openLibCollection('downloads');
@@ -3500,15 +3510,17 @@
 
   async function bootV182() {
     applyLanguage();
+    // Pull fresh cloudBotApiUrl & ecoConnected from Supabase first if session already cached
+    await pullSupabaseCloudLibrary().catch(() => false);
     await boot();
     bindV182ModalsAndEcosystem();
     resetViewportHorizontalScroll();
-    await pullSupabaseCloudLibrary();
     if (!state.apiLive) {
       const okNow = await probeLiveApi();
       if (okNow) await onLiveTunnelConnected();
     } else {
       await ensureSessionAttachedToBot();
+      await loadServerProfile();
     }
     setInterval(() => {
       if (!state.apiLive) {

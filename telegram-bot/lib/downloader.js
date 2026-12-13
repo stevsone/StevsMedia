@@ -32,8 +32,11 @@ function enqueueDownloadTask(fn) {
 }
 
 export function extractFirstUrl(text) {
-  const m = String(text || '').match(/https?:\/\/[^\s<>()]+/i);
-  return m ? m[0].replace(/[.,!?;:]+$/, '') : null;
+  const s = String(text || '');
+  const m = s.match(/https?:\/\/[^\s<>()]+/i);
+  if (m) return m[0].replace(/[.,!?;:]+$/, '');
+  const bare = s.match(/\b((?:open\.spotify\.com|spotify\.link|youtu\.be|(?:www\.|m\.|music\.)?youtube\.com|soundcloud\.com|on\.soundcloud\.com|music\.apple\.com|music\.yandex\.(?:ru|com|kz|by|uz)|(?:www\.|vm\.|vt\.)?tiktok\.com|(?:www\.)?instagram\.com)\/[^\s<>()]+)/i);
+  return bare ? `https://${bare[1].replace(/[.,!?;:]+$/, '')}` : null;
 }
 
 export function validateMediaUrl(rawUrl) {

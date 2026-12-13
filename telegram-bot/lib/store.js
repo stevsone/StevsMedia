@@ -9,6 +9,64 @@ const MAX_AUDIO_STORE_BYTES = 350 * 1024 * 1024; // 350 MB LRU cap for playable 
 
 fs.mkdirSync(AUDIO_STORE_DIR, { recursive: true });
 
+// AES-256-GCM at-rest encryption for user auth sessions & refresh tokens in db.json
+const VAULT_KEY = crypto.scryptSync(
+  String(config.botToken || process.env.TELEGRAM_BOT_TOKEN || 'stevsmedia-local-vault-seed'),
+  'stevsmedia-db-vault-v1',
+  32
+);
+
+function encryptSecret(plain) {
+  const str = String(plain || '');
+  if (!str || str.startsWith('enc:v1:')) return str;
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', VAULT_KEY, iv);
+  const ct = Buffer.concat([cipher.update(str, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `enc:v1:${iv.toString('base64')}:${tag.toString('base64')}:${ct.toString('base64')}`;
+}
+
+function decryptSecret(val) {
+  const str = String(val || '');
+  if (!str.startsWith('enc:v1:')) return str;
+  const parts = str.split(':');
+  if (parts.length !== 5) return '';
+  try {
+    const iv = Buffer.from(parts[2], 'base64');
+    const tag = Buffer.from(parts[3], 'base64');
+    const ct = Buffer.from(parts[4], 'base64');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', VAULT_KEY, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(ct), decipher.final()]).toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
+function transformSecretsInDb(snapshot, fn) {
+  if (!snapshot || typeof snapshot !== 'object') return snapshot;
+  const clone = JSON.parse(JSON.stringify(snapshot));
+  for (const u of Object.values(clone.users || {})) {
+    if (u?.cloud) {
+      if (u.cloud.accessToken) u.cloud.accessToken = fn(u.cloud.accessToken);
+      if (u.cloud.refreshToken) u.cloud.refreshToken = fn(u.cloud.refreshToken);
+    }
+  }
+  for (const rec of Object.values(clone.connectTokens || {})) {
+    if (rec?.supabaseSession) {
+      if (rec.supabaseSession.accessToken) rec.supabaseSession.accessToken = fn(rec.supabaseSession.accessToken);
+      if (rec.supabaseSession.refreshToken) rec.supabaseSession.refreshToken = fn(rec.supabaseSession.refreshToken);
+    }
+  }
+  for (const qr of Object.values(clone.qrLogins || {})) {
+    if (qr?.session) {
+      if (qr.session.access_token) qr.session.access_token = fn(qr.session.access_token);
+      if (qr.session.refresh_token) qr.session.refresh_token = fn(qr.session.refresh_token);
+    }
+  }
+  return clone;
+}
+
 const defaultDb = () => ({
   users: {},
   fileCache: {},
@@ -24,7 +82,7 @@ let saveTimer = null;
 function loadDb() {
   try {
     if (fs.existsSync(DB_PATH)) {
-      const parsed = JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
+      const parsed = transformSecretsInDb(JSON.parse(fs.readFileSync(DB_PATH, 'utf8')), decryptSecret);
       return {
         users: parsed.users && typeof parsed.users === 'object' ? parsed.users : {},
         fileCache: parsed.fileCache && typeof parsed.fileCache === 'object' ? parsed.fileCache : {},
@@ -45,8 +103,10 @@ export function flushDbNow() {
     pruneOldCallbacks();
     pruneExpiredLinkCodes();
     const tmp = `${DB_PATH}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(db, null, 2), 'utf8');
+    const sealed = transformSecretsInDb(db, encryptSecret);
+    fs.writeFileSync(tmp, JSON.stringify(sealed, null, 2), { encoding: 'utf8', mode: 0o600 });
     fs.renameSync(tmp, DB_PATH);
+    try { fs.chmodSync(DB_PATH, 0o600); } catch {}
   } catch (err) {
     console.error('[store] Failed to save db.json:', err.message);
   }
@@ -396,6 +456,17 @@ export function findUserByCloudUserId(cloudUserId) {
   if (!target) return null;
   for (const user of Object.values(db.users || {})) {
     if (user?.cloud?.userId && String(user.cloud.userId) === target) {
+      return user;
+    }
+  }
+  return null;
+}
+
+export function findUserByCloudEmail(email) {
+  const target = String(email || '').trim().toLowerCase();
+  if (!target) return null;
+  for (const user of Object.values(db.users || {})) {
+    if (user?.cloud?.email && String(user.cloud.email).trim().toLowerCase() === target) {
       return user;
     }
   }

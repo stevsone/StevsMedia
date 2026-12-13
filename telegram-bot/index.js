@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { config } from './lib/env.js';
-import { formatRussianLoginTimestamp, sendLoginSecurityEmail } from './lib/mailer.js';
+import { formatRussianLoginTimestamp, isMailDeliveryConfigured, sendLoginSecurityEmail, sendOtpCodeEmail } from './lib/mailer.js';
 import {
   formatDuration,
   getCatalogTrackById,
@@ -25,6 +25,7 @@ import {
   createQrLoginSession,
   createUserPlaylist,
   deleteUserPlaylist,
+  findUserByCloudEmail,
   findUserByCloudUserId,
   flushDbNow,
   getCachedFileId,
@@ -126,6 +127,18 @@ const activeBatchByChat = new Set();
 const cancelledBatchByChat = new Set();
 const activeTrackDelivery = new Set(); // chatId:sig
 const tgOAuthBridges = new Map(); // token -> { tgId, status, email, supabaseSession, expiresAt }
+const emailOtpChallenges = new Map(); // email -> { codeHash, salt, tgId, expiresAt, attempts }
+
+function hashOtpCode(code, salt) {
+  return crypto.createHmac('sha256', salt).update(String(code)).digest();
+}
+
+function cleanupExpiredEmailOtps() {
+  const now = Date.now();
+  for (const [k, v] of emailOtpChallenges.entries()) {
+    if (!v || v.expiresAt < now) emailOtpChallenges.delete(k);
+  }
+}
 
 function cleanupExpiredOAuthBridges() {
   const now = Date.now();
@@ -235,7 +248,7 @@ fs.mkdirSync(AVATAR_CACHE_DIR, { recursive: true });
 
 function buildWebAppUrl(params = {}) {
   const u = new URL(config.webappUrl);
-  u.searchParams.set('v', '185');
+  u.searchParams.set('v', '186');
   if (liveApiUrl) u.searchParams.set('api', liveApiUrl);
   u.searchParams.set('bot', config.botUsername);
   for (const [k, v] of Object.entries(params)) {
@@ -1000,7 +1013,7 @@ async function renderSearchResults(chatId, query, source = 'sp', editMsgId = nul
           : '🔴 YouTube / YT Music';
 
   const keyboard = [];
-  keyboard.push([webAppButton('⬇️ Открыть в Mini App', { tab: 'download', q: cleanQ, src: activeSource })]);
+  keyboard.push([webAppButton('⬇️ Открыть в Mini App', { tab: 'download', q: cleanQ })]);
 
   for (const item of items) {
     const tok = putCallbackPayload({ type: 'dl_item', item });
@@ -1009,19 +1022,9 @@ async function renderSearchResults(chatId, query, source = 'sp', editMsgId = nul
     keyboard.push([{ text: `⬇️ ${label}`, callback_data: `tr:${tok}` }]);
   }
 
-  const qTok = putCallbackPayload({ type: 'search_q', query: cleanQ });
-  keyboard.push([
-    { text: activeSource === 'sp' ? '• 🟢 Spotify' : '🟢 Spotify', callback_data: `ss:sp:${qTok}` },
-    { text: activeSource === 'yt' ? '• 🔴 YouTube' : '🔴 YouTube', callback_data: `ss:yt:${qTok}` },
-  ]);
-  keyboard.push([
-    { text: activeSource === 'sc' ? '• 🟠 SoundCloud' : '🟠 SoundCloud', callback_data: `ss:sc:${qTok}` },
-    { text: activeSource === 'sm' ? '• 💎 StevsMedia' : '💎 StevsMedia', callback_data: `ss:sm:${qTok}` },
-  ]);
-
   const text = items.length
-    ? `<b>Результаты для «${escHtml(cleanQ)}»</b>\nИсточник: ${srcBadge} · нажми на трек, чтобы скачать MP3:`
-    : `<b>Результаты для «${escHtml(cleanQ)}»</b>\nВ ${srcBadge} ничего не нашлось. Попробуй другой источник ниже:`;
+    ? `<b>Результаты для «${escHtml(cleanQ)}»</b>\nНажми на трек, чтобы сразу скачать MP3:`
+    : `<b>Результаты для «${escHtml(cleanQ)}»</b>\nНичего не нашлось. Попробуй уточнить название или просто скинь ссылку из Spotify / YouTube / SoundCloud / Apple Music / Яндекс Музыки.`;
 
   if (statusId) {
     await editMessageText(chatId, statusId, text, { reply_markup: { inline_keyboard: keyboard } });
@@ -1160,23 +1163,24 @@ async function handleIncomingUrl(chatId, tgId, rawUrl, addToPlaylistId = null) {
     if (info.kind === 'spotify_fallback') {
       if (info.spotifyInfo?.query) {
         const q = info.spotifyInfo.query;
-        const qTok = putCallbackPayload({ type: 'search_q', query: q });
         await editMessageText(
           chatId,
           msgId,
-          `🎧 Нашёл трек из <b>Spotify</b>:\n<b>${escHtml(q)}</b>\n\nВыбери, откуда скачать MP3:`,
+          `🎧 Распознал трек из <b>Spotify</b>:\n<b>${escHtml(q)}</b>\n<i>Скачиваю MP3 автоматически…</i>`
+        );
+        await deliverExternalUrl(
+          chatId,
+          tgId,
+          `ytsearch1:${q} audio`,
           {
-            reply_markup: {
-              inline_keyboard: [
-                [{ text: '🟢 Искать студийный трек (Spotify)', callback_data: `ss:sp:${qTok}` }],
-                [
-                  { text: '▶️ YouTube', callback_data: `ss:yt:${qTok}` },
-                  { text: '☁️ SoundCloud', callback_data: `ss:sc:${qTok}` },
-                ],
-                [{ text: '💎 Искать в StevsMedia', callback_data: `ss:sm:${qTok}` }],
-              ],
-            },
-          }
+            overrideTitle: info.spotifyInfo.title || q,
+            overrideArtist: info.spotifyInfo.artist || 'Spotify',
+            originalUrl: rawUrl,
+            source: 'spotify',
+            platformLabel: 'Spotify',
+            sourceKey: normalizeSourceKey(rawUrl),
+          },
+          msgId
         );
       } else {
         await editMessageText(
@@ -2855,6 +2859,201 @@ function startApiServer() {
         });
       } catch (err) {
         return sendJson(res, 500, { ok: false, error: err.message });
+      }
+    }
+
+    // Live authoritative Ecosystem Connection check for Website / Desktop / Mobile Web
+    if (u.pathname === '/api/ecosystem/me' && req.method === 'GET') {
+      try {
+        const resolved = await resolveEcoApiUser(req);
+        if (resolved.error) {
+          return sendJson(res, 200, { ok: true, ecoConnected: false, linked: false });
+        }
+        const user = resolved.user;
+        if (!user) {
+          return sendJson(res, 200, { ok: true, ecoConnected: false, linked: false });
+        }
+        const isConnected = typeof user.ecoConnected === 'boolean' ? user.ecoConnected : Boolean(user.cloud?.userId);
+        return sendJson(res, 200, {
+          ok: true,
+          ecoConnected: isConnected,
+          linked: isConnected,
+          cloudEmail: user.cloud?.email || null,
+          appLanguage: user.lang || 'ru',
+          telegramUser: { id: user.id, username: user.username || '', firstName: user.firstName || '' },
+          apiUrl: liveApiUrl || publicBase,
+          telegramDownloads: isConnected ? (user.telegramDownloads || []).map((d) => decorateDownloadItem(d, publicBase)) : [],
+          playlists: isConnected ? (user.playlists || []) : [],
+        });
+      } catch (err) {
+        return sendJson(res, 500, { ok: false, error: err.message });
+      }
+    }
+
+    // Passwordless 6-Digit OTP Delivery (Resend/SMTP Email + Instant Linked Telegram DM Backup)
+    if (u.pathname === '/api/auth/email-otp/send' && req.method === 'POST') {
+      if (!checkRateLimit(clientIp, 'email_otp_send', 8, 300000)) {
+        return sendJson(res, 429, { ok: false, error: 'Слишком много запросов кода. Подожди пару минут.' });
+      }
+      try {
+        cleanupExpiredEmailOtps();
+        const body = await readJsonBody(req);
+        const email = String(body.email || '').trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          return sendJson(res, 400, { ok: false, error: 'Введи корректный адрес электронной почты.' });
+        }
+        const linkedTgUser = findUserByCloudEmail(email);
+        const hasMail = isMailDeliveryConfigured();
+        if (!linkedTgUser?.id && !hasMail) {
+          return sendJson(res, 200, { ok: true, deliveredVia: [], smtpConfigured: false, telegramLinked: false });
+        }
+
+        const code = String(crypto.randomInt(100000, 1000000));
+        const salt = crypto.randomBytes(16).toString('hex');
+        emailOtpChallenges.set(email, {
+          codeHash: hashOtpCode(code, salt),
+          salt,
+          tgId: linkedTgUser?.id || '',
+          expiresAt: Date.now() + 15 * 60 * 1000,
+          attempts: 0,
+        });
+
+        const deliveredVia = [];
+        if (hasMail) {
+          const mailRes = await sendOtpCodeEmail({ to: email, token: code }).catch(() => ({ ok: false }));
+          if (mailRes?.ok) deliveredVia.push('email');
+        }
+        if (linkedTgUser?.id) {
+          const msg =
+            `🔐 <b>${code}</b> — код для входа в <b>StevsMedia</b>\n\n` +
+            `Аккаунт: <code>${escHtml(email)}</code>\n` +
+            `Действует 15 минут. Никому не сообщай этот код.`;
+          await sendMessage(linkedTgUser.id, msg).catch(() => {});
+          deliveredVia.push('telegram');
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          deliveredVia,
+          smtpConfigured: hasMail,
+          telegramLinked: Boolean(linkedTgUser?.id),
+        });
+      } catch (err) {
+        return sendJson(res, 500, { ok: false, error: err.message });
+      }
+    }
+
+    if (u.pathname === '/api/auth/email-otp/verify' && req.method === 'POST') {
+      if (!checkRateLimit(clientIp, 'email_otp_verify', 12, 300000)) {
+        return sendJson(res, 429, { ok: false, error: 'Слишком много попыток ввода кода.' });
+      }
+      try {
+        cleanupExpiredEmailOtps();
+        const body = await readJsonBody(req);
+        const email = String(body.email || '').trim().toLowerCase();
+        const code = String(body.code || '').replace(/\D/g, '').slice(0, 6);
+        const rec = emailOtpChallenges.get(email);
+        if (!rec || rec.expiresAt < Date.now() || code.length !== 6) {
+          return sendJson(res, 400, { ok: false, error: 'Код недействителен или истёк.' });
+        }
+        rec.attempts = Number(rec.attempts || 0) + 1;
+        if (rec.attempts > 5) {
+          emailOtpChallenges.delete(email);
+          return sendJson(res, 429, { ok: false, error: 'Превышено число попыток. Запроси новый код.' });
+        }
+        const computed = hashOtpCode(code, rec.salt);
+        if (computed.length !== rec.codeHash.length || !crypto.timingSafeEqual(computed, rec.codeHash)) {
+          return sendJson(res, 400, { ok: false, error: 'Неверный 6-значный код.' });
+        }
+        emailOtpChallenges.delete(email);
+
+        const linkedUser = rec.tgId ? getUser(rec.tgId) : findUserByCloudEmail(email);
+        if (!linkedUser?.cloud?.accessToken && !linkedUser?.cloud?.refreshToken) {
+          return sendJson(res, 404, { ok: false, error: 'Облачная сессия для этой почты ещё не создана. Войди через Google один раз.' });
+        }
+
+        let sessionOut = null;
+        if (linkedUser.cloud.refreshToken) {
+          try {
+            const rf = await fetch(`${config.supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
+              method: 'POST',
+              headers: { apikey: config.supabaseAnonKey, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ refresh_token: linkedUser.cloud.refreshToken }),
+            });
+            const rfJson = await rf.json().catch(() => null);
+            if (rf.ok && rfJson?.access_token) {
+              linkedUser.cloud.accessToken = rfJson.access_token;
+              if (rfJson.refresh_token) linkedUser.cloud.refreshToken = rfJson.refresh_token;
+              if (rfJson.expires_at) linkedUser.cloud.expiresAt = rfJson.expires_at;
+              scheduleSave();
+              sessionOut = rfJson;
+            }
+          } catch {}
+        }
+        if (!sessionOut && linkedUser.cloud.accessToken) {
+          const usrCheck = await fetch(`${config.supabaseUrl}/auth/v1/user`, {
+            headers: { apikey: config.supabaseAnonKey, Authorization: `Bearer ${linkedUser.cloud.accessToken}` },
+          }).catch(() => null);
+          const usrObj = usrCheck?.ok ? await usrCheck.json().catch(() => null) : null;
+          if (usrObj?.id) {
+            sessionOut = {
+              access_token: linkedUser.cloud.accessToken,
+              refresh_token: linkedUser.cloud.refreshToken || '',
+              expires_at: Number(linkedUser.cloud.expiresAt) || Math.floor(Date.now() / 1000) + 3500,
+              user: usrObj,
+            };
+          }
+        }
+        if (!sessionOut?.access_token) {
+          return sendJson(res, 401, { ok: false, error: 'Сессия устарела — войди через Google для обновления токена.' });
+        }
+        return sendJson(res, 200, { ok: true, session: sessionOut, user: sessionOut.user });
+      } catch (err) {
+        return sendJson(res, 500, { ok: false, error: err.message });
+      }
+    }
+
+    // Playlist & Taste Migration Analyzer (Spotify / Yandex Music / Apple Music / YouTube Music / SoundCloud)
+    if (u.pathname === '/api/import/analyze' && req.method === 'POST') {
+      if (!checkRateLimit(clientIp, 'import_analyze', 15, 300000)) {
+        return sendJson(res, 429, { ok: false, error: 'Слишком много запросов анализа. Подожди минуту.' });
+      }
+      try {
+        const body = await readJsonBody(req);
+        const rawUrl = String(body.url || '').trim();
+        if (!rawUrl) return sendJson(res, 400, { ok: false, error: 'Вставь ссылку на плейлист или профиль.' });
+        const info = await inspectUrl(rawUrl);
+        const sourceTracks = info.kind === 'playlist'
+          ? (info.tracks || [])
+          : info.track
+            ? [info.track]
+            : [];
+        const artistCounts = new Map();
+        const matchedCatalogIds = [];
+        const matchedSet = new Set();
+        for (const tr of sourceTracks) {
+          const primary = String(tr.artist || '').split(/[,&]/)[0].trim();
+          if (primary) artistCounts.set(primary, (artistCounts.get(primary) || 0) + 1);
+          const hits = searchCatalog(`${tr.artist || ''} ${tr.title || ''}`, 2);
+          if (hits[0]?.id && !matchedSet.has(hits[0].id)) {
+            matchedSet.add(hits[0].id);
+            matchedCatalogIds.push(hits[0].id);
+          }
+        }
+        const topArtists = [...artistCounts.entries()]
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 8)
+          .map(([name, count]) => ({ name, count }));
+        return sendJson(res, 200, {
+          ok: true,
+          platform: info.platform?.label || body.service || 'Музыка',
+          title: info.title || info.track?.title || 'Импортированный плейлист',
+          totalTracks: sourceTracks.length,
+          topArtists,
+          matchedCatalogIds,
+          tracks: sourceTracks.slice(0, 100),
+        });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message || 'Не удалось проанализировать ссылку.' });
       }
     }
 

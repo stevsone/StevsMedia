@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ALERT_TEMPLATE_PATH = path.resolve(__dirname, '../../supabase/email-templates/login-alert.html');
+const OTP_TEMPLATE_PATH = path.resolve(__dirname, '../../supabase/email-templates/magic-link-otp.html');
 
 function escHtml(v = '') {
   return String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -112,6 +113,44 @@ function sendViaImplicitTlsSmtp({ to, subject, html }) {
     socket.on('timeout', () => finish({ ok: false, error: 'SMTP timeout' }));
     socket.on('error', (err) => finish({ ok: false, error: err.message }));
   });
+}
+
+export function isMailDeliveryConfigured() {
+  return Boolean(
+    String(process.env.RESEND_API_KEY || '').trim() ||
+    (String(process.env.SMTP_HOST || '').trim() && String(process.env.SMTP_USER || '').trim() && String(process.env.SMTP_PASS || '').trim())
+  );
+}
+
+export function buildOtpEmailHtml({ email = '', token = '' } = {}) {
+  const safeToken = escHtml(token);
+  const safeEmail = escHtml(email);
+  try {
+    if (fs.existsSync(OTP_TEMPLATE_PATH)) {
+      const tpl = fs.readFileSync(OTP_TEMPLATE_PATH, 'utf8');
+      return tpl
+        .replace(/\{\{\s*\.Token\s*\}\}/g, safeToken)
+        .replace(/\{\{\s*\.Email\s*\}\}/g, safeEmail);
+    }
+  } catch {}
+  return `<p>Здравствуйте!</p><p>Чтобы войти в StevsMedia без пароля, введите этот код:</p><h2>${safeToken}</h2><p>Он действует в течение 20 мин.</p>`;
+}
+
+export async function sendOtpCodeEmail({ to, token }) {
+  const cleanTo = String(to || '').trim().toLowerCase();
+  const cleanTok = String(token || '').replace(/\D/g, '').slice(0, 6);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanTo) || cleanTok.length !== 6) {
+    return { ok: false, skipped: true };
+  }
+  const subject = `${cleanTok} — код для входа в StevsMedia`;
+  const html = buildOtpEmailHtml({ email: cleanTo, token: cleanTok });
+  if (process.env.RESEND_API_KEY) {
+    return sendViaResend({ to: cleanTo, subject, html });
+  }
+  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
+    return sendViaImplicitTlsSmtp({ to: cleanTo, subject, html });
+  }
+  return { ok: false, skipped: true };
 }
 
 export async function sendLoginSecurityEmail({ to, device, location, time }) {
