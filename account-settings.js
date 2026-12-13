@@ -2648,10 +2648,6 @@
             <div class="profile-badges-row">
               <span class="profile-kicker-pill">ПРОФИЛЬ STEVSMEDIA</span>
               ${userProfile.provider === 'google' ? `<span class="profile-provider-chip">${GOOGLE_G_SVG} Google</span>` : ''}
-              ${activeTrack ? `<span class="profile-live-chip ${isNowPlaying ? 'is-live' : ''}">
-                <span class="profile-live-eq" aria-hidden="true"><i></i><i></i><i></i></span>
-                <span>${isNowPlaying ? 'Слушает' : 'На паузе'}: <b>${esc(activeTrack.title)}</b> · ${esc(String(activeTrack.artist || '').split(/,\s*/)[0])}</span>
-              </span>` : ''}
             </div>
             <h1 id="profileHeroName">${esc(name)}</h1>
             ${userProfile.bio ? `<p class="profile-bio-line">${esc(userProfile.bio)}</p>` : ''}
