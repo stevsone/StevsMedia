@@ -212,6 +212,12 @@
         es.addEventListener('library_updated', () => {
           window.dispatchEvent(new CustomEvent('stevsmedia:telegram-library-updated'));
         });
+        es.addEventListener('ecosystem_updated', (ev) => {
+          try {
+            const payload = JSON.parse(ev.data || '{}');
+            window.dispatchEvent(new CustomEvent('stevsmedia:ecosystem-updated', { detail: payload }));
+          } catch {}
+        });
         es.onerror = () => {
           try { es.close(); } catch {}
           if (this.sse === es) this.sse = null;

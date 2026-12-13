@@ -234,7 +234,7 @@ fs.mkdirSync(AVATAR_CACHE_DIR, { recursive: true });
 
 function buildWebAppUrl(params = {}) {
   const u = new URL(config.webappUrl);
-  u.searchParams.set('v', '183');
+  u.searchParams.set('v', '184');
   if (liveApiUrl) u.searchParams.set('api', liveApiUrl);
   u.searchParams.set('bot', config.botUsername);
   for (const [k, v] of Object.entries(params)) {
@@ -788,12 +788,15 @@ async function deliverExternalUrl(chatId, tgId, urlOrSearch, fallbackMeta = {}, 
       };
       await sendChatAction(chatId, 'upload_voice');
       // 1. Clean audio message first
-      await sendAudioFile(chatId, {
+      const sentCached = await sendAudioFile(chatId, {
         fileId: cachedId,
         title: trackPayload.title,
         performer: trackPayload.artist,
         duration: trackPayload.duration,
       });
+      if (!trackPayload.duration && sentCached?.audio?.duration) {
+        trackPayload.duration = Number(sentCached.audio.duration) || 0;
+      }
       const saved = recordDownload(tgId, trackPayload);
       // 2. Title + action buttons cleanly below
       await sendTrackFooterCard(chatId, tgId, trackPayload, saved);
@@ -847,6 +850,9 @@ async function deliverExternalUrl(chatId, tgId, urlOrSearch, fallbackMeta = {}, 
       duration: dl.duration,
     });
     const fileId = sent?.audio?.file_id;
+    if (!trackPayload.duration && sent?.audio?.duration) {
+      trackPayload.duration = Number(sent.audio.duration) || 0;
+    }
     if (fileId) {
       setCachedFileId(finalKey, fileId);
       if (sourceKey !== finalKey) setCachedFileId(sourceKey, fileId);
@@ -1676,6 +1682,36 @@ async function handleMessage(msg) {
           const tok = arg.slice('connect_'.length).trim();
           const u = getUser(tgId, msg.from);
           const s = getBotStrings(u.lang || 'ru');
+          if (tok === 'eco') {
+            const tgUserObj = { id: u.id, username: u.username || '', firstName: u.firstName || '' };
+            const { token: freshTok } = createConnectToken({
+              tgId: u.id,
+              tgUser: tgUserObj,
+              tgVerified: true,
+              status: 'linked',
+              userId: u.cloud?.userId || '',
+              email: u.cloud?.email || '',
+              platform: 'telegram',
+            });
+            u.ecoConnected = true;
+            scheduleSave();
+            await syncTelegramDownloadsToCloud(tgId);
+            notifyUserLibraryUpdated(tgId);
+            for (const key of getAccountKeysForUser(u)) {
+              broadcastEvent(key, 'ecosystem_updated', { ecoConnected: true, email: u.cloud?.email || '', ts: Date.now() });
+            }
+            const baseWeb = config.webappUrl.replace(/\/tg\/?.*$/, '/');
+            const connectUrl = `${baseWeb}?eco_connect=${encodeURIComponent(freshTok)}${liveApiUrl ? `&api=${encodeURIComponent(liveApiUrl)}` : ''}`;
+            await sendMessage(chatId, s.connectSuccess(escHtml(u.cloud?.email || 'StevsMedia')), {
+              reply_markup: {
+                inline_keyboard: [
+                  [{ text: '🌐 Подключить сайт StevsMedia', url: connectUrl }],
+                  [webAppButton(s.btnOpenMiniApp, { tab: 'profile' })],
+                ],
+              },
+            });
+            return;
+          }
           const rec = completeConnectToken(tok, {
             id: u.id,
             username: u.username || '',
@@ -1700,9 +1736,13 @@ async function handleMessage(msg) {
               email: String(rec.email || u.cloud?.email || ''),
             };
           }
+          u.ecoConnected = true;
           scheduleSave();
           await syncTelegramDownloadsToCloud(tgId);
           notifyUserLibraryUpdated(tgId);
+          for (const key of getAccountKeysForUser(u)) {
+            broadcastEvent(key, 'ecosystem_updated', { ecoConnected: true, email: u.cloud?.email || '', ts: Date.now() });
+          }
           await sendMessage(chatId, s.connectSuccess(escHtml(u.cloud?.email || 'StevsMedia')), {
             reply_markup: { inline_keyboard: [[webAppButton(s.btnOpenMiniApp, { tab: 'library' })]] },
           });
@@ -2278,8 +2318,9 @@ function sendJson(res, status, obj) {
     ...SECURITY_HEADERS,
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type, X-Telegram-Init-Data',
+    'Access-Control-Allow-Headers': 'Content-Type, X-Telegram-Init-Data, Authorization',
     'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+    'Access-Control-Allow-Private-Network': 'true',
   });
   res.end(JSON.stringify(obj));
 }
@@ -2328,8 +2369,9 @@ function startApiServer() {
     if (req.method === 'OPTIONS') {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'Content-Type, X-Telegram-Init-Data',
+        'Access-Control-Allow-Headers': 'Content-Type, X-Telegram-Init-Data, Authorization',
         'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+        'Access-Control-Allow-Private-Network': 'true',
       });
       res.end();
       return;
@@ -2569,6 +2611,7 @@ function startApiServer() {
         const { token, expiresAt } = createConnectToken({
           tgId: verifiedInit?.user?.id ? String(verifiedInit.user.id) : '',
           tgUser: tgUserObj,
+          tgVerified: Boolean(verifiedInit?.user?.id),
           userId: verifiedSbUser?.id || '',
           email: verifiedSbUser?.email || '',
           platform: body.platform || '',
@@ -2588,6 +2631,7 @@ function startApiServer() {
           token,
           expiresAt,
           apiUrl: apiForEco,
+          desktopBridgePort: 4389,
           webUrl: `${baseWeb}?eco_connect=${encodeURIComponent(token)}&api=${encodeURIComponent(apiForEco)}`,
           mobileWebUrl: `${config.platformMobileUrl}?eco_connect=${encodeURIComponent(token)}&api=${encodeURIComponent(apiForEco)}`,
           mobileDeepLink: `stevsmedia://eco-connect?token=${encodeURIComponent(token)}&api=${encodeURIComponent(apiForEco)}`,
@@ -2629,7 +2673,7 @@ function startApiServer() {
         if (verifiedTgId && recordedTgId && verifiedTgId !== recordedTgId) {
           return sendJson(res, 403, { ok: false, error: 'Telegram-аккаунт не совпадает с подключаемым.' });
         }
-        if (rec.status !== 'linked' && !verifiedTgId) {
+        if (rec.status !== 'linked' && !rec.tgVerified && !verifiedTgId) {
           return sendJson(res, 409, { ok: false, error: 'Сначала подтверди подключение в Telegram.' });
         }
         if (verifiedSbUser?.id && rec.userId && String(verifiedSbUser.id) !== String(rec.userId)) {
@@ -2688,6 +2732,7 @@ function startApiServer() {
           ecoConnected: true,
           linked: Boolean(targetUser?.cloud?.email || verifiedSbUser?.email),
           cloudEmail: targetUser?.cloud?.email || verifiedSbUser?.email || null,
+          appLanguage: targetUser?.lang || 'ru',
           deviceToken: createEcoDeviceToken(targetUser.id, rec),
           deviceTokenExpiresAt: Number(rec.deviceTokenExpiresAt),
           telegramUser: targetUser ? { id: targetUser.id, username: targetUser.username || '', firstName: targetUser.firstName || '' } : null,
@@ -2711,6 +2756,7 @@ function startApiServer() {
         ok: true,
         status: rec.status,
         ecoConnected: isLinked && (user ? user.ecoConnected !== false : true),
+        appLanguage: user?.lang || 'ru',
         deviceToken: isLinked && user ? createEcoDeviceToken(user.id, rec) : '',
         deviceTokenExpiresAt: isLinked && user ? Number(rec.deviceTokenExpiresAt || 0) : 0,
         cloudEmail: rec.email || user?.cloud?.email || null,
@@ -3088,6 +3134,7 @@ function startApiServer() {
             themePreset: user.themePreset || 'crimson',
             lang: user.lang || 'ru',
             accentColor: user.accentColor || '#e11d48',
+            ecoConnected: typeof user.ecoConnected === 'boolean' ? user.ecoConnected : Boolean(user.cloud?.accessToken),
             interests: user.interests || ['Phonk', 'Slowed', 'Remix', 'Drift'],
           },
           ecoConnected: typeof user.ecoConnected === 'boolean' ? user.ecoConnected : Boolean(user.cloud?.accessToken),
@@ -3178,6 +3225,11 @@ function startApiServer() {
         const body = await readJsonBody(req, 400 * 1024);
         const updated = updateUserProfile(tgId, body);
         void syncTelegramDownloadsToCloud(tgId);
+        if (typeof body.lang === 'string' && updated.lang) {
+          for (const key of getAccountKeysForUser(updated)) {
+            broadcastEvent(key, 'ecosystem_updated', { lang: updated.lang, ts: Date.now() });
+          }
+        }
         return sendJson(res, 200, {
           ok: true,
           user: {

@@ -198,12 +198,13 @@ export function createConnectToken(payload = {}) {
   db.connectTokens[token] = {
     token,
     tgId: payload.tgId ? String(payload.tgId) : '',
+    tgVerified: Boolean(payload.tgVerified),
     userId: String(payload.userId || ''),
     email: String(payload.email || ''),
     platform: String(payload.platform || ''),
     deviceLabel: String(payload.deviceLabel || ''),
     supabaseSession: payload.supabaseSession || null,
-    status: 'pending',
+    status: payload.status === 'linked' ? 'linked' : 'pending',
     tgUser: payload.tgUser || null,
     createdAt: Date.now(),
     expiresAt,
@@ -244,6 +245,8 @@ export function completeConnectToken(token, tgUser) {
   if (!rec || rec.status !== 'pending') return null;
   rec.status = 'linked';
   rec.tgUser = tgUser;
+  if (tgUser?.id) rec.tgId = String(tgUser.id);
+  rec.tgVerified = true;
   rec.linkedAt = Date.now();
   scheduleSave();
   return rec;
