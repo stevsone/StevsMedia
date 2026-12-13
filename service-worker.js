@@ -1,4 +1,4 @@
-const CACHE = 'stevsmedia-shell-v184';
+const CACHE = 'stevsmedia-shell-v185';
 const FILES = [
   './',
   './index.html',
@@ -19,6 +19,7 @@ const FILES = [
   './assets/weekly-discoveries-cover.jpg',
   './assets/release-radar-cover.jpg',
   './assets/release-radar-banner.jpg',
+  './assets/telegram-playlist-cover.jpg',
   './assets/favorites-cover.jpg'
 ];
 

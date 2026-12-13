@@ -18830,3 +18830,316 @@ body.sm-v2[data-theme-mode="light"] .st-eco-disconnect-btn {
     min-width: 0;
   }
 }
+
+/* ============================================================================
+ * V185: Spotify Passwordless 6-Digit Auth, Station Play Button & Playlist Hero,
+ *       Daily Mix Ribbons, Telegram Playlist Cover, Full "Показать все" Grids
+ * ============================================================================ */
+
+/* --- 1. Passwordless 6-Digit Email Code Auth Modal --- */
+.auth-passwordless-sub {
+  margin: -4px 0 14px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: rgba(203, 210, 224, 0.78);
+}
+
+.auth-otp-shell {
+  gap: 16px;
+}
+
+.auth-otp-lead {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: rgba(215, 220, 232, 0.84);
+}
+
+.auth-otp-lead b {
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.auth-otp-boxes {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  margin: 6px 0 4px;
+}
+
+.auth-otp-digit {
+  width: 100% !important;
+  height: 58px !important;
+  padding: 0 !important;
+  text-align: center !important;
+  font-size: 24px !important;
+  font-weight: 800 !important;
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace !important;
+  letter-spacing: 0 !important;
+  border-radius: 12px !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.18) !important;
+  background: rgba(255, 255, 255, 0.06) !important;
+  color: #ffffff !important;
+  caret-color: var(--sm-accent, #e11d48);
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+}
+
+.auth-otp-digit:focus {
+  outline: none !important;
+  border-color: var(--sm-accent, #e11d48) !important;
+  background: rgba(255, 255, 255, 0.11) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sm-accent, #e11d48) 26%, transparent) !important;
+  transform: translateY(-1px);
+}
+
+.auth-wide-btn {
+  width: 100%;
+  min-height: 46px;
+  font-size: 14.5px;
+  font-weight: 750;
+}
+
+.auth-otp-footer {
+  display: flex;
+  justify-content: center;
+  padding-top: 2px;
+}
+
+.auth-otp-footer .auth-link-btn:disabled {
+  opacity: 0.52;
+  cursor: default;
+  text-decoration: none;
+}
+
+body.sm-v2[data-theme-mode="light"] .auth-passwordless-sub,
+body.sm-v2[data-theme-mode="light"] .auth-otp-lead {
+  color: #4B5563 !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .auth-otp-lead b,
+body.sm-v2[data-theme-mode="light"] .auth-wizard-title h2 {
+  color: #111827 !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .auth-back-chevron {
+  background: #ECEEF2 !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+  color: #111827 !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .auth-back-chevron:hover {
+  background: #DDE1E8 !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .auth-otp-digit {
+  background: #F4F5F7 !important;
+  border-color: rgba(15, 23, 42, 0.18) !important;
+  color: #111827 !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .auth-otp-digit:focus {
+  background: #FFFFFF !important;
+  border-color: var(--sm-accent-text, #111827) !important;
+  box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.12) !important;
+}
+
+@media (max-width: 480px) {
+  .auth-otp-boxes {
+    gap: 6px;
+  }
+  .auth-otp-digit {
+    height: 48px !important;
+    font-size: 20px !important;
+    border-radius: 10px !important;
+  }
+}
+
+/* --- 2. Station Card Separate Play Button (Sibling of .vibe-station-hit) --- */
+body.sm-v2 .vibe-station-bottom {
+  padding-right: 44px;
+}
+
+body.sm-v2 .vibe-station-play-btn {
+  position: absolute;
+  right: clamp(10px, 0.9vw, 14px);
+  bottom: clamp(10px, 0.9vw, 14px);
+  z-index: 4;
+  width: clamp(32px, 2.3vw, 38px);
+  height: clamp(32px, 2.3vw, 38px);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #090b10;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.52);
+  transition: transform 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+body.sm-v2 .vibe-station-play-btn svg {
+  width: clamp(13px, 1vw, 16px);
+  height: clamp(13px, 1vw, 16px);
+  fill: currentColor;
+  margin-left: 1px;
+}
+
+body.sm-v2 .vibe-station-play-btn.is-playing-ctx svg {
+  margin-left: 0;
+}
+
+body.sm-v2 .vibe-station-card:hover .vibe-station-play-btn,
+body.sm-v2 .vibe-station-play-btn:hover {
+  transform: scale(1.08);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
+}
+
+body.sm-v2 .vibe-station-play-btn.is-playing-ctx {
+  background: var(--sm-accent, #e11d48);
+  color: var(--sm-accent-contrast, #ffffff);
+}
+
+/* Station & Telegram Playlist Editorial Heroes */
+.station-banner-hero .weekly-banner-art {
+  background-size: cover;
+  background-position: center 38%;
+  filter: saturate(1.12) contrast(1.06) brightness(0.88);
+  animation: none;
+}
+
+.tg-banner-hero .weekly-banner-art {
+  background-size: min(56%, 500px) auto;
+  background-position: right center;
+  filter: contrast(1.08) brightness(0.96);
+}
+
+[data-card-id="telegram-downloads"] .quick-art {
+  background-color: #090a0d !important;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+}
+
+[data-card-id="telegram-downloads"] .quick-art::after {
+  display: none !important;
+}
+
+/* --- 3. Daily Mix Colored Bottom Ribbon on Playlist Covers (Spotify Photo 7) --- */
+.daily-mix-ribbon {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px 6px;
+  font-size: 11px;
+  font-weight: 850;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.72);
+  background: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.72) 100%);
+  border-bottom: 4px solid var(--mix-accent, #22d3ee);
+  pointer-events: none;
+}
+
+.daily-mix-ribbon::before {
+  content: "";
+  width: 3px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--mix-accent, #22d3ee);
+  flex-shrink: 0;
+}
+
+/* --- 4. Full "Показать все" Spotify-Style Section Grid Page (#page-section) --- */
+.section-grid-page {
+  padding: 6px 2px 44px;
+}
+
+.section-grid-head {
+  margin: 4px 0 22px;
+}
+
+.section-grid-head h1 {
+  margin: 0;
+  font-size: clamp(24px, 3vw, 34px);
+  font-weight: 850;
+  letter-spacing: -0.03em;
+  line-height: 1.12;
+  color: #ffffff;
+}
+
+.section-grid-head .subtitle {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  color: rgba(203, 210, 224, 0.72);
+}
+
+body.sm-v2[data-theme-mode="light"] .section-grid-head h1 {
+  color: #111827 !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .section-grid-head .subtitle {
+  color: #4B5563 !important;
+}
+
+.section-grid-cards,
+.section-grid-artists {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)) !important;
+  gap: 18px 16px !important;
+  overflow: visible !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+.section-grid-cards > .quick-card,
+.section-grid-cards > .home-media-card,
+.section-grid-artists > .home-artist-card {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  flex: none !important;
+}
+
+body.sm-v2 .section-grid-stations {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)) !important;
+  gap: 16px !important;
+  overflow: visible !important;
+}
+
+body.sm-v2 .section-grid-stations .vibe-station-card {
+  width: 100% !important;
+  flex: none !important;
+  height: auto !important;
+  aspect-ratio: 3 / 3.85 !important;
+}
+
+@media (max-width: 767px) {
+  .section-grid-page {
+    padding: 4px 0 36px;
+  }
+
+  .section-grid-head {
+    margin: 2px 0 16px;
+  }
+
+  .section-grid-cards,
+  .section-grid-artists {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 12px 10px !important;
+  }
+
+  body.sm-v2 .section-grid-stations {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+
+  body.sm-v2 .section-grid-stations .vibe-station-card {
+    height: auto !important;
+    aspect-ratio: 3 / 3.7 !important;
+  }
+}

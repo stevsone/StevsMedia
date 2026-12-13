@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { config } from './lib/env.js';
+import { formatRussianLoginTimestamp, sendLoginSecurityEmail } from './lib/mailer.js';
 import {
   formatDuration,
   getCatalogTrackById,
@@ -234,7 +235,7 @@ fs.mkdirSync(AVATAR_CACHE_DIR, { recursive: true });
 
 function buildWebAppUrl(params = {}) {
   const u = new URL(config.webappUrl);
-  u.searchParams.set('v', '184');
+  u.searchParams.set('v', '185');
   if (liveApiUrl) u.searchParams.set('api', liveApiUrl);
   u.searchParams.set('bot', config.botUsername);
   for (const [k, v] of Object.entries(params)) {
@@ -2852,6 +2853,53 @@ function startApiServer() {
           email: rec.email,
           botDeepLink: `https://t.me/${config.botUsername}?startapp=profile`,
         });
+      } catch (err) {
+        return sendJson(res, 500, { ok: false, error: err.message });
+      }
+    }
+
+    // Security Alert on New Sign-In («Новая попытка входа в StevsMedia» -> Email + Telegram!)
+    if (u.pathname === '/api/auth/login-alert' && req.method === 'POST') {
+      if (!checkRateLimit(clientIp, 'login_alert', 12, 300000)) {
+        return sendJson(res, 429, { ok: false, error: 'Too many alerts' });
+      }
+      try {
+        const body = await readJsonBody(req);
+        const bearer = String(req.headers.authorization || '').match(/^Bearer\s+(.+)$/i)?.[1]?.trim() || '';
+        if (!bearer) return sendJson(res, 401, { ok: false, error: 'Missing token' });
+        const checkRes = await fetch(`${config.supabaseUrl}/auth/v1/user`, {
+          headers: { apikey: config.supabaseAnonKey, Authorization: `Bearer ${bearer}` },
+        });
+        if (!checkRes.ok) return sendJson(res, 401, { ok: false, error: 'Invalid session' });
+        const sbUser = await checkRes.json().catch(() => null);
+        if (!sbUser?.id || !sbUser?.email) return sendJson(res, 401, { ok: false, error: 'Invalid user' });
+
+        const device = String(body.deviceLabel || 'StevsMedia').slice(0, 80);
+        const method = String(body.method || 'Код на почту').slice(0, 48);
+        const locationLabel = String(body.location || body.timezone || 'Не определено').slice(0, 80);
+        const timeStr = formatRussianLoginTimestamp(new Date());
+
+        const emailRes = await sendLoginSecurityEmail({
+          to: sbUser.email,
+          device: `${device} (${method})`,
+          location: locationLabel,
+          time: timeStr,
+        }).catch(() => ({ ok: false }));
+
+        let telegramNotified = false;
+        const linkedTgUser = findUserByCloudUserId(sbUser.id);
+        if (linkedTgUser?.id) {
+          const alertText =
+            `🔐 <b>Новая попытка входа в StevsMedia</b>\n\n` +
+            `<b>Аккаунт:</b> ${escHtml(sbUser.email)}\n` +
+            `<b>Устройство:</b> ${escHtml(device)} (${escHtml(method)})\n` +
+            `<b>Регион / часовой пояс:</b> ${escHtml(locationLabel)}\n` +
+            `<b>Время:</b> ${escHtml(timeStr)}\n\n` +
+            `<i>Если в аккаунт вошли вы, просто проигнорируйте это уведомление.</i>`;
+          await sendMessage(linkedTgUser.id, alertText).catch(() => {});
+          telegramNotified = true;
+        }
+        return sendJson(res, 200, { ok: true, emailSent: Boolean(emailRes?.ok), telegramNotified });
       } catch (err) {
         return sendJson(res, 500, { ok: false, error: err.message });
       }
