@@ -627,7 +627,8 @@
     return 'https://stevsone.github.io/StevsMedia/';
   }
 
-  function applySupabaseCloudUser(u, { silent = false } = {}) {
+  function applySupabaseCloudUser(u, opts = {}) {
+    const { silent = false } = opts || {};
     if (!u || !u.email) return;
     const meta = u.user_metadata || {};
     const authProvider = String(u.app_metadata?.provider || '').toLowerCase();
@@ -660,9 +661,41 @@
     $('#profileDialog')?.close();
     if ($('#page-profile')?.classList.contains('active')) renderProfilePage();
     if ($('#page-settings')?.classList.contains('active')) renderSettingsPage();
-    if (!silent) toast(`Добро пожаловать, ${userProfile.name}!`);
+    if (!silent) {
+      toast(`Добро пожаловать, ${userProfile.name}!`);
+      void notifyLoginSecurityAlert(opts.method || (saved.provider === 'google' ? 'Google' : saved.provider === 'apple' ? 'Apple' : 'Код на почту'));
+    }
   }
   window.applySupabaseCloudUser = applySupabaseCloudUser;
+
+  async function notifyLoginSecurityAlert(method = 'Код на почту') {
+    try {
+      const sess = window.stevsCloudAuth?.getSession?.();
+      if (!sess?.access_token) return;
+      const apiBase = (await discoverReachableBotApiBase()) || resolveBotApiBase();
+      if (!apiBase) return;
+      const devLabel = window.stevsmediaDesktop
+        ? (window.stevsmediaDesktop.platform === 'win32' ? 'Windows · StevsMedia' : 'macOS · StevsMedia')
+        : /iPhone|iPad|Android/i.test(navigator.userAgent || '')
+          ? 'Мобильный браузер · StevsMedia'
+          : 'Веб-плеер · StevsMedia';
+      let tz = '';
+      try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch {}
+      await fetch(`${apiBase}/api/auth/login-alert`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sess.access_token}`,
+        },
+        body: JSON.stringify({
+          deviceLabel: devLabel,
+          method,
+          timezone: tz,
+          location: tz || 'Автоопределение',
+        }),
+      }).catch(() => {});
+    } catch {}
+  }
 
   function resetDraftSignup(overrides = {}) {
     draftSignup = {
@@ -777,7 +810,7 @@
     const dlg = $('#profileDialog');
     if (activeQrSession && activeQrSession.expiresAt > Date.now() + 15000) return;
     stopQrLoginPolling();
-    const apiBase = resolveBotApiBase();
+    const apiBase = (await discoverReachableBotApiBase()) || resolveBotApiBase();
     if (!apiBase) {
       activeQrSession = {
         token: '',
@@ -1008,13 +1041,17 @@
           location.href = `${cloud.url}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}`;
           return;
         }
-        // Google OAuth not enabled yet in Supabase dashboard -> offer real Gmail email verification right away!
+        // Google OAuth not enabled yet in Supabase -> send 6-digit code if email already entered, else focus email input
         authBusy = false;
-        otpEmail = draftSignup.email || '';
-        otpSent = false;
-        authStep = 'email-otp';
-        authStatusMsg = 'Кнопка Google OAuth включится сразу после добавления ключей Google Cloud в Supabase. А пока можно войти за 10 секунд через реальное письмо на твой Gmail!';
+        const preTyped = ($('#smAuthEmail')?.value || draftSignup.email || '').trim().toLowerCase();
+        if (preTyped && preTyped.includes('@')) {
+          void sendPasswordlessCode(preTyped);
+          return;
+        }
+        authStep = 0;
+        authStatusMsg = 'Введи свой Gmail выше — пришлём 6-значный код для входа без пароля.';
         renderAuthModal();
+        setTimeout(() => $('#smAuthEmail')?.focus(), 30);
         return;
       } catch (err) {
         authBusy = false;
@@ -1050,17 +1087,16 @@
           applySignedInAccount(updated);
           return;
         }
-        resetDraftSignup({
+        const created = upsertAccountRecord({
+          id: `acc_${Date.now().toString(36)}`,
           provider: 'google',
-          email: gUser.email,
+          email: gUser.email.toLowerCase(),
           name: gUser.name || gUser.email.split('@')[0],
           avatar: gUser.avatar || '',
-          googleId: gUser.googleId || ''
+          googleId: gUser.googleId || '',
+          bio: 'Midnight Drift & Phonk'
         });
-        authTab = 'signup';
-        authStep = 1;
-        authStatusMsg = '';
-        renderAuthModal();
+        applySignedInAccount(created);
       } catch (err) {
         authBusy = false;
         authStatusMsg = err?.message || 'Ошибка соединения с Google.';
@@ -1069,9 +1105,10 @@
       return;
     }
 
-    authStep = 'google-connect';
-    authStatusMsg = '';
+    authStep = 0;
+    authStatusMsg = 'Введи свой Gmail выше — пришлём 6-значный код для входа без пароля.';
     renderAuthModal();
+    setTimeout(() => $('#smAuthEmail')?.focus(), 30);
   }
 
   async function startAppleAuthFlow() {
@@ -1123,401 +1160,221 @@
     }
   }
 
+  let otpResendUntil = 0;
+  let otpResendTimer = null;
+  let pendingNewCloudUser = null;
+
+  async function sendPasswordlessCode(emailVal) {
+    const clean = String(emailVal || '').trim().toLowerCase();
+    if (!clean || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+      authStatusMsg = 'Введи корректный адрес электронной почты.';
+      renderAuthModal();
+      return false;
+    }
+    otpEmail = clean;
+    draftSignup.email = clean;
+    authBusy = true;
+    authStatusMsg = '';
+    renderAuthModal();
+    try {
+      if (!window.stevsCloudAuth?.configured) {
+        throw new Error('Сервер авторизации недоступен.');
+      }
+      await window.stevsCloudAuth.sendEmailOtp(clean, getAuthRedirectUrl());
+      otpSent = true;
+      otpResendUntil = Date.now() + 30000;
+      authStep = 'email-otp';
+      authBusy = false;
+      authStatusMsg = '';
+      toast(`Код отправлен на ${clean}`);
+      renderAuthModal();
+      return true;
+    } catch (err) {
+      authBusy = false;
+      authStatusMsg = err?.message || 'Не удалось отправить код на почту. Попробуй через минуту.';
+      renderAuthModal();
+      return false;
+    }
+  }
+
   function renderAuthModal() {
     const box = $('#accountContent');
     const dlg = $('#profileDialog');
     if (!box) return;
+    if (otpResendTimer) { clearInterval(otpResendTimer); otpResendTimer = null; }
     const isSigned = userProfile.signedIn || Boolean(typeof cloudUser !== 'undefined' && cloudUser);
-    const isWizard = authStep === 1 || authStep === 2 || authStep === 'google-connect' || authStep === 'email-otp';
+    const isWizard = authStep === 'email-otp' || authStep === 'profile-name' || authStep === 'totp-challenge';
     dlg?.classList.toggle('auth-modal-wizard', isWizard);
 
-    /* --- STEP: REAL GMAIL / EMAIL VERIFICATION (MAGIC LINK + 6-DIGIT OTP CODE) --- */
+    /* --- STEP: 6-DIGIT PASSWORDLESS EMAIL CODE VERIFICATION (Spotify Photo 1 & 2) --- */
     if (authStep === 'email-otp') {
+      const remSec = Math.max(0, Math.ceil((otpResendUntil - Date.now()) / 1000));
       box.innerHTML = `
-        <div class="auth-wizard-shell">
+        <div class="auth-wizard-shell auth-otp-shell">
           <div class="auth-wizard-nav">
             <button type="button" class="auth-back-chevron" id="authOtpBack" aria-label="Назад">‹</button>
             <div class="auth-wizard-title">
-              <span class="auth-step-label">Подтверждение почты · Supabase Auth</span>
-              <h2>Вход и регистрация через Gmail</h2>
+              <span class="auth-step-label">Вход без пароля</span>
+              <h2>Введите 6-значный код</h2>
             </div>
           </div>
 
-          <form id="smOtpSendForm" class="auth-form">
-            <label class="auth-field-label" for="smOtpEmailInput">Твой адрес Gmail или E-mail</label>
-            <input id="smOtpEmailInput" type="email" required placeholder="name@gmail.com" value="${esc(otpEmail || draftSignup.email || '')}" ${authBusy ? 'disabled' : ''}>
-            <button type="submit" class="auth-primary-btn" ${authBusy ? 'disabled' : ''}>
-              ${authBusy ? 'Отправляем письмо…' : otpSent ? 'Отправить письмо ещё раз' : 'Отправить письмо / код на Gmail'}
+          <p class="auth-otp-lead">
+            Мы отправили 6-значный код на <b>${esc(otpEmail)}</b>.<br>
+            Он действует в течение 20 минут.
+          </p>
+
+          <form id="smOtpVerifyForm" class="auth-form">
+            <div class="auth-otp-boxes" id="smOtpBoxes" role="group" aria-label="6-значный код подтверждения">
+              ${[0, 1, 2, 3, 4, 5].map(i => `<input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="auth-otp-digit" data-otp-idx="${i}" autocomplete="${i === 0 ? 'one-time-code' : 'off'}" aria-label="Цифра ${i + 1}" ${authBusy ? 'disabled' : ''}>`).join('')}
+            </div>
+
+            ${authStatusMsg ? `<p class="auth-status-msg">${esc(authStatusMsg)}</p>` : ''}
+
+            <button type="submit" class="auth-primary-btn auth-wide-btn" id="smOtpSubmitBtn" ${authBusy ? 'disabled' : ''}>
+              ${authBusy ? 'Проверяем код…' : 'Войти'}
             </button>
           </form>
 
-          ${otpSent ? `
-            <div class="auth-otp-verify-box" style="margin-top:16px;padding:14px;border-radius:14px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);">
-              <p style="margin:0 0 10px;font-size:13px;line-height:1.5;color:#d6dae6;">
-                Письмо отправлено на <b>${esc(otpEmail)}</b>.<br>
-                Открой Gmail и нажми кнопку входа в письме — <b>или</b> введи 6-значный код подтверждения ниже:
-              </p>
-              <form id="smOtpVerifyForm" class="auth-form" style="gap:10px;">
-                <input id="smOtpCodeInput" type="text" inputmode="numeric" maxlength="8" autocomplete="one-time-code" placeholder="000000" style="text-align:center;letter-spacing:6px;font-size:18px;font-weight:800;">
-                <button type="submit" class="auth-primary-btn" ${authBusy ? 'disabled' : ''}>Подтвердить код</button>
-              </form>
-            </div>` : ''}
-
-          ${authStatusMsg ? `<p class="auth-status-msg" style="margin-top:12px;">${esc(authStatusMsg)}</p>` : ''}
+          <div class="auth-otp-footer">
+            <button type="button" class="auth-link-btn" id="smOtpResendBtn" ${remSec > 0 || authBusy ? 'disabled' : ''}>
+              ${remSec > 0 ? `Отправить код повторно через ${remSec} с` : 'Отправить код повторно'}
+            </button>
+          </div>
         </div>`;
 
       box.querySelector('#authOtpBack')?.addEventListener('click', () => {
         authStep = 0; authStatusMsg = ''; renderAuthModal();
       });
 
-      box.querySelector('#smOtpSendForm')?.addEventListener('submit', async e => {
-        e.preventDefault();
-        const emailVal = ($('#smOtpEmailInput')?.value || '').trim().toLowerCase();
-        if (!emailVal || !emailVal.includes('@')) {
-          authStatusMsg = 'Введи корректный адрес Gmail или e-mail.';
+      const digits = [...box.querySelectorAll('.auth-otp-digit')];
+      const getCode = () => digits.map(d => d.value.replace(/\D/g, '')).join('');
+      const submitOtpCode = async (rawCode) => {
+        const clean = String(rawCode || '').replace(/\D/g, '');
+        if (clean.length < 6) {
+          authStatusMsg = 'Введи все 6 цифр кода из письма.';
           renderAuthModal();
           return;
         }
-        otpEmail = emailVal;
         authBusy = true;
         authStatusMsg = '';
         renderAuthModal();
         try {
-          await window.stevsCloudAuth.sendEmailOtp(emailVal, getAuthRedirectUrl());
-          otpSent = true;
-          authBusy = false;
-          authStatusMsg = `Письмо отправлено на ${emailVal}. Проверь «Входящие» (и «Спам» на всякий случай).`;
-          toast('Письмо подтверждения отправлено!');
-          renderAuthModal();
-        } catch (err) {
-          authBusy = false;
-          authStatusMsg = err?.message || 'Не удалось отправить письмо. Попробуй через минуту.';
-          renderAuthModal();
-        }
-      });
-
-      box.querySelector('#smOtpVerifyForm')?.addEventListener('submit', async e => {
-        e.preventDefault();
-        const codeVal = ($('#smOtpCodeInput')?.value || '').replace(/\s+/g, '').trim();
-        if (codeVal.length < 6) {
-          authStatusMsg = 'Введи 6-значный код из письма.';
-          renderAuthModal();
-          return;
-        }
-        authBusy = true;
-        authStatusMsg = 'Проверяем код…';
-        renderAuthModal();
-        try {
-          const { user } = await window.stevsCloudAuth.verifyEmailOtp(otpEmail, codeVal);
+          const { user } = await window.stevsCloudAuth.verifyEmailOtp(otpEmail, clean);
           authBusy = false;
           authStatusMsg = '';
-          applySupabaseCloudUser(user || { email: otpEmail, app_metadata: { provider: 'email' }, user_metadata: {} });
+          const existingName = user?.user_metadata?.full_name || user?.user_metadata?.name || user?.user_metadata?.username || '';
+          const existingLocal = findAccountByEmail(otpEmail);
+          if (!existingName && !existingLocal?.name) {
+            pendingNewCloudUser = user || { email: otpEmail, app_metadata: { provider: 'email' }, user_metadata: {} };
+            authStep = 'profile-name';
+            renderAuthModal();
+            return;
+          }
+          applySupabaseCloudUser(user || { email: otpEmail, app_metadata: { provider: 'email' }, user_metadata: {} }, { method: '6-значный код' });
         } catch (err) {
           authBusy = false;
-          authStatusMsg = err?.message || 'Код не подошёл или устарел. Попробуй ещё раз.';
+          authStatusMsg = err?.message || 'Код не подошёл или истёк. Запроси новый код.';
           renderAuthModal();
         }
+      };
+
+      digits.forEach((inp, idx) => {
+        inp.addEventListener('input', () => {
+          const clean = inp.value.replace(/\D/g, '');
+          if (clean.length > 1) {
+            clean.slice(0, 6).split('').forEach((ch, j) => {
+              if (digits[j]) digits[j].value = ch;
+            });
+            const full = getCode();
+            digits[Math.min(5, full.length)]?.focus();
+            if (full.length === 6) void submitOtpCode(full);
+            return;
+          }
+          inp.value = clean;
+          if (clean && idx < 5) digits[idx + 1]?.focus();
+          const full = getCode();
+          if (full.length === 6) void submitOtpCode(full);
+        });
+        inp.addEventListener('keydown', e => {
+          if (e.key === 'Backspace' && !inp.value && idx > 0) {
+            digits[idx - 1].value = '';
+            digits[idx - 1].focus();
+          } else if (e.key === 'ArrowLeft' && idx > 0) {
+            digits[idx - 1].focus();
+          } else if (e.key === 'ArrowRight' && idx < 5) {
+            digits[idx + 1].focus();
+          }
+        });
+        inp.addEventListener('paste', e => {
+          const text = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+          const nums = text.replace(/\D/g, '').slice(0, 6);
+          if (!nums) return;
+          e.preventDefault();
+          nums.split('').forEach((ch, j) => { if (digits[j]) digits[j].value = ch; });
+          digits[Math.min(5, nums.length)]?.focus();
+          if (nums.length === 6) void submitOtpCode(nums);
+        });
+      });
+      setTimeout(() => digits[0]?.focus(), 30);
+
+      box.querySelector('#smOtpVerifyForm')?.addEventListener('submit', e => {
+        e.preventDefault();
+        void submitOtpCode(getCode());
+      });
+
+      const resendBtn = box.querySelector('#smOtpResendBtn');
+      if (remSec > 0 && resendBtn) {
+        otpResendTimer = setInterval(() => {
+          const left = Math.max(0, Math.ceil((otpResendUntil - Date.now()) / 1000));
+          if (left <= 0) {
+            clearInterval(otpResendTimer);
+            otpResendTimer = null;
+            resendBtn.disabled = false;
+            resendBtn.textContent = 'Отправить код повторно';
+          } else {
+            resendBtn.textContent = `Отправить код повторно через ${left} с`;
+          }
+        }, 1000);
+      }
+      resendBtn?.addEventListener('click', () => {
+        if (Date.now() < otpResendUntil || authBusy) return;
+        void sendPasswordlessCode(otpEmail);
       });
       return;
     }
 
-    /* --- STEP: GOOGLE CONNECT / PICKER (when Client ID not yet pasted) --- */
-    if (authStep === 'google-connect') {
-      const rememberedGoogle = accountsDb.filter(a => a.provider === 'google' || /@gmail\.com$/i.test(a.email || ''));
-      const cfg = getGoogleOAuthConfig();
+    /* --- STEP: OPTIONAL DISPLAY NAME FOR BRAND-NEW ACCOUNT (NO PASSWORD!) --- */
+    if (authStep === 'profile-name' && pendingNewCloudUser) {
+      const defName = (pendingNewCloudUser.email || otpEmail || '').split('@')[0];
       box.innerHTML = `
         <div class="auth-wizard-shell">
           <div class="auth-wizard-nav">
-            <button type="button" class="auth-back-chevron" id="authBackTo0" aria-label="Назад">‹</button>
             <div class="auth-wizard-title">
-              <span class="auth-step-label">Google Аккаунт</span>
-              <h2>${authTab === 'signin' ? 'Вход через Google' : 'Регистрация через Google'}</h2>
+              <span class="auth-step-label">Добро пожаловать</span>
+              <h2>Как тебя называть?</h2>
             </div>
           </div>
-
-          ${rememberedGoogle.length ? `
-            <div class="google-picker-list">
-              <span class="google-picker-caption">Сохранённые аккаунты Google на этом Mac</span>
-              ${rememberedGoogle.map(acc => `
-                <button type="button" class="google-account-row" data-pick-google="${esc(acc.email)}">
-                  <span class="google-acc-avatar">${acc.avatar ? `<img src="${esc(acc.avatar)}" alt="">` : esc((acc.name || acc.email).slice(0, 1).toUpperCase())}</span>
-                  <span class="google-acc-info">
-                    <b>${esc(acc.name || acc.email.split('@')[0])}</b>
-                    <small>${esc(acc.email)}</small>
-                  </span>
-                  <span class="google-acc-badge">${GOOGLE_G_SVG}</span>
-                </button>`).join('')}
-            </div>
-            <div class="auth-or-sep"><span>или другой аккаунт Google</span></div>` : ''}
-
-          <form id="googleQuickForm" class="auth-form">
-            <label class="auth-field-label" for="googleQuickEmail">Почта Google (Gmail)</label>
-            <input id="googleQuickEmail" type="email" required placeholder="name@gmail.com" value="${esc(draftSignup.email || '')}">
-            <label class="auth-field-label" for="googleQuickName">Имя в Google (необязательно)</label>
-            <input id="googleQuickName" type="text" maxlength="32" placeholder="Например, Stevsone" value="${esc(draftSignup.name || '')}">
-            ${authStatusMsg ? `<p class="auth-status-msg">${esc(authStatusMsg)}</p>` : ''}
-            <button type="submit" class="auth-primary-btn google-continue-btn">${GOOGLE_G_SVG}<span>Продолжить с Google</span></button>
+          <p class="auth-otp-lead">Имя отобразится в твоём профиле и подборках «Только для тебя».</p>
+          <form id="smNewUserNameForm" class="auth-form">
+            <input id="smNewUserNameInput" type="text" maxlength="32" required placeholder="Например, StevsOne" value="${esc(defName)}">
+            <button type="submit" class="auth-primary-btn auth-wide-btn">Начать слушать</button>
           </form>
-
-          <details class="oauth-setup-details">
-            <summary>Подключить реальный Google OAuth в браузере (Client ID)</summary>
-            <div class="oauth-setup-body">
-              <p>Вставь <b>Desktop OAuth Client ID</b> из Google Cloud Console — после этого кнопка будет открывать официальную страницу входа Google в Chrome/Safari с автоматическим возвратом в StevsMedia.</p>
-              <input id="oauthQuickClientId" type="text" placeholder="1234567890-xxxx.apps.googleusercontent.com" value="${esc(cfg.clientId)}">
-              <button type="button" class="auth-ghost-btn" id="oauthQuickSaveAndRun">Сохранить и открыть Google в браузере</button>
-            </div>
-          </details>
         </div>`;
-
-      box.querySelector('#authBackTo0')?.addEventListener('click', () => {
-        authStep = 0; authStatusMsg = ''; renderAuthModal();
-      });
-      box.querySelectorAll('[data-pick-google]').forEach(btn => {
-        btn.onclick = () => {
-          const acc = findAccountByEmail(btn.dataset.pickGoogle);
-          if (acc) applySignedInAccount(acc);
-        };
-      });
-      box.querySelector('#googleQuickForm')?.addEventListener('submit', e => {
+      setTimeout(() => $('#smNewUserNameInput')?.focus(), 30);
+      box.querySelector('#smNewUserNameForm')?.addEventListener('submit', async e => {
         e.preventDefault();
-        const email = ($('#googleQuickEmail')?.value || '').trim().toLowerCase();
-        const gName = ($('#googleQuickName')?.value || '').trim();
-        if (!email || !email.includes('@')) {
-          authStatusMsg = 'Введи корректный адрес электронной почты Google.';
-          renderAuthModal();
-          return;
-        }
-        const existing = findAccountByEmail(email);
-        if (existing) {
-          const updated = upsertAccountRecord({ ...existing, provider: 'google' });
-          applySignedInAccount(updated);
-          return;
-        }
-        resetDraftSignup({
-          provider: 'google',
-          email,
-          name: gName || email.split('@')[0]
-        });
-        authTab = 'signup';
-        authStep = 1;
-        authStatusMsg = '';
-        renderAuthModal();
-      });
-      box.querySelector('#oauthQuickSaveAndRun')?.addEventListener('click', () => {
-        const cid = ($('#oauthQuickClientId')?.value || '').trim();
-        if (!cid) { toast('Вставь Google OAuth Client ID'); return; }
-        saveGoogleOAuthCfg(cid);
-        toast('Google OAuth Client ID сохранён');
+        const nm = ($('#smNewUserNameInput')?.value || '').trim().slice(0, 32) || defName;
+        const usr = pendingNewCloudUser;
+        pendingNewCloudUser = null;
         authStep = 0;
-        startGoogleAuthFlow();
-      });
-      return;
-    }
-
-    /* --- STEP 1 OF 2: PROFILE SETUP (Photo 3) --- */
-    if (authStep === 1) {
-      const genders = ['Мужчина', 'Женщина', 'Другой вариант', 'Другое', 'Не хочу отвечать'];
-      box.innerHTML = `
-        <div class="auth-wizard-shell">
-          <div class="auth-progress-track"><span style="width:50%"></span></div>
-          <div class="auth-wizard-nav">
-            <button type="button" class="auth-back-chevron" id="authStep1Back" aria-label="Назад">‹</button>
-            <div class="auth-wizard-title">
-              <span class="auth-step-label">Шаг 1 из 2</span>
-              <h2>Завершите настройку аккаунта</h2>
-            </div>
-          </div>
-
-          <form id="smSignupStep1Form" class="auth-wizard-form">
-            <div class="auth-field">
-              <label class="auth-field-label" for="suEmail">Электронная почта</label>
-              <div class="auth-email-wrap">
-                <input id="suEmail" type="email" required value="${esc(draftSignup.email)}" placeholder="name@domain.com">
-                ${draftSignup.provider === 'google' ? `<span class="auth-provider-chip">${GOOGLE_G_SVG} Google</span>` : ''}
-                ${draftSignup.provider === 'apple' ? `<span class="auth-provider-chip">${APPLE_SVG} Apple</span>` : ''}
-              </div>
-            </div>
-
-            ${draftSignup.provider === 'email' ? `
-              <div class="auth-field">
-                <label class="auth-field-label" for="suPassword">Пароль</label>
-                <small class="auth-field-hint">Минимум 6 символов — для входа с любого устройства.</small>
-                <input id="suPassword" type="password" minlength="6" required value="${esc(draftSignup.password)}" placeholder="Придумай надёжный пароль">
-              </div>` : ''}
-
-            <div class="auth-field">
-              <label class="auth-field-label" for="suName">Название</label>
-              <small class="auth-field-hint">Ваше имя появится в профиле.</small>
-              <input id="suName" type="text" maxlength="32" required value="${esc(draftSignup.name)}" placeholder="Например, Stevsone">
-            </div>
-
-            <div class="auth-field">
-              <span class="auth-field-label">Пол</span>
-              <small class="auth-field-hint">Мы учитываем пол при подборе персональных рекомендаций.</small>
-              <div class="auth-radio-grid">
-                ${genders.map(g => `
-                  <label class="auth-radio-option">
-                    <input type="radio" name="suGender" value="${esc(g)}" ${draftSignup.gender === g ? 'checked' : ''}>
-                    <span class="auth-radio-dot"></span>
-                    <span>${esc(g)}</span>
-                  </label>`).join('')}
-              </div>
-            </div>
-
-            <div class="auth-field">
-              <span class="auth-field-label">Дата рождения</span>
-              <small class="auth-field-hint">Чтобы показывать актуальные подборки и возрастные ограничения.</small>
-              <div class="auth-dob-grid">
-                <input id="suBirthDay" type="number" min="1" max="31" placeholder="дд" value="${esc(draftSignup.birthDay)}">
-                <select id="suBirthMonth">
-                  <option value="">Месяц</option>
-                  ${MONTHS_RU.map((m, i) => `<option value="${i + 1}" ${String(draftSignup.birthMonth) === String(i + 1) ? 'selected' : ''}>${m}</option>`).join('')}
-                </select>
-                <input id="suBirthYear" type="number" min="1920" max="2020" placeholder="гггг" value="${esc(draftSignup.birthYear)}">
-              </div>
-            </div>
-
-            ${authStatusMsg ? `<p class="auth-status-msg">${esc(authStatusMsg)}</p>` : ''}
-            <button type="submit" class="auth-primary-btn auth-wide-btn">Далее</button>
-          </form>
-        </div>`;
-
-      box.querySelector('#authStep1Back')?.addEventListener('click', () => {
-        authStep = 0; authStatusMsg = ''; renderAuthModal();
-      });
-      box.querySelector('#smSignupStep1Form')?.addEventListener('submit', e => {
-        e.preventDefault();
-        const email = ($('#suEmail')?.value || '').trim().toLowerCase();
-        const name = ($('#suName')?.value || '').trim();
-        const pass = $('#suPassword')?.value || '';
-        const gender = box.querySelector('input[name="suGender"]:checked')?.value || '';
-        const day = ($('#suBirthDay')?.value || '').trim();
-        const month = ($('#suBirthMonth')?.value || '').trim();
-        const year = ($('#suBirthYear')?.value || '').trim();
-
-        if (!email || !email.includes('@')) {
-          authStatusMsg = 'Укажи корректную электронную почту.'; renderAuthModal(); return;
+        if (window.stevsCloudAuth?.updateUserName) {
+          void window.stevsCloudAuth.updateUserName(nm).catch(() => {});
         }
-        if (draftSignup.provider === 'email' && pass.length < 6) {
-          authStatusMsg = 'Пароль должен содержать минимум 6 символов.'; renderAuthModal(); return;
-        }
-        if (!name) {
-          authStatusMsg = 'Введи имя для твоего профиля.'; renderAuthModal(); return;
-        }
-        draftSignup.email = email;
-        draftSignup.name = name;
-        if (draftSignup.provider === 'email') draftSignup.password = pass;
-        draftSignup.gender = gender;
-        draftSignup.birthDay = day;
-        draftSignup.birthMonth = month;
-        draftSignup.birthYear = year;
-        authStatusMsg = '';
-        authStep = 2;
-        renderAuthModal();
-      });
-      return;
-    }
-
-    /* --- STEP 2 OF 2: TERMS & FINALIZE (Photo 4) --- */
-    if (authStep === 2) {
-      box.innerHTML = `
-        <div class="auth-wizard-shell">
-          <div class="auth-progress-track"><span style="width:100%"></span></div>
-          <div class="auth-wizard-nav">
-            <button type="button" class="auth-back-chevron" id="authStep2Back" aria-label="Назад">‹</button>
-            <div class="auth-wizard-title">
-              <span class="auth-step-label">Шаг 2 из 2</span>
-              <h2>Условия использования</h2>
-            </div>
-          </div>
-
-          <form id="smSignupStep2Form" class="auth-wizard-form">
-            <label class="auth-consent-card">
-              <input type="checkbox" id="suConsentNews" ${draftSignup.marketingOptIn ? 'checked' : ''}>
-              <span class="auth-check-box" aria-hidden="true"></span>
-              <span>Я хочу получать письма с новостями, новыми треками и предложениями от StevsMedia</span>
-            </label>
-
-            <label class="auth-consent-card">
-              <input type="checkbox" id="suConsentPers" ${draftSignup.personalizationOptIn ? 'checked' : ''}>
-              <span class="auth-check-box" aria-hidden="true"></span>
-              <span>Разрешаю StevsMedia использовать данные моей медиатеки для персональных подборок и «Открытий недели». Профиль надёжно хранится на этом устройстве и синхронизируется при подключении облака.</span>
-            </label>
-
-            <div class="auth-legal-copy">
-              <p>StevsMedia — это персонализированный музыкальный сервис.</p>
-              <p>Нажимая «Зарегистрироваться», вы принимаете <a href="#" class="auth-inline-link" data-legal-toast="Условия использования StevsMedia приняты">Условия использования StevsMedia</a> и <a href="#" class="auth-inline-link" data-legal-toast="Данные аккаунта хранятся локально в защищённом профиле Mac">Политику конфиденциальности</a>.</p>
-            </div>
-
-            ${authStatusMsg ? `<p class="auth-status-msg">${esc(authStatusMsg)}</p>` : ''}
-            <button type="submit" class="auth-primary-btn auth-wide-btn">Зарегистрироваться</button>
-          </form>
-        </div>`;
-
-      box.querySelector('#authStep2Back')?.addEventListener('click', () => {
-        authStep = 1; authStatusMsg = ''; renderAuthModal();
-      });
-      box.querySelectorAll('[data-legal-toast]').forEach(a => {
-        a.onclick = e => { e.preventDefault(); toast(a.dataset.legalToast); };
-      });
-      box.querySelector('#smSignupStep2Form')?.addEventListener('submit', async e => {
-        e.preventDefault();
-        draftSignup.marketingOptIn = Boolean($('#suConsentNews')?.checked);
-        draftSignup.personalizationOptIn = Boolean($('#suConsentPers')?.checked);
-
-        const passwordHash = draftSignup.password ? await hashPassword(draftSignup.password) : '';
-        let sentConfirmMail = false;
-        if (window.stevsCloudAuth?.configured && draftSignup.provider === 'email') {
-          try {
-            const res = await window.stevsCloudAuth.signUpPassword(
-              draftSignup.email,
-              draftSignup.password,
-              draftSignup.name,
-              getAuthRedirectUrl()
-            );
-            if (!res?.access_token) sentConfirmMail = true;
-          } catch {}
-        }
-
-        const savedAcc = upsertAccountRecord({
-          id: `acc_${Date.now().toString(36)}`,
-          email: draftSignup.email,
-          provider: draftSignup.provider,
-          passwordHash,
-          googleId: draftSignup.googleId || '',
-          name: draftSignup.name,
-          avatar: draftSignup.avatar || '',
-          bio: 'Midnight Drift & Phonk',
-          gender: draftSignup.gender,
-          birthDate: {
-            day: draftSignup.birthDay,
-            month: draftSignup.birthMonth,
-            year: draftSignup.birthYear
-          },
-          marketingOptIn: draftSignup.marketingOptIn,
-          personalizationOptIn: draftSignup.personalizationOptIn
-        });
-
-        userProfile = {
-          ...DEFAULT_PROFILE,
-          signedIn: true,
-          email: savedAcc.email,
-          name: savedAcc.name,
-          provider: savedAcc.provider,
-          avatar: savedAcc.avatar,
-          bio: savedAcc.bio,
-          gender: savedAcc.gender,
-          birthDate: savedAcc.birthDate,
-          marketingOptIn: savedAcc.marketingOptIn,
-          personalizationOptIn: savedAcc.personalizationOptIn
-        };
-        saveProfile();
-        $('#profileDialog')?.close();
-        if ($('#page-profile')?.classList.contains('active')) renderProfilePage();
-        if ($('#page-settings')?.classList.contains('active')) renderSettingsPage();
-        toast(sentConfirmMail
-          ? `Аккаунт ${userProfile.name} создан! Проверь почту ${userProfile.email}, чтобы подтвердить облачную синхронизацию.`
-          : `Аккаунт ${userProfile.name} создан и сохранён!`);
+        applySupabaseCloudUser({
+          ...usr,
+          user_metadata: { ...(usr.user_metadata || {}), full_name: nm, display_name: nm },
+        }, { method: 'Регистрация по коду' });
       });
       return;
     }
@@ -1569,7 +1426,7 @@
       return;
     }
 
-    /* --- STEP 0: SIGNED-IN CARD OR 2-COLUMN SPOTIFY ENTRY (Photo 2 + LIVE QR LOGIN) --- */
+    /* --- STEP 0: SIGNED-IN CARD OR SPOTIFY PASSWORDLESS ENTRY + LIVE QR LOGIN --- */
     const liveQr = activeQrSession;
     const qrPayload = liveQr?.qrUrl || `https://stevsone.github.io/StevsMedia/mobile/?qr_login=${encodeURIComponent(liveQr?.token || 'pending')}`;
     const qrSvg = typeof window.stevsGenerateQrSvg === 'function'
@@ -1595,39 +1452,31 @@
           <div class="auth-signed-actions">
             <button type="button" class="auth-primary-btn" id="authGoProfile">Открыть профиль</button>
             <button type="button" class="auth-ghost-btn" id="authGoSettings">Настройки</button>
-            <button type="button" class="auth-link-btn" id="authSwitchAccount">Сменить аккаунт или зарегистрироваться</button>
+            <button type="button" class="auth-link-btn" id="authSwitchAccount">Сменить аккаунт</button>
           </div>
         </div>`
       : `<div class="auth-form-col">
           <img class="auth-brand-logo" src="./assets/sm-logo.svg" alt="SM">
-          <h2>${authTab === 'signup' ? 'Зарегистрируйтесь и погрузитесь в музыку' : 'Войти в StevsMedia'}</h2>
-          <div class="auth-mode-tabs" role="tablist">
-            <button type="button" class="${authTab === 'signin' ? 'active' : ''}" data-auth-tab="signin">Войти</button>
-            <button type="button" class="${authTab === 'signup' ? 'active' : ''}" data-auth-tab="signup">Регистрация</button>
-          </div>
+          <h2>${authTab === 'signup' ? 'Регистрация в StevsMedia' : 'Войти в StevsMedia'}</h2>
+          <p class="auth-passwordless-sub">Без пароля — отправим 6-значный код на почту</p>
 
           <form id="smAuthForm" class="auth-form">
             <label class="auth-field-label" for="smAuthEmail">Электронная почта</label>
-            <input id="smAuthEmail" type="email" required placeholder="name@domain.com" value="${esc(draftSignup.email || '')}">
-            ${authTab === 'signin' ? `<input id="smAuthPass" type="password" placeholder="Пароль (оставь пустым для входа по Google)">` : ''}
+            <input id="smAuthEmail" type="email" required autocomplete="email" placeholder="name@gmail.com" value="${esc(otpEmail || draftSignup.email || '')}" ${authBusy ? 'disabled' : ''}>
             ${authStatusMsg ? `<p class="auth-status-msg">${esc(authStatusMsg)}</p>` : ''}
-            <button type="submit" class="auth-primary-btn" ${authBusy ? 'disabled' : ''}>${authTab === 'signup' ? 'Далее' : 'Войти'}</button>
+            <button type="submit" class="auth-primary-btn" ${authBusy ? 'disabled' : ''}>${authBusy ? 'Отправляем код…' : 'Продолжить'}</button>
           </form>
 
           <div class="auth-or-sep"><span>или</span></div>
 
           <div class="auth-oauth-stack">
-            <button type="button" class="auth-oauth-btn" id="authGmailOtpBtn" ${authBusy ? 'disabled' : ''}>
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"></rect><path d="m4 7 8 6 8-6"></path></svg>
-              <span>Подтвердить Gmail (письмо / код)</span>
-            </button>
             <button type="button" class="auth-oauth-btn" id="authGoogleBtn" ${authBusy ? 'disabled' : ''}>
               ${GOOGLE_G_SVG}
-              <span>${authTab === 'signup' ? 'Зарегистрируйтесь через Google' : 'Войти через Google'}</span>
+              <span>Продолжить с Google</span>
             </button>
             <button type="button" class="auth-oauth-btn" id="authAppleBtn" ${authBusy ? 'disabled' : ''}>
               ${APPLE_SVG}
-              <span>Войти через Apple</span>
+              <span>Продолжить с Apple</span>
             </button>
           </div>
 
@@ -1648,7 +1497,7 @@
             </span>
           </div>
           <h3>Чтобы войти,<br>отсканируй QR-код</h3>
-          <p>Открой <b>StevsMedia</b> на телефоне или <b>Telegram Mini App → QR-сканер</b> и наведи камеру на код.</p>
+          <p>Открой <b>StevsMedia</b> на телефоне и наведи камеру на код.</p>
           <span class="auth-qr-code-pill" id="authQrShortCode">${esc(liveQr?.shortCode || '••••-••••')}</span>
           <small class="auth-qr-status" id="authQrStatus">${esc(liveQr?.statusText || 'Создаю защищённую QR-сессию…')}</small>
         </div>
@@ -1658,13 +1507,6 @@
       ensureLiveQrLoginSession();
     }
 
-    box.querySelectorAll('[data-auth-tab]').forEach(btn => {
-      btn.onclick = () => {
-        authTab = btn.dataset.authTab;
-        authStatusMsg = '';
-        renderAuthModal();
-      };
-    });
     box.querySelector('#authGoProfile')?.addEventListener('click', () => {
       $('#profileDialog')?.close();
       setPage('profile');
@@ -1684,88 +1526,13 @@
       saveProfile();
       renderAuthModal();
     });
-    box.querySelector('#authGmailOtpBtn')?.addEventListener('click', () => {
-      otpEmail = ($('#smAuthEmail')?.value || '').trim().toLowerCase() || draftSignup.email || '';
-      otpSent = false;
-      authStep = 'email-otp';
-      authStatusMsg = '';
-      renderAuthModal();
-    });
     box.querySelector('#authGoogleBtn')?.addEventListener('click', startGoogleAuthFlow);
     box.querySelector('#authAppleBtn')?.addEventListener('click', startAppleAuthFlow);
 
     box.querySelector('#smAuthForm')?.addEventListener('submit', async e => {
       e.preventDefault();
       const email = ($('#smAuthEmail')?.value || '').trim().toLowerCase();
-      const password = $('#smAuthPass')?.value || '';
-      if (!email || !email.includes('@')) {
-        authStatusMsg = 'Введи корректный адрес электронной почты.';
-        renderAuthModal();
-        return;
-      }
-
-      if (authTab === 'signup') {
-        const existing = findAccountByEmail(email);
-        if (existing) {
-          authStatusMsg = 'Этот e-mail уже зарегистрирован. Переключись на «Войти» или войди через Google.';
-          renderAuthModal();
-          return;
-        }
-        resetDraftSignup({
-          provider: 'email',
-          email,
-          name: email.split('@')[0]
-        });
-        authStep = 1;
-        authStatusMsg = '';
-        renderAuthModal();
-        return;
-      }
-
-      // Sign-in mode
-      const existing = findAccountByEmail(email);
-      if (existing) {
-        if (existing.provider === 'google' && !password) {
-          void startGoogleAuthFlow();
-          return;
-        }
-        if (existing.passwordHash) {
-          const valid = await verifyPasswordHash(password, existing.passwordHash);
-          if (!valid) {
-            authStatusMsg = 'Неверный пароль. Попробуй ещё раз.';
-            renderAuthModal();
-            return;
-          }
-        }
-        const totpCfg = getTotpConfig();
-        if (totpCfg.enabled && totpCfg.secret && (!totpCfg.email || totpCfg.email === existing.email)) {
-          pendingTotpAccount = existing;
-          authStep = 'totp-challenge';
-          authStatusMsg = '';
-          renderAuthModal();
-          return;
-        }
-        applySignedInAccount(existing);
-        return;
-      }
-
-      // Cloud Supabase fallback if configured
-      if (typeof cloudConfigured !== 'undefined' && cloudConfigured && typeof cloudAuth === 'function' && password) {
-        try {
-          const result = await cloudAuth('token?grant_type=password', { email, password });
-          if (result?.access_token && typeof storeCloudSession === 'function') {
-            storeCloudSession(result);
-            const rec = upsertAccountRecord({ email, provider: 'email', name: email.split('@')[0] });
-            applySignedInAccount(rec);
-            return;
-          }
-        } catch {}
-      }
-
-      // Not registered yet -> offer seamless 2-step registration with email pre-filled!
-      authStatusMsg = 'Аккаунт с этой почтой ещё не создан. Нажми «Регистрация», чтобы пройти настройку.';
-      draftSignup.email = email;
-      renderAuthModal();
+      await sendPasswordlessCode(email);
     });
   }
 
