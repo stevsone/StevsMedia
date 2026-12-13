@@ -779,6 +779,7 @@ async function deliverExternalUrl(chatId, tgId, urlOrSearch, fallbackMeta = {}, 
   activeTrackDelivery.add(deliveryKey);
 
   let dl = null;
+  let msgId = statusMsgId;
   try {
     const cachedId = getCachedFileId(sourceKey);
     const platform = fallbackMeta.platformLabel
@@ -820,7 +821,6 @@ async function deliverExternalUrl(chatId, tgId, urlOrSearch, fallbackMeta = {}, 
       return true;
     }
 
-    let msgId = statusMsgId;
     const dlNotice = fallbackMeta.overrideTitle
       ? `⏳ Скачиваю <b>${escHtml(fallbackMeta.overrideTitle)}</b> — ${escHtml(fallbackMeta.overrideArtist || platform.label)}…\n<i>Вшиваю обложку и ID3-теги (MP3)</i>`
       : `⏳ Скачиваю аудио с <b>${escHtml(platform.label)}</b>…\n<i>Конвертирую в MP3 + обложка и ID3</i>`;
@@ -880,7 +880,7 @@ async function deliverExternalUrl(chatId, tgId, urlOrSearch, fallbackMeta = {}, 
     return true;
   } catch (err) {
     const errText = `❌ Не удалось скачать аудио:\n<code>${escHtml(String(err.message || err).slice(0, 320))}</code>`;
-    if (statusMsgId) await editMessageText(chatId, statusMsgId, errText);
+    if (msgId) await editMessageText(chatId, msgId, errText);
     else await sendMessage(chatId, errText);
     return false;
   } finally {
@@ -1193,13 +1193,26 @@ async function handleIncomingUrl(chatId, tgId, rawUrl, addToPlaylistId = null) {
     }
 
     if (info.kind === 'track') {
+      const tr = info.track || info.tracks?.[0] || info;
+      const targetUrl = tr.url || info.url || rawUrl;
+      const trackMeta = {
+        ...tr,
+        title: tr.title || info.title || 'Трек',
+        artist: tr.artist || info.artist || info.platform?.label || platform.label,
+        duration: Number(tr.duration || info.duration) || 0,
+        thumb: tr.thumb || tr.thumbUrl || info.thumb || info.thumbUrl || '',
+        url: targetUrl,
+        source: tr.source || info.platform?.id || platform.id,
+        platformLabel: info.platform?.label || platform.label,
+      };
       if (addToPlaylistId) {
         const res = addTrackToUserPlaylist(tgId, addToPlaylistId, {
-          title: info.track.title,
-          artist: info.track.artist,
-          duration: info.track.duration,
-          source: info.platform.id,
-          url: info.track.url,
+          title: trackMeta.title,
+          artist: trackMeta.artist,
+          duration: trackMeta.duration,
+          source: trackMeta.source,
+          url: targetUrl,
+          thumbUrl: trackMeta.thumb,
         });
         if (res.ok) void syncTelegramDownloadsToCloud(tgId);
         setPending(tgId, null);
@@ -1207,26 +1220,39 @@ async function handleIncomingUrl(chatId, tgId, rawUrl, addToPlaylistId = null) {
           await editMessageText(
             chatId,
             msgId,
-            `✅ Трек <b>${escHtml(info.track.title)}</b> — ${escHtml(info.track.artist)} добавлен в плейлист «<b>${escHtml(res.playlist.name)}</b>»!`
+            `✅ Трек <b>${escHtml(trackMeta.title)}</b> — ${escHtml(trackMeta.artist)} добавлен в плейлист «<b>${escHtml(res.playlist.name)}</b>»!`
           );
         }
         return;
       }
-      await deliverExternalUrl(chatId, tgId, info.track.url, info.track, msgId);
+      await deliverExternalUrl(chatId, tgId, targetUrl, trackMeta, msgId);
       return;
     }
 
     if (info.kind === 'playlist') {
+      const plTracks = Array.isArray(info.tracks) ? info.tracks : [];
+      if (!plTracks.length) {
+        throw new Error('Плейлист пустой или недоступен (возможно, приватный).');
+      }
+      if (plTracks.length === 1 && !addToPlaylistId) {
+        const only = plTracks[0];
+        const { deliveryTarget, meta } = prepareTrackDeliveryMeta(only, info.platform?.label || platform.label);
+        await deliverExternalUrl(chatId, tgId, deliveryTarget, meta, msgId);
+        return;
+      }
       const plTok = putCallbackPayload({
         type: 'ext_playlist',
-        title: info.title,
-        platform: info.platform.label,
+        title: info.title || `Плейлист ${info.platform?.label || platform.label}`,
+        platform: info.platform?.label || platform.label,
         url: info.url || rawUrl,
-        thumb: info.thumb || info.tracks?.[0]?.thumb || '',
-        tracks: info.tracks,
+        thumb: info.thumb || plTracks[0]?.thumb || '',
+        tracks: plTracks,
       });
       await renderExternalPlaylistPage(chatId, msgId, plTok, 0);
+      return;
     }
+
+    throw new Error('Не удалось распознать трек или плейлист по этой ссылке.');
   } catch (err) {
     await editMessageText(
       chatId,

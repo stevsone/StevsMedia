@@ -858,24 +858,32 @@ export async function inspectUrl(rawUrl) {
 
   // Smart resolver for Spotify (single tracks + full playlists/albums up to 100+ tracks!)
   if (platform.id === 'spotify') {
-    if (/\/(playlist|album)\//i.test(check.url)) {
-      const col = await resolveSpotifyCollection(check.url);
+    let spUrl = check.url;
+    if (/spotify\.link/i.test(spUrl)) {
+      try {
+        const redir = await fetch(spUrl, { redirect: 'follow' });
+        if (redir?.url && /spotify\.com/i.test(redir.url)) spUrl = redir.url;
+      } catch {}
+    }
+    if (/\/(playlist|album)\//i.test(spUrl)) {
+      const col = await resolveSpotifyCollection(spUrl);
       if (col && col.tracks?.length) return col;
     }
-    const resolved = await resolveSpotifyMetadata(check.url);
+    const resolved = await resolveSpotifyMetadata(spUrl);
     if (!resolved) {
       throw new Error('Не удалось прочитать трек или плейлист Spotify. Убедись, что ссылка публичная, или напиши название трека в чат.');
     }
     return {
+      ok: true,
       kind: 'resolved_stream',
       platform,
       track: {
-        id: normalizeSourceKey(check.url),
+        id: normalizeSourceKey(spUrl),
         title: resolved.title,
         artist: resolved.artist,
         album: resolved.album || '',
         duration: 0,
-        url: check.url,
+        url: spUrl,
         searchQuery: resolved.query,
         thumb: resolved.thumb || '',
         thumbUrl: resolved.thumb || '',
@@ -1230,7 +1238,7 @@ export function downloadAudioMp3(rawUrlOrSearch, fallbackMeta = {}) {
         artist,
         album,
         duration,
-        thumbUrl: fallbackMeta.thumb || info.thumbnail || '',
+        thumbUrl: (fallbackMeta.preferOriginalThumb ? fallbackMeta.thumb : '') || info.thumbnail || fallbackMeta.thumb || '',
         source: platform.id,
         platformLabel: platform.label,
         url: fallbackMeta.originalUrl || info.webpage_url || target,
@@ -1386,25 +1394,37 @@ export async function safeInspectUrl(rawUrl) {
     if (meta) {
       let duration = 0;
       let hiResThumb = meta.thumbUrl;
-      try {
-        const ctrl = new AbortController();
-        const t = setTimeout(() => ctrl.abort(), 1600);
-        const term = `${meta.artist} ${meta.title}`.trim();
-        const ir = await fetch(
-          `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=song&limit=3`,
-          { signal: ctrl.signal }
-        );
-        clearTimeout(t);
-        if (ir.ok) {
-          const idata = await ir.json().catch(() => null);
-          const origHasTag = /slow|reverb|sped|nightcore|remix/i.test(meta.title);
-          const hit = (idata?.results || []).find(
-            (x) => Number(x.trackTimeMillis) > 0 && (origHasTag || !/slow|reverb|sped|nightcore|remix/i.test(x.trackName || ''))
-          ) || idata?.results?.[0];
-          if (hit?.trackTimeMillis) duration = Math.round(Number(hit.trackTimeMillis) / 1000);
-          if (hit?.artworkUrl100) hiResThumb = hit.artworkUrl100.replace('100x100bb', '600x600bb');
-        }
-      } catch {}
+      const looksLikeMix = /\b(mix|playlist|songs|hour|hours|compilation|megamix|non[- ]?stop|type beat|mashup|1h|2h|set)\b/i.test(meta.title);
+      if (!looksLikeMix) {
+        try {
+          const ctrl = new AbortController();
+          const t = setTimeout(() => ctrl.abort(), 1600);
+          const term = `${meta.artist} ${meta.title}`.trim();
+          const ir = await fetch(
+            `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=song&limit=3`,
+            { signal: ctrl.signal }
+          );
+          clearTimeout(t);
+          if (ir.ok) {
+            const idata = await ir.json().catch(() => null);
+            const origHasTag = /slow|reverb|sped|nightcore|remix/i.test(meta.title);
+            const normWord = (s) => String(s || '').toLowerCase().replace(/[^a-zа-я0-9]+/gi, ' ').trim();
+            const titleTokens = normWord(meta.title).split(/\s+/).filter((w) => w.length >= 3);
+            const artistLow = normWord(meta.artist);
+            const hit = (idata?.results || []).find((x) => {
+              if (!(Number(x.trackTimeMillis) > 0)) return false;
+              if (!origHasTag && /slow|reverb|sped|nightcore|remix/i.test(x.trackName || '')) return false;
+              const xt = normWord(x.trackName);
+              const xa = normWord(x.artistName);
+              const titleMatches = titleTokens.length > 0 && titleTokens.some((tok) => xt.includes(tok));
+              const artistMatches = artistLow.length >= 2 && (xa.includes(artistLow) || artistLow.includes(xa));
+              return titleMatches && artistMatches;
+            });
+            if (hit?.trackTimeMillis) duration = Math.round(Number(hit.trackTimeMillis) / 1000);
+            if (hit?.artworkUrl100) hiResThumb = hit.artworkUrl100.replace('100x100bb', '600x600bb');
+          }
+        } catch {}
+      }
       const trackObj = {
         id: vid,
         title: meta.title,
@@ -1428,6 +1448,7 @@ export async function safeInspectUrl(rawUrl) {
         thumb: hiResThumb,
         thumbUrl: hiResThumb,
         url: clean,
+        track: trackObj,
         tracks: [trackObj],
       };
     }
@@ -1436,6 +1457,8 @@ export async function safeInspectUrl(rawUrl) {
   try {
     const res = await inspectUrl(effectiveUrl);
     if (res) {
+      res.ok = true;
+      res.platform = res.platform || platform;
       if (res.kind === 'playlist' && Array.isArray(res.tracks)) {
         res.tracks = res.tracks.map((t) => ({
           ...t,
@@ -1445,9 +1468,32 @@ export async function safeInspectUrl(rawUrl) {
         res.totalCount = res.totalCount || res.tracks.length;
         res.thumb = res.thumb || res.tracks[0]?.thumb || '';
         res.thumbUrl = res.thumbUrl || res.thumb || '';
-      } else if (res.kind === 'track') {
-        res.thumbUrl = res.thumbUrl || res.thumb || '';
-        res.thumb = res.thumb || res.thumbUrl || '';
+      } else if (res.kind === 'track' || res.kind === 'resolved_stream') {
+        const baseTr = res.track || res.tracks?.[0] || {
+          id: res.id || vid || normalizeSourceKey(clean),
+          title: res.title || 'Трек',
+          artist: res.artist || res.uploader || platform.label,
+          album: res.album || '',
+          duration: Number(res.duration) || 0,
+          url: res.url || clean,
+          thumb: res.thumb || res.thumbUrl || '',
+          thumbUrl: res.thumbUrl || res.thumb || '',
+          source: res.source || platform.id,
+        };
+        const normTr = {
+          ...baseTr,
+          url: baseTr.url || res.url || clean,
+          thumb: baseTr.thumb || baseTr.thumbUrl || res.thumb || res.thumbUrl || '',
+          thumbUrl: baseTr.thumbUrl || baseTr.thumb || res.thumbUrl || res.thumb || '',
+          source: baseTr.source || platform.id,
+        };
+        res.track = normTr;
+        res.tracks = [normTr];
+        res.url = res.url || normTr.url;
+        res.title = res.title || normTr.title;
+        res.artist = res.artist || normTr.artist;
+        res.thumb = normTr.thumb;
+        res.thumbUrl = normTr.thumbUrl;
       }
       return res;
     }
