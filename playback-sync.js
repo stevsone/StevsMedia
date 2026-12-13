@@ -961,16 +961,16 @@
       }
 
       if (statusPill) {
-        statusPill.textContent = this.runningForUserId
-          ? (this.onlineDevices.length > 1 ? `В сети · ${this.onlineDevices.length} устр.` : 'Аккаунт в сети')
-          : 'Нужен вход';
+        statusPill.innerHTML = this.runningForUserId
+          ? `<i class="connect-live-dot" aria-hidden="true"></i><span>${this.onlineDevices.length > 1 ? `В сети · ${this.onlineDevices.length}` : 'В сети'}</span>`
+          : '<span>Нужен вход</span>';
       }
 
       if (!listEl) return;
 
       if (!this.runningForUserId) {
         listEl.innerHTML = `<div class="connect-empty-card">
-          <p>Войди через <b>Google</b> или <b>Gmail</b> на телефоне и компьютере, чтобы управлять музыкой и переключать звук между устройствами в реальном времени.</p>
+          <p>Войди через <b>Google</b> или по <b>коду на почту</b> на телефоне и компьютере, чтобы мгновенно переключать звук между устройствами.</p>
           <button type="button" class="auth-primary-btn" id="connectSignInCta">Войти в аккаунт</button>
         </div>`;
         listEl.querySelector('#connectSignInCta')?.addEventListener('click', () => {
@@ -981,22 +981,29 @@
       }
 
       const devices = this.getDevicesList();
-      listEl.innerHTML = devices.map(dev => `
-        <button type="button" class="connect-device-row ${dev.isActive ? 'active' : ''}" data-connect-target="${escHtml(dev.id)}">
+      const activeDev = devices.find(d => d.isActive) || devices[0];
+      const otherDevs = devices.filter(d => d !== activeDev);
+
+      const renderDevCard = (dev, featured = false) => `
+        <button type="button" class="connect-device-row ${dev.isActive ? 'active' : ''} ${featured ? 'is-featured' : ''}" data-connect-target="${escHtml(dev.id)}">
           <span class="connect-device-ico">${deviceIconSvg(dev.kind)}</span>
           <span class="connect-device-meta">
             <b>${escHtml(dev.label)}${dev.isLocal ? ' <em class="connect-this-tag">это</em>' : ''}</b>
             <small>${escHtml(dev.subtitle)}</small>
           </span>
           <span class="connect-device-state">
-            ${dev.isPlaying ? '<span class="connect-eq" aria-hidden="true"><i></i><i></i><i></i></span>' : dev.isActive ? '✓' : 'Переключить'}
+            ${dev.isPlaying ? '<span class="connect-eq" aria-hidden="true"><i></i><i></i><i></i></span>' : dev.isActive ? '<span class="connect-active-check">✓</span>' : '<span class="connect-switch-pill">Выбрать</span>'}
           </span>
-        </button>
-      `).join('') + (devices.length === 1 ? `
-        <div class="connect-hint-box">
-          <small>Открой <b>StevsMedia</b> на iPhone, Android или в другом браузере под тем же аккаунтом — устройство сразу появится в этом списке.</small>
-          <button type="button" class="connect-copy-mobile" id="connectCopyMobileBtn">Скопировать ссылку для телефона</button>
-        </div>` : '');
+        </button>`;
+
+      listEl.innerHTML =
+        (activeDev ? `<div class="connect-group-label">Активное устройство</div>${renderDevCard(activeDev, true)}` : '') +
+        (otherDevs.length
+          ? `<div class="connect-group-label">Выбери другое устройство</div>${otherDevs.map(d => renderDevCard(d, false)).join('')}`
+          : `<div class="connect-hint-box">
+              <small>Открой <b>StevsMedia</b> на iPhone, Android или в другом браузере под тем же аккаунтом — устройство сразу появится здесь.</small>
+              <button type="button" class="connect-copy-mobile" id="connectCopyMobileBtn">Скопировать ссылку для телефона</button>
+            </div>`);
 
       listEl.querySelectorAll('[data-connect-target]').forEach(rowBtn => {
         rowBtn.onclick = () => {

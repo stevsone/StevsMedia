@@ -19143,3 +19143,865 @@ body.sm-v2 .section-grid-stations .vibe-station-card {
     aspect-ratio: 3 / 3.7 !important;
   }
 }
+
+/* ============================================================================
+ * V186: Clean Updates Visibility, Redesigned Connect Popover, 4 Spotify Library
+ *       Views, Animated Radar/Telegram Hero Banners, Genre Hub Pages,
+ *       Right-Panel Wave Container & Music Migration Studio
+ * ============================================================================ */
+
+/* --- 1. Hide "Обновления" on Desktop/Web, Keep on Mobile Web (Photo 3) --- */
+.mobile-only-menu-item,
+.mobile-only-updates-box {
+  display: none !important;
+}
+
+@media (max-width: 767px) {
+  .mobile-only-menu-item {
+    display: flex !important;
+  }
+  .mobile-only-updates-box {
+    display: block !important;
+  }
+}
+
+/* --- 2. Redesigned STEVSMEDIA CONNECT Device Popover (Photo 4) --- */
+body.sm-v2 .connect-popover {
+  width: min(372px, calc(100vw - 24px)) !important;
+  padding: 18px !important;
+  border-radius: 18px !important;
+  background: rgba(20, 21, 26, 0.96) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.04) inset !important;
+  backdrop-filter: blur(28px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(165%) !important;
+}
+
+body.sm-v2 .connect-popover-head {
+  display: flex !important;
+  align-items: flex-start !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  margin-bottom: 14px !important;
+}
+
+body.sm-v2 .connect-popover-head h3 {
+  margin: 3px 0 0 !important;
+  font-size: 16.5px !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.02em !important;
+  line-height: 1.2 !important;
+}
+
+body.sm-v2 .connect-live-pill {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  flex-shrink: 0 !important;
+  white-space: nowrap !important;
+  height: 28px !important;
+  padding: 0 11px !important;
+  border-radius: 999px !important;
+  background: rgba(30, 215, 96, 0.12) !important;
+  border: 1px solid rgba(30, 215, 96, 0.34) !important;
+  color: #4ade80 !important;
+  font-size: 11.5px !important;
+  font-weight: 700 !important;
+}
+
+.connect-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.8);
+  flex-shrink: 0;
+}
+
+.connect-group-label {
+  margin: 10px 4px 6px;
+  font-size: 10.5px;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(176, 182, 198, 0.72);
+}
+
+.connect-group-label:first-child {
+  margin-top: 2px;
+}
+
+body.sm-v2 .connect-device-row {
+  display: flex !important;
+  align-items: center !important;
+  gap: 12px !important;
+  width: 100% !important;
+  padding: 11px 12px !important;
+  margin-bottom: 6px !important;
+  border-radius: 13px !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  background: rgba(255, 255, 255, 0.035) !important;
+  text-align: left !important;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease !important;
+}
+
+body.sm-v2 .connect-device-row:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+}
+
+body.sm-v2 .connect-device-row.active {
+  background: color-mix(in srgb, var(--sm-accent, #e11d48) 14%, rgba(255, 255, 255, 0.03)) !important;
+  border-color: color-mix(in srgb, var(--sm-accent, #e11d48) 54%, transparent) !important;
+}
+
+body.sm-v2 .connect-device-ico {
+  width: 38px !important;
+  height: 38px !important;
+  border-radius: 11px !important;
+  flex-shrink: 0 !important;
+}
+
+body.sm-v2 .connect-device-meta {
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+}
+
+body.sm-v2 .connect-device-meta b {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  font-size: 13.5px !important;
+  font-weight: 750 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+body.sm-v2 .connect-device-meta small {
+  display: block !important;
+  margin-top: 2px !important;
+  font-size: 11.5px !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+.connect-this-tag {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.84);
+}
+
+.connect-switch-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+body.sm-v2 .connect-device-row:hover .connect-switch-pill {
+  background: var(--sm-accent, #e11d48);
+  color: var(--sm-accent-contrast, #ffffff);
+}
+
+.connect-active-check {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  background: var(--sm-accent, #e11d48);
+  color: var(--sm-accent-contrast, #ffffff);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+body.sm-v2 .connect-footnote {
+  margin: 10px 2px 0 !important;
+  font-size: 11px !important;
+  line-height: 1.45 !important;
+  color: rgba(164, 170, 186, 0.78) !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .connect-popover {
+  background: rgba(255, 255, 255, 0.98) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+  box-shadow: 0 22px 54px rgba(15, 23, 42, 0.18) !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .connect-live-pill {
+  background: rgba(22, 163, 74, 0.1) !important;
+  border-color: rgba(22, 163, 74, 0.28) !important;
+  color: #15803d !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .connect-group-label {
+  color: #6B7280 !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .connect-device-row {
+  background: #F4F5F7 !important;
+  border-color: rgba(15, 23, 42, 0.08) !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .connect-device-row:hover {
+  background: #ECEEF2 !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .connect-device-row.active {
+  background: color-mix(in srgb, var(--sm-accent-text, #111827) 8%, #FFFFFF) !important;
+  border-color: color-mix(in srgb, var(--sm-accent-text, #111827) 36%, transparent) !important;
+}
+
+body.sm-v2[data-theme-mode="light"] .connect-this-tag {
+  background: rgba(15, 23, 42, 0.08);
+  color: #374151;
+}
+
+body.sm-v2[data-theme-mode="light"] .connect-switch-pill {
+  background: #E5E7EB;
+  color: #111827;
+}
+
+/* --- 3. ALL 4 Spotify-Style Sidebar Library Formats (Photos 5, 6, 7, 8, 9) --- */
+
+/* View 1: Compact List (Photo 6 — single-line, NO cover thumbnails, inline title + subtitle) */
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="compact"] {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 2px !important;
+}
+
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="compact"] button.side-library-link,
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="compact"] button.side-mix,
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="compact"] button.side-artist {
+  height: 34px !important;
+  min-height: 34px !important;
+  padding: 4px 10px !important;
+  gap: 0 !important;
+  flex-direction: row !important;
+  align-items: center !important;
+}
+
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="compact"] .playlist-thumb {
+  display: none !important;
+}
+
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="compact"] .playlist-label {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: baseline !important;
+  gap: 6px !important;
+  width: 100% !important;
+  min-width: 0 !important;
+}
+
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="compact"] .playlist-label b {
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  flex: 0 1 auto !important;
+  max-width: 68% !important;
+}
+
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="compact"] .playlist-label small {
+  font-size: 11.5px !important;
+  margin-top: 0 !important;
+  flex: 1 1 auto !important;
+}
+
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="compact"] .playlist-label small::before {
+  content: "· ";
+  opacity: 0.65;
+}
+
+/* View 2: Default List (Photo 7 — 44px thumb + 2-line title/subtitle) */
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="list"] {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 3px !important;
+}
+
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="list"] button.side-library-link,
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="list"] button.side-mix,
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="list"] button.side-artist {
+  height: 58px !important;
+  min-height: 58px !important;
+  padding: 6px 8px !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 11px !important;
+}
+
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="list"] .playlist-thumb {
+  display: grid !important;
+  width: 44px !important;
+  height: 44px !important;
+  aspect-ratio: 1 !important;
+  flex: none !important;
+}
+
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="list"] .playlist-label {
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+/* View 3: Grid with Labels (Photo 9 — 2-column cards with cover + title + subtitle) */
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="grid"] {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 10px 8px !important;
+  align-content: start !important;
+}
+
+body.sm-v2.sidebar-expanded .sidebar .playlist-nav[data-view="grid"] {
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)) !important;
+  gap: 14px !important;
+}
+
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="grid"] button.side-library-link,
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="grid"] button.side-mix,
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="grid"] button.side-artist {
+  height: auto !important;
+  min-height: 0 !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 7px !important;
+  padding: 7px !important;
+  border-radius: 10px !important;
+}
+
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="grid"] .playlist-thumb {
+  display: grid !important;
+  width: 100% !important;
+  height: auto !important;
+  aspect-ratio: 1 !important;
+  border-radius: 8px !important;
+}
+
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="grid"] .artist-thumb {
+  border-radius: 50% !important;
+}
+
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="grid"] .playlist-label {
+  display: flex !important;
+  flex-direction: column !important;
+  width: 100% !important;
+  gap: 2px !important;
+}
+
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="grid"] .playlist-label b {
+  font-size: 12px !important;
+}
+
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="grid"] .playlist-label small {
+  font-size: 10.5px !important;
+}
+
+/* View 4: Compact Grid — Cover-Only Tiles (Photo 8 — 2-column square/circle art, NO labels) */
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="compact-grid"] {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 8px !important;
+  align-content: start !important;
+}
+
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="compact-grid"] button.side-library-link,
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="compact-grid"] button.side-mix,
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="compact-grid"] button.side-artist {
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 4px !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 0 !important;
+  border-radius: 10px !important;
+}
+
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="compact-grid"] .playlist-thumb {
+  display: grid !important;
+  width: 100% !important;
+  height: auto !important;
+  aspect-ratio: 1 !important;
+  border-radius: 9px !important;
+}
+
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="compact-grid"] .artist-thumb {
+  border-radius: 50% !important;
+}
+
+body.sm-v2:not(.sidebar-collapsed) .sidebar .playlist-nav[data-view="compact-grid"] .playlist-label {
+  display: none !important;
+}
+
+/* --- 4. Animated Hero Banners for Release Radar & Telegram Playlist (Matching Discover Weekly!) --- */
+.radar-banner-hero .weekly-banner-art.radar-hero-art,
+.tg-banner-hero .weekly-banner-art {
+  animation: weeklyGt3Drift 18s ease-in-out infinite alternate !important;
+  will-change: transform;
+}
+
+.tg-banner-hero .weekly-banner-art {
+  background-size: min(58%, 520px) auto !important;
+  background-position: right 64% !important;
+  filter: grayscale(100%) contrast(1.16) brightness(0.98) !important;
+}
+
+[data-card-id="release-radar"] .quick-art,
+[data-card-id="telegram-downloads"] .quick-art {
+  transition: transform 0.35s ease, filter 0.35s ease, box-shadow 0.3s ease;
+}
+
+[data-card-id="release-radar"]:hover .quick-art,
+[data-card-id="telegram-downloads"]:hover .quick-art {
+  transform: scale(1.025);
+  filter: contrast(1.06) brightness(1.06);
+}
+
+/* --- 5. Enhanced Right Panel Visualizer Container (Photo 11) --- */
+.rp-v2-wave-wrap {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+body.sm-v2[data-theme-mode="light"] .rp-v2-wave-wrap {
+  background: #F4F5F7;
+  border-color: rgba(15, 23, 42, 0.08);
+}
+
+/* --- 6. Browse Vinyl Cards Accent + Spotify-Style Genre Hub Page (Photos 12-15) --- */
+.vinyl-genre-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.vinyl-genre-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 86% 14%, color-mix(in srgb, var(--genre-accent, #e11d48) 26%, transparent), transparent 62%);
+  opacity: 0.72;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+
+.vinyl-genre-card:hover::before {
+  opacity: 1;
+}
+
+#browseGrid[hidden],
+#browseResults[hidden] {
+  display: none !important;
+}
+
+.genre-hub-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding-bottom: 40px;
+  overflow-x: hidden;
+}
+
+.genre-hub-shell > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.genre-hub-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 230px;
+  padding: 20px 26px 28px;
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: linear-gradient(155deg, var(--hub-color, #8f1838) 0%, color-mix(in srgb, var(--hub-color, #8f1838) 54%, #090a0e) 65%, #0c0d12 100%);
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.36);
+}
+
+body.sm-v2[data-theme-mode="light"] .genre-hub-hero,
+body.sm-v2[data-theme-mode="light"] .genre-hub-hero h1,
+body.sm-v2[data-theme-mode="light"] .genre-hub-hero p,
+body.sm-v2[data-theme-mode="light"] .genre-hub-hero span,
+body.sm-v2[data-theme-mode="light"] .genre-hub-hero .genre-hub-back {
+  color: #ffffff !important;
+}
+
+.genre-hub-hero-bg {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-size: cover;
+  background-position: center 35%;
+  opacity: 0.24;
+  mix-blend-mode: luminosity;
+  mask-image: linear-gradient(90deg, transparent 15%, #000 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 15%, #000 100%);
+}
+
+.genre-hub-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.genre-hub-back {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(0, 0, 0, 0.34);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+}
+
+.genre-hub-back:hover {
+  background: rgba(0, 0, 0, 0.56);
+}
+
+.genre-hub-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.genre-hub-hero-copy {
+  margin-top: 26px;
+}
+
+.genre-hub-tag {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.8);
+  margin-bottom: 6px;
+}
+
+.genre-hub-hero-copy h1 {
+  margin: 0;
+  font-size: clamp(32px, 5vw, 62px);
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  line-height: 1.02;
+  color: #ffffff !important;
+  text-shadow: 0 6px 28px rgba(0, 0, 0, 0.35);
+}
+
+.genre-hub-hero-copy p {
+  margin: 10px 0 0;
+  font-size: 13.5px;
+  color: rgba(255, 255, 255, 0.86) !important;
+}
+
+.genre-hub-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.genre-hub-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f3f4f6;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.genre-hub-pill:hover {
+  background: rgba(255, 255, 255, 0.13);
+  transform: translateY(-1px);
+}
+
+.genre-hub-pill.active {
+  background: #ffffff;
+  color: #090a0d;
+  border-color: #ffffff;
+}
+
+body.sm-v2[data-theme-mode="light"] .genre-hub-pill {
+  background: #ECEEF2;
+  border-color: rgba(15, 23, 42, 0.12);
+  color: #111827;
+}
+
+body.sm-v2[data-theme-mode="light"] .genre-hub-pill:hover {
+  background: #DDE1E8;
+}
+
+body.sm-v2[data-theme-mode="light"] .genre-hub-pill.active {
+  background: #111827;
+  color: #FFFFFF;
+  border-color: #111827;
+}
+
+.genre-hub-rail {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
+  gap: 14px;
+}
+
+.genre-hub-rail .quick-card {
+  width: 100% !important;
+  flex: none !important;
+  min-width: 0 !important;
+}
+
+@media (max-width: 767px) {
+  .genre-hub-hero {
+    min-height: 176px;
+    padding: 16px 16px 20px;
+  }
+  .genre-hub-hero-copy h1 {
+    font-size: clamp(24px, 7.2vw, 34px) !important;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+  .genre-hub-rail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .genre-hub-tracks .track-table-head,
+  .genre-hub-tracks .track-row {
+    grid-template-columns: 26px minmax(0, 1fr) 56px !important;
+    gap: 8px !important;
+  }
+  .genre-hub-tracks .track-table-head span:nth-child(3),
+  .genre-hub-tracks .track-table-head span:nth-child(5),
+  .genre-hub-tracks .track-row .row-album,
+  .genre-hub-tracks .track-row .row-actions {
+    display: none !important;
+  }
+}
+
+/* --- 7. Settings: Telegram Bot Subtitle & Music Migration Studio --- */
+.st-eco-sub {
+  font-size: 12px;
+  color: rgba(176, 182, 198, 0.78);
+  margin-bottom: 2px;
+}
+
+body.sm-v2[data-theme-mode="light"] .st-eco-sub {
+  color: #4B5563;
+}
+
+.st-import-beta-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--sm-accent, #e11d48) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--sm-accent, #e11d48) 38%, transparent);
+  color: var(--sm-accent-text, #f43f5e);
+}
+
+.st-import-services {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 9px;
+  margin: 4px 0 14px;
+}
+
+.st-import-svc {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.035);
+  color: #f4f5f7;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.12s ease;
+}
+
+.st-import-svc:hover {
+  background: rgba(255, 255, 255, 0.08);
+  transform: translateY(-1px);
+}
+
+.st-import-svc.is-selected {
+  border-color: var(--sm-accent, #e11d48);
+  background: color-mix(in srgb, var(--sm-accent, #e11d48) 13%, rgba(255, 255, 255, 0.03));
+}
+
+.st-import-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-bottom: 3px;
+}
+
+.st-import-svc b {
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.st-import-svc small {
+  font-size: 11px;
+  color: rgba(176, 182, 198, 0.78);
+}
+
+.st-import-studio {
+  display: grid;
+  gap: 10px;
+}
+
+.st-import-input-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.st-import-url-input {
+  flex: 1 1 240px;
+  min-width: 0;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.28);
+  color: #ffffff;
+  font-size: 13px;
+}
+
+.st-import-helper-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.st-import-helper-row small {
+  flex: 1 1 260px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: rgba(176, 182, 198, 0.78);
+}
+
+.st-import-result-card {
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.045);
+  display: grid;
+  gap: 10px;
+}
+
+.st-import-result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.st-import-result-head b {
+  display: block;
+  font-size: 14.5px;
+  margin: 2px 0;
+}
+
+.st-import-result-head small {
+  font-size: 12px;
+  color: rgba(176, 182, 198, 0.8);
+}
+
+.st-import-res-badge {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--sm-accent-text, #f43f5e);
+}
+
+.st-import-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.st-import-chips span {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 650;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f4f5f7;
+}
+
+.st-import-loading {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 12.5px;
+  color: rgba(215, 220, 232, 0.86);
+}
+
+body.sm-v2[data-theme-mode="light"] .st-import-svc {
+  background: #F4F5F7;
+  border-color: rgba(15, 23, 42, 0.1);
+  color: #111827;
+}
+
+body.sm-v2[data-theme-mode="light"] .st-import-svc small,
+body.sm-v2[data-theme-mode="light"] .st-import-helper-row small,
+body.sm-v2[data-theme-mode="light"] .st-import-result-head small {
+  color: #4B5563;
+}
+
+body.sm-v2[data-theme-mode="light"] .st-import-url-input {
+  background: #F4F5F7;
+  border-color: rgba(15, 23, 42, 0.16);
+  color: #111827;
+}
+
+body.sm-v2[data-theme-mode="light"] .st-import-result-card,
+body.sm-v2[data-theme-mode="light"] .st-import-loading {
+  background: #F4F5F7;
+  border-color: rgba(15, 23, 42, 0.1);
+  color: #111827;
+}
+
+body.sm-v2[data-theme-mode="light"] .st-import-chips span {
+  background: #E5E7EB;
+  color: #111827;
+}

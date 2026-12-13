@@ -105,7 +105,7 @@ if(Array.isArray(state.recent))state.recent=state.recent.filter(id=>!isRemovedBu
 for(const key of ['stevsmedia-recent-v1','stevsmedia-recently-played-v1']){try{const ids=JSON.parse(localStorage.getItem(key)||'[]');if(Array.isArray(ids))localStorage.setItem(key,JSON.stringify(ids.filter(id=>!isRemovedBuiltinId(id))));}catch{}}
 try{const savedCur=localStorage.getItem('stevsmedia-current-track-v1');if(savedCur&&isRemovedBuiltinId(savedCur))localStorage.removeItem('stevsmedia-current-track-v1');}catch{}
 if(oldMusicState!==JSON.stringify({tracks:state.tracks,favorites:state.favorites,playlists:state.playlists}))save();
-let openPlaylistId=null, openPlaylistSnapshot=null, openAlbumTrackId=null, openArtistName=null, activeTrackId=null, activeContextKey='', queue=[], queueBase=[], queueIndex=-1, queuePlaylistId=null, queueSourceLabel='', manualQueueIds=[], toastTimer, repeatMode=Math.max(0,Math.min(2,Number(localStorage.getItem('stevsmedia-repeat-mode-v1')||0)||0)), audioContext=null, analyser=null, mediaSourceNode=null, visualizerFrame=0, shuffleMode=Math.max(0,Math.min(2,localStorage.getItem('stevsmedia-shuffle-mode-v1')!==null?Number(localStorage.getItem('stevsmedia-shuffle-mode-v1')):(localStorage.getItem('stevsmedia-shuffle-v1')==='true'?1:0)))||0, shuffled=shuffleMode>0, pageStack=['home'], pagePosition=0, trackToAdd=null, rightsTrackId=null, activeLibraryStyle='all', libraryTab='all', librarySort='recent', libraryView='list', libraryQuery='', favoriteSort='added', favoriteView='list', homeFilter='all', snippetSession=null, snippetIndex=0, snippetStart=0, snippetEnd=0, snippetLastWheel=0;
+let openPlaylistId=null, openPlaylistSnapshot=null, openAlbumTrackId=null, openArtistName=null, activeTrackId=null, activeContextKey='', queue=[], queueBase=[], queueIndex=-1, queuePlaylistId=null, queueSourceLabel='', manualQueueIds=[], toastTimer, repeatMode=Math.max(0,Math.min(2,Number(localStorage.getItem('stevsmedia-repeat-mode-v1')||0)||0)), audioContext=null, analyser=null, mediaSourceNode=null, visualizerFrame=0, shuffleMode=Math.max(0,Math.min(2,localStorage.getItem('stevsmedia-shuffle-mode-v1')!==null?Number(localStorage.getItem('stevsmedia-shuffle-mode-v1')):(localStorage.getItem('stevsmedia-shuffle-v1')==='true'?1:0)))||0, shuffled=shuffleMode>0, pageStack=['home'], pagePosition=0, trackToAdd=null, rightsTrackId=null, activeLibraryStyle='all', libraryTab='all', librarySort='recent', libraryView=localStorage.getItem('stevsmedia-library-view-v1')||'list', libraryQuery='', favoriteSort='added', favoriteView='list', homeFilter='all', snippetSession=null, snippetIndex=0, snippetStart=0, snippetEnd=0, snippetLastWheel=0;
 function getReleaseContextKey(track){
   if(!track)return '';
   return `release:${String(track.releaseKey||track.releaseTitle||track.album||track.id).toLowerCase()}`;
@@ -1088,30 +1088,193 @@ document.addEventListener('keydown',event=>{if($('#snippetPlayer').hidden)return
 audio.addEventListener('timeupdate',updateSnippetProgress);
 audio.addEventListener('play',syncSnippetPlayIcon);
 audio.addEventListener('pause',syncSnippetPlayIcon);
+const BROWSE_GENRE_HUBS=[
+  {
+    id:'new-releases',tag:'01 / НОВИНКИ',title:'Новые релизы',subtitle:'Свежие альбомы и синглы этого сезона',
+    color:'#e15b16',cover:'./assets/covers/bones/2millionblunts.jpg',
+    pills:['Все новинки','Синглы','Альбомы','Фонк','Хип-хоп'],
+    shelves:[
+      {id:'nr-fresh',title:'Главные новинки',subtitle:'Самые свежие релизы в StevsMedia'},
+      {id:'nr-albums',title:'Новые альбомы и EP',subtitle:'Полноформатные релизы последних лет'}
+    ],
+    filter:t=>Number(t.year||0)>=2022
+  },
+  {
+    id:'workout',tag:'02 / СПОРТ',title:'Музыка для тренировок',subtitle:'Бег, спортзал, кардио и максимальный заряд',
+    color:'#8f1838',cover:'./assets/station-workout.jpg?v=186',
+    pills:['Хип-хоп для тренировок','Бег','Спортзал','Кардио','Силовая','Отдых после тренировки'],
+    shelves:[
+      {id:'wo-popular',title:'Популярная музыка для тренировок',subtitle:'Плотный бас и энергия для каждого подхода'},
+      {id:'wo-running',title:'Бег и кардио',subtitle:'Ровный темп для утренних и ночных пробежек'}
+    ],
+    filter:t=>/qmiir|phonk|montagem|drift|xavier|bones|trap|sped|bass|rage|turbo/i.test(`${t.title} ${t.artist} ${t.album} ${t.style}`)
+  },
+  {
+    id:'hiphop',tag:'03 / ХИП-ХОП',title:'Хип-хоп',subtitle:'Андеграунд, клауд-рэп и тяжёлый 808',
+    color:'#2b6173',cover:'./assets/covers/bones/powder.jpg',
+    pills:['Клауд-рэп','Андеграунд','Dark Trap','Коллаборации','Классика 2013–2016'],
+    shelves:[
+      {id:'hh-top',title:'Хип-хоп и андеграунд',subtitle:'Культовые треки BONES, Xavier Wulf и Chris Travis'},
+      {id:'hh-collabs',title:'Громкие фиты и коллаборации',subtitle:'Совместные треки и гостевые куплеты'}
+    ],
+    filter:t=>/bones|xavier|chris|brevin|eliozie|sesh|rap|hip/i.test(`${t.artist} ${t.album} ${t.style}`)
+  },
+  {
+    id:'gaming',tag:'04 / ГЕЙМИНГ',title:'Для геймеров',subtitle:'Треки для каток, стримов и ночных сессий',
+    color:'#c81e5a',cover:'./assets/station-stream.jpg?v=186',
+    pills:['Для стрима','Киберспорт','Фонк для каток','Ночной фокус','Спидраны'],
+    shelves:[
+      {id:'gm-stream',title:'Топ для стримов и игр',subtitle:'Качающие инструменталы и фонк без просадок'},
+      {id:'gm-focus',title:'Глубокий фокус и ритм',subtitle:'Музыка на фон для долгих ночных каток'}
+    ],
+    filter:t=>/qmiir|gta|phonk|hdmi|ctrlaltdelete|sodium|cyber|drift|night|speed/i.test(`${t.title} ${t.artist} ${t.style}`)
+  },
+  {
+    id:'phonk-underground',tag:'05 / PHONK',title:'Фонк и андеграунд',subtitle:'Дрифт-фонк, бразильский фонк и тёмный звук',
+    color:'#5b21b6',cover:'./assets/stations/drift-phonk.jpg',
+    pills:['Дрифт-фонк','Бразильский фонк','Slowed + Reverb','Ночной драйв','Андеграунд'],
+    shelves:[
+      {id:'ph-drift',title:'Жёсткий дрифт-фонк',subtitle:'Тяжёлый бас и ночная трасса'},
+      {id:'ph-dark',title:'Тёмный андеграунд',subtitle:'Редкий мрачный звук и VHS-эстетика'}
+    ],
+    filter:t=>/qmiir|phonk|montagem|drift|dark|carcass|cadaver|banshee/i.test(`${t.title} ${t.artist} ${t.album} ${t.style}`)
+  },
+  {
+    id:'mood',tag:'06 / НАСТРОЕНИЕ',title:'Настроение',subtitle:'Ночной вайб, дождь за окном и спокойный ритм',
+    color:'#b81d66',cover:'./assets/station-vibe.jpg?v=186',
+    pills:['Для вайба','Ночной драйв','Дождь и город','Меланхолия','Спокойствие'],
+    shelves:[
+      {id:'md-vibe',title:'Атмосферный вайб',subtitle:'Тёплый лоу-фай и ночная лирика'},
+      {id:'md-chill',title:'Для отдыха и перезагрузки',subtitle:'Мягкий звук без лишнего шума'}
+    ],
+    filter:t=>/slowed|burden|inlovingmemory|withered|dream|rain|night|chill|smoke|acoustic/i.test(`${t.title} ${t.album} ${t.style}`)
+  },
+  {
+    id:'charts',tag:'07 / ЧАРТЫ',title:'Чарты',subtitle:'Самые прослушиваемые треки каталога StevsMedia',
+    color:'#6d4c9f',cover:'./assets/artists/qmiir-avatar.jpg',
+    pills:['Топ-50 StevsMedia','Вирусные хиты','Самые любимые','В тренде'],
+    shelves:[
+      {id:'ch-top',title:'Главные хиты чарта',subtitle:'Треки с максимальным числом прослушиваний'},
+      {id:'ch-viral',title:'Вирусные треки и ремиксы',subtitle:'Самые популярные версии и хиты'}
+    ],
+    filter:()=>true,
+    sort:(a,b)=>(Number(b.plays||0)-Number(a.plays||0))
+  },
+  {
+    id:'dance',tag:'08 / DANCE',title:'Dance и Электроника',subtitle:'Скоростные биты, фанк и ночные сеты',
+    color:'#256a82',cover:'./assets/stations/night-drive.jpg',
+    pills:['Фанк','Брейкбит','Электроника','Ночной сет','Спид-ап'],
+    shelves:[
+      {id:'dn-club',title:'Ночной танцпол',subtitle:'Ритмичные электронные и фанк-треки'},
+      {id:'dn-speed',title:'Высокий BPM',subtitle:'Максимальный темп и энергия'}
+    ],
+    filter:t=>/qmiir|montagem|funk|dance|sped|remix|bass|club|electro/i.test(`${t.title} ${t.artist} ${t.style}`)
+  },
+  {
+    id:'rock',tag:'09 / РОК',title:'Рок и Гранж',subtitle:'Гитары, перегруз и сырая энергия андеграунда',
+    color:'#0e6b4e',cover:'./assets/covers/bones/carcass.jpg',
+    pills:['Гранж','Гитарный андеграунд','Пост-панк','Акустика','Тёмный рок'],
+    shelves:[
+      {id:'rk-grunge',title:'Гитарный андеграунд',subtitle:'Сырые риффы и мрачный вокал'},
+      {id:'rk-acoustic',title:'Акустика и струны',subtitle:'Тихие гитарные композиции'}
+    ],
+    filter:t=>/burden|carcass|garbage|rotten|skinny|withered|rock|guitar|grunge/i.test(`${t.title} ${t.album} ${t.style}`)
+  },
+  {
+    id:'indie',tag:'10 / ИНДИ',title:'Инди и Лоу-фай',subtitle:'Камерное звучание, кассетный шум и мягкий бас',
+    color:'#c8232c',cover:'./assets/station-chill.jpg?v=186',
+    pills:['Лоу-фай','Кассетный звук','Для учёбы','Вечерний чилл','Атмосфера'],
+    shelves:[
+      {id:'in-lofi',title:'Лоу-фай и VHS-эстетика',subtitle:'Уютная кассетная атмосфера и мягкий ритм'},
+      {id:'in-study',title:'Для работы и фокуса',subtitle:'Спокойный фон без отвлечений'}
+    ],
+    filter:t=>/burden|inlovingmemory|americansweetheart|withered|jonespeak|remnants|deadboy|2013|2014|2015/i.test(`${t.album||''} ${t.title||''} ${t.year||''}`)
+  },
+  {
+    id:'recommendations',tag:'11 / ДЛЯ ТЕБЯ',title:'Рекомендации',subtitle:'Умные подборки на основе твоей медиатеки',
+    color:'#7c3f8a',cover:'./assets/weekly-discoveries-cover.jpg',
+    pills:['По интересам','Новые имена','Похожее на любимое','Весь каталог'],
+    shelves:[
+      {id:'rc-taste',title:'Подобрано под твой вкус',subtitle:'Подборки на базе прослушиваний и лайков'},
+      {id:'rc-all',title:'Классика каталога',subtitle:'Лучшие треки из всей коллекции StevsMedia'}
+    ],
+    filter:()=>true
+  },
+  {
+    id:'pop',tag:'12 / ПОП',title:'Поп и Мелодика',subtitle:'Запоминающиеся припевы и чистые мелодии',
+    color:'#38758f',cover:'./assets/covers/bones/caves.jpg',
+    pills:['Мелодичный хип-хоп','Новые хиты','Лёгкий вайб','Для дороги'],
+    shelves:[
+      {id:'pp-melodic',title:'Мелодичные хиты',subtitle:'Лёгкий и запоминающийся звук на каждый день'},
+      {id:'pp-road',title:'В дорогу',subtitle:'Идеальные треки для трассы и города'}
+    ],
+    filter:t=>/inlovingmemory|americansweetheart|caves|tiki|sonne|melod|love|heart|sky/i.test(`${t.title} ${t.album} ${t.style}`)
+  }
+];
+
+function buildGenreShelfPlaylists(cat,allPool){
+  let matched=allPool.filter(t=>!t.isAutoVersion&&cat.filter(t));
+  if(typeof cat.sort==='function')matched=[...matched].sort(cat.sort);
+  if(matched.length<20){
+    const seen=new Set(matched.map(t=>t.id));
+    for(const t of allPool){
+      if(!t.isAutoVersion&&!seen.has(t.id)){matched.push(t);seen.add(t.id);}
+      if(matched.length>=60)break;
+    }
+  }
+  const templates=[
+    {suffix:'hits',name:`${cat.title} · Главное`,sub:'Топовые треки подборки',offset:0},
+    {suffix:'drive',name:`${cat.pills[0]||cat.title}`,sub:`Ритм и атмосфера · ${cat.title}`,offset:8},
+    {suffix:'deep',name:`${cat.pills[1]||'Глубокий звук'}`,sub:'Отобранные треки без повторов',offset:16},
+    {suffix:'mix',name:`${cat.pills[2]||'Подборка StevsMedia'}`,sub:'Обновляемый микс категории',offset:24},
+    {suffix:'late',name:`${cat.pills[3]||'Ночной сет'}`,sub:'Лучшее для позднего вечера',offset:32},
+    {suffix:'essentials',name:`${cat.title} · Essentials`,sub:'Ключевые релизы и классика',offset:4}
+  ];
+  const usedCovers=new Set();
+  return templates.map((tpl,idx)=>{
+    const slice=matched.slice(tpl.offset,tpl.offset+25);
+    const list=slice.length>=8?slice:matched.slice(0,25);
+    const cov=list.find(t=>t.cover&&!usedCovers.has(t.cover))?.cover||cat.cover;
+    if(cov)usedCovers.add(cov);
+    return {
+      id:`genre-pl:${cat.id}:${tpl.suffix}`,
+      name:tpl.name,
+      subtitle:`${trackCountLabel(list.length)} · ${tpl.sub}`,
+      description:`${cat.title} — ${tpl.sub}`,
+      durationLabel:formatTotalDuration(list),
+      cover:cov,
+      banner:cat.cover,
+      art:idx%art.length,
+      trackIds:list.map(t=>t.id),
+      synthetic:true,
+      station:true
+    };
+  });
+}
+
+function buildGenrePlaylistById(rawId){
+  const parts=String(rawId||'').split(':');
+  if(parts.length<3||parts[0]!=='genre-pl')return null;
+  const cat=BROWSE_GENRE_HUBS.find(c=>c.id===parts[1]);
+  if(!cat)return null;
+  const allPool=allTracks();
+  return buildGenreShelfPlaylists(cat,allPool).find(p=>p.id===rawId)||null;
+}
+
 function renderBrowse(){
   const grid=$('#browseGrid'),results=$('#browseResults'),titleBox=$('#browsePageTitle');
   if(!grid||!results)return;
-  const allPool=[...allTracks(),...releaseVersionTracks];
-  const categories=[
-    {id:'teamsesh',tag:'01 / CLOUD RAP',title:'TeamSESH Classics',subtitle:'Культовые треки BONES и андеграунд',cover:'./assets/covers/bones/powder.jpg',filter:t=>/bones/i.test(`${t.artist}`)&&(Number(t.plays||0)>=18000000||/powder|skinny|garbage|rotten|paidprogramming/i.test(t.album||''))},
-    {id:'dark-trap',tag:'02 / DARK TRAP',title:'Dark Trap',subtitle:'Тяжёлый 808 и мрачная атмосфера',cover:'./assets/covers/bones/carcass.jpg',filter:t=>/dark|trap|carcass|cadaver|banshee|disgrace|unrendered/i.test(`${t.title} ${t.album} ${t.style}`)},
-    {id:'night-drive',tag:'03 / MOOD',title:'Ночной драйв',subtitle:'Тёмное стекло и ночные дороги',cover:'./assets/covers/bones/banshee.jpg',filter:t=>/night|drive|hdmi|ctrlaltdelete|oxygen|sodium|dirt|airplane/i.test(`${t.title} ${t.album} ${t.style}`)},
-    {id:'latest-era',tag:'04 / 2022–2025',title:'Новые альбомы',subtitle:'Свежие релизы последних лет',cover:'./assets/covers/bones/2millionblunts.jpg',filter:t=>Number(t.year||0)>=2022},
-    {id:'golden-era',tag:'05 / 2013–2016',title:'Ранний андеграунд',subtitle:'VHS-эстетика и классика 2013–2016',cover:'./assets/covers/bones/deadboy.jpg',filter:t=>Number(t.year||0)>0&&Number(t.year||0)<=2016},
-    {id:'collabs',tag:'06 / FEATURED',title:'Коллаборации',subtitle:'Совместные треки и фиты',cover:'./assets/covers/bones/caves.jpg',filter:t=>String(t.artist||'').includes(',')},
-    {id:'lo-fi-chill',tag:'07 / ATMOSPHERE',title:'Атмосфера и Лоу-фай',subtitle:'Спокойные гитарные и акустические треки',cover:'./assets/covers/bones/burden.jpg',filter:t=>/burden|inlovingmemory|americansweetheart|withered|jonespeak|remnants/i.test(`${t.album||''} ${t.title||''}`)},
-    {id:'all-catalog',tag:'08 / FULL',title:'Весь каталог',subtitle:'Все треки и релизы StevsMedia',cover:'./assets/artists/bones-avatar.jpg',filter:()=>true}
-  ];
+  const allPool=allTracks();
   grid.hidden=false;
   results.hidden=true;
   results.innerHTML='';
   if(titleBox)titleBox.hidden=false;
-  grid.innerHTML=categories.map(cat=>{
-    const count=allPool.filter(cat.filter).length;
-    return `<button type="button" class="vinyl-genre-card" data-browse-cat="${esc(cat.id)}">
+  grid.innerHTML=BROWSE_GENRE_HUBS.map(cat=>{
+    const count=Math.max(20,allPool.filter(t=>!t.isAutoVersion&&cat.filter(t)).length);
+    return `<button type="button" class="vinyl-genre-card" data-browse-cat="${esc(cat.id)}" style="--genre-accent:${cat.color}">
       <div class="vinyl-stage" aria-hidden="true">
         <span class="vinyl-disc"><i class="vinyl-label">SM</i></span>
-        <span class="vinyl-sleeve" style="background-image:url('${cat.cover}')"></span>
+        <span class="vinyl-sleeve" style="background-image:url('${esc(cat.cover)}')"></span>
       </div>
       <div class="vinyl-copy">
         <span class="vinyl-tag">${esc(cat.tag)}</span>
@@ -1121,23 +1284,111 @@ function renderBrowse(){
     </button>`;
   }).join('');
   $$('[data-browse-cat]',grid).forEach(btn=>btn.onclick=()=>{
-    const cat=categories.find(c=>c.id===btn.dataset.browseCat);
+    const cat=BROWSE_GENRE_HUBS.find(c=>c.id===btn.dataset.browseCat);
     if(!cat)return;
-    const tracks=allPool.filter(cat.filter);
-    grid.hidden=true;
-    if(titleBox)titleBox.hidden=true;
-    results.hidden=false;
-    results.innerHTML=`<div class="browse-cat-header"><button type="button" class="soft-button browse-back-btn" id="browseBackBtn">← Все жанры</button><div><p class="eyebrow">${esc(cat.tag)}</p><h2>${esc(cat.title)}</h2><p class="subtitle">${esc(cat.subtitle)} · ${trackCountLabel(tracks.length)}</p></div><div class="browse-cat-actions"><button type="button" class="control-button spotify-tb-icon offline-dl-btn" id="browseDownloadCat" title="Скачать подборку офлайн" aria-label="Скачать подборку офлайн">${downloadIconSvg}</button><span class="offline-progress-label" id="browseOfflineProgress" hidden></span><button type="button" class="large-play" id="browsePlayCat" aria-label="Слушать категорию">${playIconSvg}</button></div></div><div class="track-table-head"><span>#</span><span>Название</span><span>Альбом</span><span>Длительность</span><span></span></div><div class="browse-cat-rows">${tracks.map((t,i)=>row(t,i,{favoriteButton:true})).join('')}</div>`;
-    $('#browseBackBtn').onclick=()=>renderBrowse();
-    $('#browsePlayCat').onclick=()=>{if(tracks.length)playTrack(tracks[0].id,tracks);};
-    syncCollectionOfflineBtn($('#browseDownloadCat'),tracks);
-    $('#browseDownloadCat').onclick=()=>toggleCollectionOffline(tracks,$('#browseDownloadCat'),$('#browseOfflineProgress'));
-    $$('[data-play-track]',results).forEach(b=>b.onclick=()=>playOrToggle(b.dataset.playTrack,tracks));
-    $$('[data-add-track]',results).forEach(b=>b.onclick=()=>openAddTrackDialog(b.dataset.addTrack));
-    $$('[data-toggle-favorite]',results).forEach(b=>b.onclick=()=>{toggleFavoriteTrack(b.dataset.toggleFavorite);});
-    $$('[data-download-track]',results).forEach(b=>b.onclick=()=>downloadTrack(b.dataset.downloadTrack));
-    $$('[data-rights-track]',results).forEach(b=>b.onclick=()=>openRightsForTrack(b.dataset.rightsTrack));
+    openBrowseGenreHub(cat);
   });
+}
+
+function openBrowseGenreHub(cat,activePillIdx=-1){
+  const grid=$('#browseGrid'),results=$('#browseResults'),titleBox=$('#browsePageTitle');
+  if(!grid||!results||!cat)return;
+  const allPool=allTracks();
+  let tracks=allPool.filter(t=>!t.isAutoVersion&&cat.filter(t));
+  if(typeof cat.sort==='function')tracks=[...tracks].sort(cat.sort);
+  if(tracks.length<24){
+    const seen=new Set(tracks.map(t=>t.id));
+    for(const t of allPool){if(!t.isAutoVersion&&!seen.has(t.id)){tracks.push(t);seen.add(t.id);}if(tracks.length>=40)break;}
+  }
+  const shelfPlaylists=buildGenreShelfPlaylists(cat,allPool);
+  const pillLabel=activePillIdx>=0?cat.pills[activePillIdx]:'';
+  const shelfA=shelfPlaylists.slice(0,4);
+  const shelfB=shelfPlaylists.slice(2,6);
+  const shelfCardsHtml=list=>list.map(p=>`
+    <article class="quick-card genre-hub-card" data-card-id="${esc(p.id)}">
+      <button type="button" class="quick-card-open" data-open-genre-pl="${esc(p.id)}" aria-label="Открыть ${esc(p.name)}">
+        <span class="quick-art" style="background-image:url('${esc(p.cover)}');background-size:cover;background-position:center">
+          <span class="tile-brand">SM</span>
+        </span>
+        <b>${esc(p.name)}</b>
+        <small>${esc(p.subtitle)}</small>
+      </button>
+      <button type="button" class="quick-play" data-play-genre-pl="${esc(p.id)}" aria-label="Слушать ${esc(p.name)}">${playIconSvg}</button>
+    </article>`).join('');
+
+  grid.hidden=true;
+  if(titleBox)titleBox.hidden=true;
+  results.hidden=false;
+  results.innerHTML=`
+    <div class="genre-hub-shell" style="--hub-color:${cat.color}">
+      <section class="genre-hub-hero">
+        <div class="genre-hub-hero-bg" style="background-image:url('${esc(cat.cover)}')" aria-hidden="true"></div>
+        <div class="genre-hub-hero-top">
+          <button type="button" class="genre-hub-back" id="browseBackBtn">← Все категории</button>
+          <div class="genre-hub-hero-actions">
+            <button type="button" class="control-button spotify-tb-icon offline-dl-btn" id="browseDownloadCat" title="Скачать подборку офлайн" aria-label="Скачать подборку офлайн">${downloadIconSvg}</button>
+            <span class="offline-progress-label" id="browseOfflineProgress" hidden></span>
+            <button type="button" class="large-play" id="browsePlayCat" aria-label="Слушать категорию">${playIconSvg}</button>
+          </div>
+        </div>
+        <div class="genre-hub-hero-copy">
+          <span class="genre-hub-tag">${esc(cat.tag)}</span>
+          <h1>${esc(cat.title)}</h1>
+          <p>${esc(pillLabel?`${cat.subtitle} · Фильтр: ${pillLabel}`:cat.subtitle)}</p>
+        </div>
+      </section>
+
+      <div class="genre-hub-pills" role="tablist" aria-label="Подкатегории">
+        ${cat.pills.map((pill,i)=>`<button type="button" class="genre-hub-pill ${activePillIdx===i?'active':''}" data-hub-pill="${i}">${esc(pill)} <span>›</span></button>`).join('')}
+      </div>
+
+      <section class="genre-hub-shelf">
+        <div class="section-heading">
+          <h2>${esc(cat.shelves[0]?.title||cat.title)}</h2>
+        </div>
+        <div class="genre-hub-rail">${shelfCardsHtml(shelfA)}</div>
+      </section>
+
+      <section class="genre-hub-shelf">
+        <div class="section-heading">
+          <h2>${esc(cat.shelves[1]?.title||'Популярные подборки')}</h2>
+        </div>
+        <div class="genre-hub-rail">${shelfCardsHtml(shelfB)}</div>
+      </section>
+
+      <section class="genre-hub-tracks">
+        <div class="section-heading">
+          <h2>Популярные треки · ${esc(pillLabel||cat.title)}</h2>
+        </div>
+        <div class="track-table-head"><span>#</span><span>Название</span><span>Альбом</span><span>Длительность</span><span></span></div>
+        <div class="browse-cat-rows">${tracks.slice(0,25).map((t,i)=>row(t,i,{favoriteButton:true})).join('')}</div>
+      </section>
+    </div>`;
+
+  $('#browseBackBtn').onclick=()=>renderBrowse();
+  $('#browsePlayCat').onclick=()=>{if(tracks.length)playTrack(tracks[0].id,tracks);};
+  syncCollectionOfflineBtn($('#browseDownloadCat'),tracks.slice(0,25));
+  $('#browseDownloadCat').onclick=()=>toggleCollectionOffline(tracks.slice(0,25),$('#browseDownloadCat'),$('#browseOfflineProgress'));
+  results.querySelectorAll('[data-hub-pill]').forEach(pBtn=>pBtn.onclick=()=>{
+    const idx=Number(pBtn.dataset.hubPill);
+    openBrowseGenreHub(cat,activePillIdx===idx?-1:idx);
+  });
+  results.querySelectorAll('[data-open-genre-pl]').forEach(b=>b.onclick=()=>{
+    openPlaylistId=b.dataset.openGenrePl;
+    setPage('playlist');
+  });
+  results.querySelectorAll('[data-play-genre-pl]').forEach(b=>b.onclick=ev=>{
+    ev.stopPropagation();
+    const pl=buildGenrePlaylistById(b.dataset.playGenrePl);
+    const list=(pl?.trackIds||[]).map(trackById).filter(Boolean);
+    if(list.length)toggleContextPlayback(list,{playlistId:pl.id,contextKey:`playlist:${pl.id}`,sourceLabel:pl.name});
+  });
+  $$('[data-play-track]',results).forEach(b=>b.onclick=()=>playOrToggle(b.dataset.playTrack,tracks));
+  $$('[data-add-track]',results).forEach(b=>b.onclick=()=>openAddTrackDialog(b.dataset.addTrack));
+  $$('[data-toggle-favorite]',results).forEach(b=>b.onclick=()=>{toggleFavoriteTrack(b.dataset.toggleFavorite);});
+  $$('[data-download-track]',results).forEach(b=>b.onclick=()=>downloadTrack(b.dataset.downloadTrack));
+  $$('[data-rights-track]',results).forEach(b=>b.onclick=()=>openRightsForTrack(b.dataset.rightsTrack));
+  syncAllContextPlayButtons();
 }
 function renderQuickAccess(){const box=$('#quickAccessGrid');if(!box)return;const favorites=state.favorites.map(trackById).filter(Boolean);const favoriteCard=favorites.length?`<article class="quick-access-card favorite-access"><button class="quick-access-main" data-page="library"><span class="quick-access-cover favorite-access-cover">♥</span><span class="quick-access-copy"><b>Любимые треки</b><small>${favorites.length} сохранено</small></span></button><button class="quick-access-play" data-quick-favorites aria-label="Слушать любимые треки">▶</button></article>`:'';const weekly=buildWeeklyDiscoveriesPlaylist(),weeklyCover=weekly.cover||weekly.trackIds.map(trackById).find(Boolean)?.cover||'';const weeklyCard=isWeeklySaved()?`<article class="quick-access-card user-playlist-access"><button class="quick-access-main" data-open-user-playlist="${weeklyDiscoveriesId}"><span class="quick-access-cover" style="background-image:url('${esc(weeklyCover)}')">${weeklyCover?'':'✳'}</span><span class="quick-access-copy"><b>Открытия недели</b><small>${trackCountLabel(weekly.trackIds.length)}</small></span></button><button class="quick-access-play" data-play-user-playlist="${weeklyDiscoveriesId}" aria-label="Слушать Открытия недели">▶</button></article>`:'';const radar=buildReleaseRadarPlaylist(),radarCover=radar.cover||releaseRadarCover;const radarCard=isRadarSaved()?`<article class="quick-access-card user-playlist-access"><button class="quick-access-main" data-open-user-playlist="${releaseRadarId}"><span class="quick-access-cover" style="background-image:url('${esc(radarCover)}')"></span><span class="quick-access-copy"><b>Радар новинок</b><small>${trackCountLabel(radar.trackIds.length)}</small></span></button><button class="quick-access-play" data-play-user-playlist="${releaseRadarId}" aria-label="Слушать Радар новинок">▶</button></article>`:'';const playlistCards=state.playlists.map((playlist,index)=>{const tracks=(playlist.trackIds||[]).map(trackById).filter(Boolean),first=tracks[0],coverStyle=first?.cover?`background-image:url('${esc(first.cover)}')`:`background:radial-gradient(circle at 70% 20%,${art[index%art.length][1]},transparent 40%),linear-gradient(145deg,${art[index%art.length][0]},#111214)`;return `<article class="quick-access-card user-playlist-access"><button class="quick-access-main" data-open-user-playlist="${esc(playlist.id)}"><span class="quick-access-cover" style="${coverStyle}">${first?.cover?'':art[index%art.length][2]}</span><span class="quick-access-copy"><b>${esc(playlist.name)}</b><small>${trackCountLabel(tracks.length)}</small></span></button><button class="quick-access-play" data-play-user-playlist="${esc(playlist.id)}" aria-label="Слушать ${esc(playlist.name)}">▶</button></article>`;}).join('');box.innerHTML=favoriteCard+weeklyCard+radarCard+playlistCards;const favPageBtn=box.querySelector('[data-page="library"]');if(favPageBtn)favPageBtn.onclick=()=>setPage('library');const favPlayBtn=box.querySelector('[data-quick-favorites]');if(favPlayBtn)favPlayBtn.onclick=()=>{if(favorites.length)toggleContextPlayback(favorites,{contextKey:'favorites',sourceLabel:'Любимые треки'});else setPage('library');};box.querySelectorAll('[data-open-user-playlist]').forEach(button=>button.onclick=()=>{openPlaylistId=button.dataset.openUserPlaylist;setPage('playlist');});box.querySelectorAll('[data-play-user-playlist]').forEach(button=>button.onclick=()=>{const playlist=playlistById(button.dataset.playUserPlaylist),tracks=(playlist?.trackIds||[]).map(trackById).filter(t=>t&&!isTrackHidden(playlist.id,t.id));if(tracks.length)toggleContextPlayback(tracks,{playlistId:playlist.id,contextKey:`playlist:${playlist.id}`,sourceLabel:playlist.name});else{openPlaylistId=playlist?.id;setPage('playlist');}});syncAllContextPlayButtons();}
 function getGroupedHomeReleases(tracks=allTracks()){
@@ -1252,13 +1503,49 @@ function renderHomeArtists(){
 
 const HOME_VIBE_STATIONS=[
   {
-    id:'chill-vibes',
-    title:'Chill Vibes',
-    subtitle:'Спокойный звук на каждый день',
-    cover:'./assets/stations/chill-vibes.jpg',
-    glow:'rgba(212,216,228,0.38)',
-    artists:['BONES','Xavier Wulf','Chris Travis'],
-    keywords:['slowed','chill','cloud','rain','dream','night','smoke']
+    id:'stream',
+    title:'Для стрима',
+    subtitle:'Фоновый бит и драйв для эфиров',
+    cover:'./assets/station-stream.jpg?v=186',
+    glow:'rgba(168,85,247,0.44)',
+    artists:['QMIIR','BONES','eliozie'],
+    keywords:['hdmi','ctrlaltdelete','sodium','gta','phonk','cyber','night','drift','beat']
+  },
+  {
+    id:'running',
+    title:'Для бега',
+    subtitle:'Темп и энергия для пробежек',
+    cover:'./assets/station-running.jpg?v=186',
+    glow:'rgba(56,189,248,0.42)',
+    artists:['QMIIR','Xavier Wulf','Chris Travis'],
+    keywords:['speed','turbo','run','fast','drift','montagem','brasil','sped','energy','road']
+  },
+  {
+    id:'vibe',
+    title:'Для вайба',
+    subtitle:'Ночной звук и атмосферный бит',
+    cover:'./assets/station-vibe.jpg?v=186',
+    glow:'rgba(192,132,252,0.42)',
+    artists:['BONES','Chris Travis','Brevin Kim'],
+    keywords:['night','rain','vibe','dream','cloud','slowed','smoke','city','neon']
+  },
+  {
+    id:'workout',
+    title:'Для тренировок',
+    subtitle:'Мощный бас и максимум фокуса',
+    cover:'./assets/station-workout.jpg?v=186',
+    glow:'rgba(225,29,72,0.46)',
+    artists:['QMIIR','Xavier Wulf','BONES'],
+    keywords:['phonk','hard','dark','trap','bass','rage','montagem','carcass','cadaver','heavy']
+  },
+  {
+    id:'chill',
+    title:'Для отдыха',
+    subtitle:'Спокойная атмосфера и перезагрузка',
+    cover:'./assets/station-chill.jpg?v=186',
+    glow:'rgba(148,163,184,0.38)',
+    artists:['BONES','Brevin Kim','eliozie'],
+    keywords:['chill','burden','withered','acoustic','inlovingmemory','remnants','forest','calm','soft']
   },
   {
     id:'night-drive',
@@ -1286,42 +1573,6 @@ const HOME_VIBE_STATIONS=[
     glow:'rgba(148,163,184,0.36)',
     artists:['eliozie','Brevin Kim','BONES'],
     keywords:['sesh','broken','dead','error','crt','basement']
-  },
-  {
-    id:'dark-cloud',
-    title:'Dark Cloud',
-    subtitle:'Мрачная атмосфера и глубокий звук',
-    cover:'./assets/stations/dark-cloud.jpg',
-    glow:'rgba(148,163,184,0.36)',
-    artists:['BONES','Xavier Wulf'],
-    keywords:['dark','grave','shadow','skull','forest','ash','storm']
-  },
-  {
-    id:'bones-radio',
-    title:'BONES: радио',
-    subtitle:'Xavier Wulf, Chris Travis, eliozie и другие',
-    cover:'./assets/artists/bones-avatar.jpg',
-    glow:'rgba(226,232,240,0.34)',
-    artists:['BONES','Xavier Wulf','Chris Travis'],
-    keywords:['sesh','deadboy','bones','skinny','powder']
-  },
-  {
-    id:'qmiir-radio',
-    title:'QMIIR: радио',
-    subtitle:'Phonk, дрифт-бит и ночные ремиксы',
-    cover:'./assets/artists/qmiir-avatar.jpg',
-    glow:'rgba(56,189,248,0.4)',
-    artists:['QMIIR'],
-    keywords:['tiki','phonk','slowed','sped','remix']
-  },
-  {
-    id:'sesh-classics',
-    title:'VHS Classics',
-    subtitle:'Культовые треки 2014–2018 годов',
-    cover:'./assets/stations/underground.jpg',
-    glow:'rgba(148,163,184,0.36)',
-    artists:['BONES','Xavier Wulf','Chris Travis'],
-    keywords:['2014','2015','2016','2017','2018','vhs','tape']
   }
 ];
 
@@ -1340,12 +1591,13 @@ function toggleStationSaved(stationPlaylist){
 
 function getVibeStationTracks(station){
   const list=allTracks();
+  const targetCount=50;
   const ranked=[...list].sort((a,b)=>{
     const scoreTrack=tr=>{
       const hay=`${tr.title||''} ${tr.artist||''} ${tr.album||''} ${tr.style||''} ${tr.year||''}`.toLowerCase();
-      let s=0;
-      station.artists.forEach((ar,idx)=>{if(String(tr.artist||'').toLowerCase().includes(ar.toLowerCase()))s+=40-idx*8;});
-      station.keywords.forEach(kw=>{if(hay.includes(kw))s+=16;});
+      let s=weeklySeedHash(`st::${station.id}::${tr.id}`)*12;
+      station.artists.forEach((ar,idx)=>{if(String(tr.artist||'').toLowerCase().includes(ar.toLowerCase()))s+=36-idx*7;});
+      station.keywords.forEach(kw=>{if(hay.includes(kw))s+=18;});
       return s;
     };
     return (scoreTrack(b)-scoreTrack(a))||((b.plays||0)-(a.plays||0));
@@ -1359,9 +1611,18 @@ function getVibeStationTracks(station){
     if(seenBase.has(key))continue;
     seenBase.add(key);
     deduped.push(tr);
-    if(deduped.length>=28)break;
+    if(deduped.length>=targetCount)break;
   }
-  return deduped.length>=12?deduped:ranked.slice(0,28);
+  if(deduped.length<targetCount){
+    const pickedIds=new Set(deduped.map(t=>t.id));
+    for(const tr of ranked){
+      if(pickedIds.has(tr.id))continue;
+      pickedIds.add(tr.id);
+      deduped.push(tr);
+      if(deduped.length>=targetCount)break;
+    }
+  }
+  return deduped.slice(0,targetCount);
 }
 
 function buildVibeStationPlaylist(rawId){
@@ -1442,65 +1703,14 @@ function renderHomeStations(){
   syncAllContextPlayButtons();
 }
 
-function buildDailyMixPlaylists(){
-  const pool=allTracks();
-  const defs=[
-    {id:'mix:daily-1',num:1,accent:'#22d3ee',artists:['BONES','Xavier Wulf'],fallback:'BONES, Xavier Wulf и не только'},
-    {id:'mix:daily-2',num:2,accent:'#facc15',artists:['QMIIR'],fallback:'QMIIR, Drift Phonk и не только'},
-    {id:'mix:daily-3',num:3,accent:'#fb7185',artists:['Chris Travis','Brevin Kim'],fallback:'Chris Travis, Brevin Kim и не только'},
-    {id:'mix:daily-4',num:4,accent:'#f472b6',artists:['eliozie','BONES'],fallback:'eliozie, BONES и не только'}
-  ];
-  const usedCovers=new Set();
-  return defs.map((d,idx)=>{
-    const matched=pool.filter(t=>!t.isAutoVersion&&d.artists.some(a=>String(t.artist||'').toLowerCase().includes(a.toLowerCase())));
-    const list=(matched.length>=8?matched:pool.filter(t=>!t.isAutoVersion).slice(idx*18,idx*18+24)).slice(0,24);
-    const artistList=[...new Set(list.map(t=>String(t.artist||'').split(/,\s*/)[0].trim()).filter(Boolean))].slice(0,3);
-    const sub=artistList.length?`${artistList.join(', ')} и не только`:d.fallback;
-    const pickedCover=list.find(t=>t.cover&&!usedCovers.has(t.cover))?.cover||list.find(t=>t.cover)?.cover||weeklyDiscoveriesCover;
-    if(pickedCover)usedCovers.add(pickedCover);
-    return {
-      id:d.id,
-      name:`Микс дня #${d.num}`,
-      subtitle:sub,
-      description:`Ежедневный персональный микс · ${sub}`,
-      durationLabel:formatTotalDuration(list),
-      cover:pickedCover,
-      banner:pickedCover,
-      mixAccent:d.accent,
-      mixBadge:`Микс дня #${d.num}`,
-      art:idx%art.length,
-      trackIds:list.map(t=>t.id),
-      curated:true,
-      synthetic:true
-    };
-  }).filter(p=>p.trackIds.length>0);
-}
-
 function getMadeForYouPlaylists(){
-  const favTracks=state.favorites.map(trackById).filter(Boolean);
   const weekly=buildWeeklyDiscoveriesPlaylist();
   const radar=buildReleaseRadarPlaylist();
-  const cards=[];
-  if(favTracks.length>0){
-    cards.push({
-      id:'for-you-favorites',
-      name:'Любимые треки',
-      subtitle:`${trackCountLabel(favTracks.length)} · твоя коллекция`,
-      favoriteCard:true,
-      trackIds:favTracks.map(t=>t.id)
-    });
-  }
-  cards.push(weekly);
-  cards.push(radar);
+  const cards=[weekly,radar];
   const tgDls=isTelegramAccountLinked()&&isTelegramSaved()?getTelegramDownloads():[];
   if(tgDls.length>0){
     cards.push({...buildTelegramDownloadsPlaylist(),synthetic:true});
   }
-  cards.push(...buildDailyMixPlaylists());
-  ['curated:night','curated:classic','curated:collabs','curated:top-year'].forEach(cid=>{
-    const pl=buildCuratedMixPlaylist(cid);
-    if(pl&&pl.trackIds?.length)cards.push(pl);
-  });
   return cards;
 }
 
@@ -1565,7 +1775,7 @@ function renderSectionGridPage(){
       <section class="section-grid-page">
         <header class="section-grid-head">
           <h1>${esc(title)}</h1>
-          <p class="subtitle">Все персональные плейлисты, миксы дня и автоплейлисты</p>
+          <p class="subtitle">Твои персональные плейлисты</p>
         </header>
         <div class="section-grid-cards" id="sectionCardsGrid">${renderPlaylistCardsMarkup(cards)}</div>
       </section>`;
@@ -2265,40 +2475,22 @@ function getHiddenTracks(){try{const value=JSON.parse(localStorage.getItem(hidde
 function isTrackHidden(playlistId,trackId){return Boolean(getHiddenTracks()[playlistId]?.includes(trackId));}
 function formatTotalDuration(tracks){const totalSec=tracks.reduce((sum,t)=>sum+(Number(t?.duration)||0),0),totalMin=Math.max(1,Math.round(totalSec/60)),hrs=Math.floor(totalMin/60),mins=totalMin%60;return hrs>0?`${hrs} ч. ${mins} мин.`:`${mins} мин.`;}
 const weeklyStatePrefix='stevsmedia-weekly-state-v2::';
-function getUsWeeklyClock(now=new Date()){
-  try{
-    const fmt=new Intl.DateTimeFormat('en-US',{
-      timeZone:'America/New_York',
-      year:'numeric',month:'2-digit',day:'2-digit',
-      weekday:'short',hour:'2-digit',minute:'2-digit',second:'2-digit',
-      hour12:false
-    });
-    const parts={};
-    fmt.formatToParts(now).forEach(p=>{if(p.type!=='literal')parts[p.type]=p.value;});
-    const y=Number(parts.year)||now.getUTCFullYear();
-    const m=Number(parts.month)||(now.getUTCMonth()+1);
-    const d=Number(parts.day)||now.getUTCDate();
-    const h=(Number(parts.hour)||0)%24;
-    const min=Number(parts.minute)||0;
-    const wdMap={Mon:0,Tue:1,Wed:2,Thu:3,Fri:4,Sat:5,Sun:6};
-    const daysSinceMonday=wdMap[parts.weekday]??((now.getUTCDay()+6)%7);
-    const mondayUtc=new Date(Date.UTC(y,m-1,d-daysSinceMonday));
-    const weekKey=`${mondayUtc.getUTCFullYear()}-${String(mondayUtc.getUTCMonth()+1).padStart(2,'0')}-${String(mondayUtc.getUTCDate()).padStart(2,'0')}`;
-    const totalMinutesInWeek=7*24*60;
-    const elapsedMinutes=daysSinceMonday*24*60+h*60+min;
-    const remMinutes=Math.max(1,totalMinutesInWeek-elapsedMinutes);
-    const remDays=Math.floor(remMinutes/(24*60));
-    const remHours=Math.floor((remMinutes%(24*60))/60);
-    const remMins=remMinutes%60;
-    const countdown=remDays>0?`${remDays} дн. ${remHours} ч.`:remHours>0?`${remHours} ч. ${remMins} мин.`:`${remMins} мин.`;
-    return {weekKey,countdown,label:`Обновление: пн 00:00 (США · ET) · через ${countdown}`};
-  }catch{
-    const utcDay=(now.getUTCDay()+6)%7;
-    const mon=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()-utcDay));
-    const weekKey=`${mon.getUTCFullYear()}-${String(mon.getUTCMonth()+1).padStart(2,'0')}-${String(mon.getUTCDate()).padStart(2,'0')}`;
-    return {weekKey,countdown:'',label:'Обновление: пн 00:00 (США · ET)'};
-  }
+function getLocalWeeklyClock(now=new Date()){
+  const y=now.getFullYear(),m=now.getMonth(),d=now.getDate(),h=now.getHours(),min=now.getMinutes();
+  // Monday = 1 in JS getDay() (Sun=0..Sat=6). Days elapsed since local Monday 00:00:
+  const daysSinceMonday=(now.getDay()+6)%7;
+  const mon=new Date(y,m,d-daysSinceMonday);
+  const weekKey=`${mon.getFullYear()}-${String(mon.getMonth()+1).padStart(2,'0')}-${String(mon.getDate()).padStart(2,'0')}`;
+  const totalMinutesInWeek=7*24*60;
+  const elapsedMinutes=daysSinceMonday*24*60+h*60+min;
+  const remMinutes=Math.max(1,totalMinutesInWeek-elapsedMinutes);
+  const remDays=Math.floor(remMinutes/(24*60));
+  const remHours=Math.floor((remMinutes%(24*60))/60);
+  const remMins=remMinutes%60;
+  const countdown=remDays>0?`${remDays} дн. ${remHours} ч.`:remHours>0?`${remHours} ч. ${remMins} мин.`:`${remMins} мин.`;
+  return {weekKey,countdown,label:`Обновление: каждый пн в 00:00 · через ${countdown}`};
 }
+const getUsWeeklyClock=getLocalWeeklyClock;
 function getWeeklyUserKey(){
   const prof=window.stevsAccountApi?.getProfile?.();
   const raw=cloudUser?.id||cloudUser?.email||prof?.id||prof?.email||'guest';
@@ -2350,8 +2542,14 @@ function collectUserTasteProfile(){
     if(item?.type==='artist'&&item.id)bump(artistWeights,item.id,2.5);
     else if(item?.type==='track'&&item.id)ingestTrack(trackById(item.id),1.8);
   });
+  let importedTaste=null;
+  try{importedTaste=JSON.parse(localStorage.getItem('stevsmedia-imported-taste-v1')||'null');}catch{}
+  if(importedTaste){
+    (importedTaste.artists||[]).forEach(a=>bump(artistWeights,a,6.5));
+    (importedTaste.genres||[]).forEach(g=>bump(styleWeights,g,4.0));
+  }
   const avgYear=years.length?years.reduce((s,y)=>s+y,0)/years.length:0;
-  const hasInterests=favIds.length>0||recentIds.length>0||followed.size>0||plTrackIds.length>0||searchHist.length>0;
+  const hasInterests=favIds.length>0||recentIds.length>0||followed.size>0||plTrackIds.length>0||searchHist.length>0||Boolean(importedTaste?.artists?.length);
   return {hasInterests,artistWeights,styleWeights,albumWeights,avgYear,favSet:new Set(favIds),recentTopSet:new Set(recentIds.slice(0,6)),excluded};
 }
 let lastKnownWeeklyKey=getUsWeeklyClock().weekKey;
@@ -2472,12 +2670,12 @@ function buildWeeklyDiscoveriesPlaylist(){
     ? 'Выбери интерес — и мы соберём подборку'
     : data.exhausted
       ? 'Все треки каталога открыты · ждём новинки'
-      : `${trackCountLabel(tracks.length)} · без повторов · пн 00:00 США`;
+      : `${trackCountLabel(tracks.length)} · без повторов · пн 00:00`;
   return {
     id:weeklyDiscoveriesId,
     name:'Открытия недели',
     subtitle,
-    description:'Твоя персональная подборка по интересам без единого повтора. Обнуляется и собирается заново каждый понедельник в 00:00 по времени США (ET).',
+    description:'Твоя персональная подборка по интересам без единого повтора. Обновляется каждый понедельник в 00:00 по твоему местному времени.',
     durationLabel:dur,
     resetLabel:data.clock.label,
     needsInterests:data.needsInterests,
@@ -2503,7 +2701,7 @@ function getRadarWeeklyClock(now=new Date()){
   const remHours=Math.floor((remMinutes%(24*60))/60);
   const remMins=remMinutes%60;
   const countdown=remDays>0?`${remDays} дн. ${remHours} ч.`:remHours>0?`${remHours} ч. ${remMins} мин.`:`${remMins} мин.`;
-  return {weekKey,countdown,label:`Обновление: каждую среду · через ${countdown}`};
+  return {weekKey,countdown,label:`Обновление: каждую ср в 00:00 · через ${countdown}`};
 }
 function loadRadarUserState(userKey=getWeeklyUserKey()){
   try{
@@ -2543,8 +2741,8 @@ function getReleaseRadarData(){
     else if(yr>=2025)score+=3.6;
     else if(yr>=2023)score+=2.0;
     const artists=String(t.artist||'').split(/,\s*/).map(a=>a.trim().toLowerCase());
-    for(const a of artists)score+=(taste.artistWeights.get(a)||0)*0.9;
-    if(t.style)String(t.style).split(/[;,/|]/).forEach(s=>{score+=(taste.styleWeights.get(s.trim().toLowerCase())||0)*0.6;});
+    for(const a of artists)score+=(taste.artistWeights.get(a)||0)*1.45;
+    if(t.style)String(t.style).split(/[;,/|]/).forEach(s=>{score+=(taste.styleWeights.get(s.trim().toLowerCase())||0)*1.1;});
     if(!weeklyActiveSet.has(t.id))score+=2.2;
     if(!taste.favSet.has(t.id))score+=1.8;
     if(!taste.recentTopSet.has(t.id))score+=1.4;
@@ -2591,12 +2789,12 @@ function buildReleaseRadarPlaylist(){
   const dur=tracks.length?formatTotalDuration(tracks):'0 мин.';
   const subtitle=data.exhausted
     ? 'Все треки каталога уже были в Радаре · ждём новинки'
-    : `${trackCountLabel(tracks.length)} · без повторов · каждую среду`;
+    : `${trackCountLabel(tracks.length)} · без повторов · ср 00:00`;
   return {
     id:releaseRadarId,
     name:'Радар новинок',
     subtitle,
-    description:'Свежая музыка от любимых исполнителей и новые релизы специально для тебя. 20 треков без единого повтора — обновляется каждую среду в 00:00.',
+    description:'Свежая музыка под твои интересы без единого повтора. 20 треков обновляются каждую среду в 00:00 по твоему местному времени.',
     durationLabel:dur,
     resetLabel:data.clock.label,
     exhausted:data.exhausted,
@@ -2755,7 +2953,7 @@ function renderPlaylistNav(){
  $$('.library-view-options [data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===libraryView));
  syncAllContextPlayButtons();
 }
-function playlistById(id){if(id===weeklyDiscoveriesId)return buildWeeklyDiscoveriesPlaylist();if(id===releaseRadarId)return buildReleaseRadarPlaylist();if(id===telegramDownloadsId)return buildTelegramDownloadsPlaylist();if(typeof id==='string'&&id.startsWith('station:'))return buildVibeStationPlaylist(id);if(typeof id==='string'&&id.startsWith('mix:'))return buildDailyMixPlaylists().find(m=>m.id===id)||null;if(typeof id==='string'&&id.startsWith('curated:'))return buildCuratedMixPlaylist(id);const found=[...state.playlists,...authorPlaylists].find(p=>p.id===id);if(found)return found;if(openPlaylistSnapshot?.id===id)return openPlaylistSnapshot;return null;}
+function playlistById(id){if(id===weeklyDiscoveriesId)return buildWeeklyDiscoveriesPlaylist();if(id===releaseRadarId)return buildReleaseRadarPlaylist();if(id===telegramDownloadsId)return buildTelegramDownloadsPlaylist();if(typeof id==='string'&&id.startsWith('station:'))return buildVibeStationPlaylist(id);if(typeof id==='string'&&id.startsWith('genre-pl:'))return buildGenrePlaylistById(id);if(typeof id==='string'&&id.startsWith('curated:'))return buildCuratedMixPlaylist(id);const found=[...state.playlists,...authorPlaylists].find(p=>p.id===id);if(found)return found;if(openPlaylistSnapshot?.id===id)return openPlaylistSnapshot;return null;}
 function formatAddedDateLabel(iso,index=0){
  if(iso){
   const diffDays=Math.max(0,Math.floor((Date.now()-new Date(iso).getTime())/86400000));
@@ -3671,7 +3869,7 @@ function renderHomeNewYearBanner(){
   const titleEl=$('#homeNyBannerTitle');
   const subEl=$('#homeNyBannerSub');
   const kickerEl=$('#homeNyBannerKicker');
-  if(kickerEl)kickerEl.textContent=`1 — 31 ДЕКАБРЯ · ИТОГИ ${year}`;
+  if(kickerEl)kickerEl.textContent=`ИТОГИ ${year} · STEVSMEDIA`;
   if(titleEl)titleEl.textContent='Итоги Нового года';
   if(subEl){
     const parts=[];
@@ -3700,7 +3898,7 @@ function renderHomeYearRecapHub(){
     <div class="recap-hub-tiles">
       <button type="button" class="recap-hub-tile is-featured" id="hubOpenRecapStory">
         <span class="recap-hub-tile-art recap-hub-art-aurora" aria-hidden="true"><span>${year}</span></span>
-        <span class="recap-hub-tile-label"><b>Твои итоги года</b><small>1 — 31 декабря</small></span>
+        <span class="recap-hub-tile-label"><b>Твои итоги года</b><small>Персональная подборка</small></span>
       </button>
       <button type="button" class="recap-hub-tile" data-hub-open="playlist:curated:top-year">
         <span class="recap-hub-tile-art" style="background-image:url('${esc(topArtImg)}')"></span>
@@ -3723,7 +3921,7 @@ function renderHomeYearRecapHub(){
     <div class="recap-hub-hero" id="hubLaunchHero" role="button" tabindex="0" aria-label="Открыть Итоги ${year}">
       <div class="recap-hub-hero-bg" aria-hidden="true"></div>
       <div class="recap-hub-hero-content">
-        <span class="recap-hub-kicker">STEVSMEDIA · ИТОГИ НОВОГО ГОДА · 1 — 31 ДЕКАБРЯ</span>
+        <span class="recap-hub-kicker">STEVSMEDIA · ИТОГИ НОВОГО ГОДА</span>
         <h2>ЭТО ТВОЙ ${year}</h2>
         <p>Вспомни, как звучал твой год${stats&&!stats.isEmpty?` · ${stats.totalMinutes} мин прослушивания · Артист #1: ${esc(topArtistName)}`:''}</p>
         <button type="button" class="recap-hub-cta" id="hubLaunchRecapBtn">Поехали!</button>
@@ -3867,7 +4065,7 @@ $('#librarySortButton').onclick=e=>{
  }
 };
 $('#librarySortMenu').querySelectorAll('[data-sort]').forEach(b=>b.onclick=()=>{librarySort=b.dataset.sort;renderPlaylistNav();closeLibrarySortMenu();});
-$('#librarySortMenu').querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{libraryView=b.dataset.view;renderPlaylistNav();requestAnimationFrame(positionLibrarySortMenu);});
+$('#librarySortMenu').querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{libraryView=b.dataset.view;try{localStorage.setItem('stevsmedia-library-view-v1',libraryView);}catch{}renderPlaylistNav();requestAnimationFrame(positionLibrarySortMenu);});
 document.addEventListener('click',e=>{if(!e.target.closest('#librarySortMenu')&&!e.target.closest('#librarySortButton'))closeLibrarySortMenu();});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeLibrarySortMenu();});
 window.addEventListener('resize',positionLibrarySortMenu);
