@@ -1,4 +1,4 @@
-const CACHE = 'stevsmedia-shell-v188';
+const CACHE = 'stevsmedia-shell-v189';
 const FILES = [
   './',
   './index.html',
@@ -14,6 +14,10 @@ const FILES = [
   './account-settings.js',
   './manifest.webmanifest',
   './icon.svg',
+  './assets/app-icon-dark.png',
+  './assets/app-icon-light.png',
+  './assets/apple-touch-icon.png',
+  './assets/apple-touch-icon-light.png',
   './assets/sm-logo.svg',
   './assets/stevsmedia-hero.png',
   './assets/weekly-discoveries-cover.jpg',

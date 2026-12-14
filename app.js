@@ -2670,14 +2670,14 @@ function buildWeeklyDiscoveriesPlaylist(){
     ? 'Выбери интерес — и мы соберём подборку'
     : data.exhausted
       ? 'Все треки каталога открыты · ждём новинки'
-      : `${trackCountLabel(tracks.length)} · без повторов · пн 00:00`;
+      : `Плейлист · ${trackCountLabel(tracks.length)}`;
   return {
     id:weeklyDiscoveriesId,
     name:'Открытия недели',
     subtitle,
-    description:'Твоя персональная подборка по интересам без единого повтора. Обновляется каждый понедельник в 00:00 по твоему местному времени.',
+    description:'Твоя еженедельная подборка свежей музыки и неожиданных открытий специально для тебя. Обновляется каждый понедельник.',
     durationLabel:dur,
-    resetLabel:data.clock.label,
+    resetLabel:'',
     needsInterests:data.needsInterests,
     exhausted:data.exhausted,
     seenCount:data.seenCount,
@@ -2789,14 +2789,14 @@ function buildReleaseRadarPlaylist(){
   const dur=tracks.length?formatTotalDuration(tracks):'0 мин.';
   const subtitle=data.exhausted
     ? 'Все треки каталога уже были в Радаре · ждём новинки'
-    : `${trackCountLabel(tracks.length)} · без повторов · ср 00:00`;
+    : `Плейлист · ${trackCountLabel(tracks.length)}`;
   return {
     id:releaseRadarId,
     name:'Радар новинок',
     subtitle,
-    description:'Свежая музыка под твои интересы без единого повтора. 20 треков обновляются каждую среду в 00:00 по твоему местному времени.',
+    description:'Свежая музыка от любимых исполнителей и новые треки специально для тебя. Обновляется каждую среду.',
     durationLabel:dur,
-    resetLabel:data.clock.label,
+    resetLabel:'',
     exhausted:data.exhausted,
     seenCount:data.seenCount,
     cover:releaseRadarCover,
@@ -2989,11 +2989,11 @@ function renderPlaylistDetail(){
  const checkCircleSvg='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5 10 17l8.5-9.5"></path></svg>';
  const plusCircleSvg='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"></path></svg>';
  const userName=cloudUser?.user_metadata?.username||cloudUser?.user_metadata?.display_name||cloudUser?.user_metadata?.name||cloudUser?.email?.split('@')[0]||'StevsMedia';
- const totalDur=p.durationLabel||formatTotalDuration(tracks);
+ const totalDur=formatDetailedDuration(tracks);
  const bannerArtUrl=isRadar?releaseRadarBanner:isWeekly?weeklyDiscoveriesCover:isTgPl?telegramPlaylistCover:(p.banner||displayCover);
- const bannerBadgeText=isStation?'СТАНЦИЯ · АВТОПОДБОРКА':isTgPl?'АВТОПЛЕЙЛИСТ · TELEGRAM':'ОТКРЫТЫЙ ПЛЕЙЛИСТ · ПЕРСОНАЛЬНО';
+ const bannerBadgeText=isStation?'СТАНЦИЯ · ДЛЯ ТЕБЯ':isTgPl?'ПЛЕЙЛИСТ · TELEGRAM':'ОТКРЫТЫЙ ПЛЕЙЛИСТ';
  const heroHtml=isEditorialBanner
-  ? `<section class="playlist-hero weekly-banner-hero ${isRadar?'radar-banner-hero':''} ${isTgPl?'tg-banner-hero':''} ${isStation?'station-banner-hero':''}" style="--weekly-hero-art:url('${esc(bannerArtUrl)}')"><div class="weekly-banner-art ${isRadar?'radar-hero-art':''}" aria-hidden="true"></div><div class="weekly-banner-grid" aria-hidden="true"></div><div class="playlist-info weekly-banner-info"><span class="playlist-type">${bannerBadgeText}</span><h1>${esc(p.name)}</h1><p class="weekly-banner-desc">${esc(p.description||'Свежая музыка и персональные рекомендации.')}</p><p class="weekly-banner-byline"><span class="weekly-sm-badge"><img src="./assets/sm-logo.svg" alt="SM"></span><span>Только для тебя, <b>${esc(userName)}</b> · ${trackCountLabel(tracks.length)}${tracks.length?`, ${esc(totalDur)}`:''}</span></p>${p.resetLabel?`<div class="weekly-reset-badge"><i aria-hidden="true"></i><span>${esc(p.resetLabel)}</span></div>`:''}</div></section>`
+  ? `<section class="playlist-hero weekly-banner-hero ${isRadar?'radar-banner-hero':''} ${isTgPl?'tg-banner-hero':''} ${isStation?'station-banner-hero':''}" style="--weekly-hero-art:url('${esc(bannerArtUrl)}')"><div class="weekly-banner-art ${isRadar?'radar-hero-art':''}" aria-hidden="true"></div><div class="weekly-banner-grid" aria-hidden="true"></div><div class="playlist-info weekly-banner-info"><span class="playlist-type">${bannerBadgeText}</span><h1>${esc(p.name)}</h1><p class="weekly-banner-desc">${esc(p.description||'Свежая музыка от любимых исполнителей и новые треки специально для тебя.')}</p><p class="weekly-banner-byline"><span class="weekly-sm-badge"><img src="./assets/app-icon-dark.png" alt="SM"></span><span>Только для тебя, <b>${esc(userName)}</b> • ${trackCountLabel(tracks.length)}${tracks.length?`, ${esc(totalDur)}`:''}</span></p></div></section>`
   : `<section class="playlist-hero"><div class="playlist-cover" style="${coverStyle}">${displayCover?'':`<span>${art[idx%art.length][2]}</span>`}<small>STEVSMEDIA</small></div><div class="playlist-info"><span class="playlist-type">${isFolder?'ПАПКА':p.curated?'ПОДБОРКА STEVSMEDIA':'ПЛЕЙЛИСТ'}</span><h1>${esc(p.name)}</h1><p><b>StevsMedia</b><span> · </span>${esc(p.subtitle||trackCountLabel(tracks.length))}</p>${p.description?`<p class="playlist-curated-desc">${esc(p.description)}</p>`:''}</div></section>`;
  const emptyBodyHtml=isRadar
   ? `<div class="weekly-onboarding-empty"><h3>Ты уже открыл все новинки без повторов</h3><p>Все доступные треки уже побывали в твоём «Радаре новинок» (${p.seenCount||0}). Как только выйдут новые релизы, они автоматически появятся здесь в следующую среду в 00:00.</p><div class="weekly-onboarding-actions"><button type="button" class="play-cta" id="weeklyExploreBrowse">Обзор каталога</button></div></div>`
@@ -3046,6 +3046,7 @@ function renderPlaylistDetail(){
 }
 
 function formatTime(s){if(!Number.isFinite(s))return '0:00';return `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;}
+function formatDetailedDuration(list){const totalSec=Math.max(0,Math.round((list||[]).reduce((sum,t)=>sum+(Number(t?.duration)||120),0)));const hrs=Math.floor(totalSec/3600),mins=Math.floor((totalSec%3600)/60),secs=totalSec%60;if(hrs>0)return `${hrs} ч. ${mins} мин.`;return secs>0?`${mins} мин. ${secs} сек.`:`${mins} мин.`;}
 function trackCountLabel(n){const last=n%10,lastTwo=n%100;const word=last===1&&lastTwo!==11?'трек':last>=2&&last<=4&&(lastTwo<12||lastTwo>14)?'трека':'треков';return `${n} ${word}`;}
 function resolveCurrentContextTitle(t){
   if(typeof queueSourceLabel==='string'&&queueSourceLabel.trim())return queueSourceLabel.trim();
@@ -3095,8 +3096,8 @@ function showUpdates(tab='platform'){
   $$('[data-update-tab]').forEach(b=>b.classList.toggle('selected',b.dataset.updateTab===tab));
   content.innerHTML=tab==='platform'
     ? `<article class="update-card update-card-featured">
-        <span>ВЕРСИЯ 1.7.0 · GMAIL-КОДЫ, СТАНЦИИ И ОФЛАЙН</span>
-        <b>StevsMedia v1.7.0 — Gmail-вход через Resend, 5 станций и офлайн-режим</b>
+        <span>ВЕРСИЯ 1.7.1 · НОВОЕ ЛОГО SM И ПЛЕЙЛИСТЫ</span>
+        <b>StevsMedia v1.7.1 — Адаптивное лого (тёмная/светлая тема) и плейлисты как в Spotify</b>
         <p>• <b>Telegram-медиатека</b>: загрузки, избранное, недавние треки и плейлисты отображаются карточками с названием, артистом и обложкой; плейлисты можно переименовать, удалить и отправить в чат.<br>
         • <b>Подключение экосистемы</b>: единая карточка статуса и отключения для сайта, macOS, Windows, iPhone, Android и Telegram Mini App; исправлена обработка статуса подключения.<br>
         • <b>Настройки и языки</b>: поисковый выбор из 57 языков, панель настроек в стиле музыкальных сервисов, обновлённые версии для телефона и планшета.<br>
@@ -3123,17 +3124,18 @@ function showUpdates(tab='platform'){
         <b>Каталог BONES (150 треков), Эквалайзер и Веб-платформа</b>
         <p>Добавлен полный каталог BONES (150 треков и 63 альбома), 6-полосный Web Audio эквалайзер, универсальные Фрагменты, мини-плеер в Menu Bar macOS и браузерный сайт.</p>
       </article>`
-    : `<article class="update-card"><span>НОВЫЕ РЕЛИЗЫ · v1.7.0</span><b>${trackCountLabel(allTracks().length)} в каталоге</b><p>Полные каталоги BONES (150 треков, 63 альбома) и QMIIR (191 трек, 37 релизов), подтверждённые профили 6 исполнителей (BONES, QMIIR, Xavier Wulf, Chris Travis, Brevin Kim, eliozie), а также «Открытия недели» на 30 треков без повторов.</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;"><button class="soft-button" id="updatesOpenBones">Открыть BONES</button><button class="soft-button" id="updatesOpenQmiir">Открыть QMIIR</button><button class="soft-button" id="updatesOpenTracks">Все треки</button></div></article>`;
+    : `<article class="update-card"><span>НОВЫЕ РЕЛИЗЫ · v1.7.1</span><b>${trackCountLabel(allTracks().length)} в каталоге</b><p>Полные каталоги BONES (150 треков, 63 альбома) и QMIIR (191 трек, 37 релизов), подтверждённые профили 6 исполнителей (BONES, QMIIR, Xavier Wulf, Chris Travis, Brevin Kim, eliozie), а также «Открытия недели» на 30 треков без повторов.</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;"><button class="soft-button" id="updatesOpenBones">Открыть BONES</button><button class="soft-button" id="updatesOpenQmiir">Открыть QMIIR</button><button class="soft-button" id="updatesOpenTracks">Все треки</button></div></article>`;
   if(!dialog.open)dialog.showModal();
   if(tab==='releases'){
     $('#updatesOpenTracks')?.addEventListener('click',()=>{dialog.close();setPage('new');});
     $('#updatesOpenBones')?.addEventListener('click',()=>{dialog.close();openArtist('BONES');});
     $('#updatesOpenQmiir')?.addEventListener('click',()=>{dialog.close();openArtist('QMIIR');});
   }
-  localStorage.setItem('stevsmedia-updates-read-v1.7.0','true');
+  localStorage.setItem('stevsmedia-updates-read-v1.7.1','true');
   $('#updatesUnread').hidden=true;
 }
-$('#updatesButton').onclick=()=>showUpdates('platform');$('#friendsButton').onclick=()=>{if(typeof window.openFriendsModal==='function')window.openFriendsModal();else $('#friendsDialog').showModal();};$$('[data-update-tab]').forEach(b=>b.onclick=()=>showUpdates(b.dataset.updateTab));$$('[data-close-dialog]').forEach(b=>b.onclick=()=>$('#'+b.dataset.closeDialog).close());if($('#inviteFriends'))$('#inviteFriends').onclick=async()=>{try{await navigator.clipboard.writeText(location.href);toast('Ссылка на StevsMedia скопирована.');}catch{toast('Скопируй адрес StevsMedia из адресной строки.');}};if(localStorage.getItem('stevsmedia-updates-read-v1.7.0'))$('#updatesUnread').hidden=true;
+$('#updatesButton').onclick=()=>showUpdates('platform');$('#friendsButton').onclick=()=>{if(typeof window.openFriendsModal==='function')window.openFriendsModal();else $('#friendsDialog').showModal();};$$('[data-update-tab]').forEach(b=>b.onclick=()=>showUpdates(b.dataset.updateTab));$$('[data-close-dialog]').forEach(b=>b.onclick=()=>$('#'+b.dataset.closeDialog).close());if($('#inviteFriends'))$('#inviteFriends').onclick=async()=>{try{await navigator.clipboard.writeText(location.href);toast('Ссылка на StevsMedia скопирована.');}catch{toast('Скопируй адрес StevsMedia из адресной строки.');}};if(localStorage.getItem('stevsmedia-updates-read-v1.7.1'))$('#updatesUnread').hidden=true;
+(function syncSystemAppleTouchIcon(){try{const mq=window.matchMedia?.('(prefers-color-scheme: light)');const apply=()=>{const el=document.getElementById('smAppleTouchIcon');if(el)el.setAttribute('href',mq?.matches?'./assets/apple-touch-icon-light.png':'./assets/apple-touch-icon.png');};apply();mq?.addEventListener?.('change',apply);}catch{}})();
 $$('[data-home-filter]').forEach(button=>button.onclick=()=>applyHomeFilter(button.dataset.homeFilter));$$('.carousel-arrow').forEach(button=>button.onclick=()=>{const track=$(`#${button.dataset.carousel}`);if(track)track.scrollBy({left:(button.classList.contains('prev')?-1:1)*Math.max(260,track.clientWidth*.78),behavior:'smooth'});});
 function drawAudioVisualizer(){const canvas=$('#audioVisualizer');if(!canvas)return;cancelAnimationFrame(visualizerFrame);if(document.body.classList.contains('sm-v2')||!canvas.clientWidth||!canvas.clientHeight)return;const ctx=canvas.getContext('2d');if(!ctx)return;const bars=32,gap=3;let values=new Uint8Array(analyser?.frequencyBinCount||bars);const draw=()=>{if(!canvas.isConnected||document.hidden||!canvas.clientWidth||!canvas.clientHeight){visualizerFrame=0;return;}if(analyser&&values.length!==analyser.frequencyBinCount)values=new Uint8Array(analyser.frequencyBinCount);const ratio=Math.min(window.devicePixelRatio||1,2),width=canvas.clientWidth,height=canvas.clientHeight;if(canvas.width!==Math.round(width*ratio)||canvas.height!==Math.round(height*ratio)){canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);}ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,width,height);const barWidth=Math.max(2,(width-gap*(bars-1))/bars);if(analyser&&audioContext?.state==='running'&&!audio.paused)analyser.getByteFrequencyData(values);const color=document.documentElement.style.getPropertyValue('--accent').trim()||'#d7d9de';ctx.fillStyle=color;for(let i=0;i<bars;i++){const level=analyser&&!audio.paused?values[Math.floor(i*values.length/bars)]/255:0.08;const barHeight=Math.max(2,level*(height-2));ctx.globalAlpha=analyser&&!audio.paused?0.9:0.28;ctx.fillRect(i*(barWidth+gap),height-barHeight,barWidth,barHeight);}ctx.globalAlpha=1;if(!audio.paused)visualizerFrame=requestAnimationFrame(draw);else visualizerFrame=0;};draw();}
 const isMobileTouchDevice=(typeof navigator!=='undefined'&&/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent||''))||(typeof window!=='undefined'&&window.matchMedia?.('(pointer: coarse)')?.matches);

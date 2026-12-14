@@ -5,12 +5,15 @@
     <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <title>StevsMedia</title>
-    <meta name="theme-color" content="#070809" />
+    <meta name="theme-color" content="#070809" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f4f5f7" media="(prefers-color-scheme: light)" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="StevsMedia" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="icon" href="./icon-dark.png" type="image/png" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="./icon-light.png" type="image/png" media="(prefers-color-scheme: light)" />
+    <link rel="apple-touch-icon" id="smAppleTouchIcon" href="./apple-touch-icon.png" />
     <link rel="manifest" href="./manifest.json" />
     <style id="expo-reset">
       html,
@@ -36,12 +39,21 @@
     <div id="root"></div>
     <script>
       (function () {
+        try {
+          var mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)');
+          var syncIcon = function () {
+            var el = document.getElementById('smAppleTouchIcon');
+            if (el) el.setAttribute('href', mq && mq.matches ? './apple-touch-icon-light.png' : './apple-touch-icon.png');
+          };
+          syncIcon();
+          if (mq && mq.addEventListener) mq.addEventListener('change', syncIcon);
+        } catch (e) {}
         if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
         window.addEventListener('load', function () {
           navigator.serviceWorker.register('./sw.js').catch(function () {});
         });
       })();
     </script>
-  <script src="/StevsMedia/mobile/_expo/static/js/web/__expo-metro-runtime-ed4c1cfa6193d76fc294130e42bd1916.js" defer></script><script src="/StevsMedia/mobile/_expo/static/js/web/__common-bd3f4bce758b83b8d2851d8ad64b798f.js" defer></script><script src="/StevsMedia/mobile/_expo/static/js/web/entry-90ba88882d58d733a648a48631f189d6.js" defer></script>
+  <script src="/StevsMedia/mobile/_expo/static/js/web/__expo-metro-runtime-ed4c1cfa6193d76fc294130e42bd1916.js" defer></script><script src="/StevsMedia/mobile/_expo/static/js/web/__common-829ef1fbb4e5dac8880adc1a8d06b658.js" defer></script><script src="/StevsMedia/mobile/_expo/static/js/web/entry-a64662bb9febd6d32293c6f87605e0b0.js" defer></script>
 </body>
 </html>
