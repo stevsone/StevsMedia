@@ -2,8 +2,15 @@
   'use strict';
 
   const STORAGE_KEY = 'stevsmedia-watch-v1';
+  const OFFLINE_AUDIO_CACHE = 'stevsmedia-watch-offline-v1';
   const PAGE_NAMES = ['Плеер', 'Медиатека', 'Connect', 'Часы'];
   const RING_CIRCUMFERENCE = 245.04;
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    });
+  }
 
   const FALLBACK_TRACKS = [
     { id: 'bones-hdmi', title: 'HDMI', artist: 'BONES', cover: '../assets/weekly-discoveries-cover.jpg', durationSec: 139, src: '' },
@@ -45,6 +52,8 @@
     progressSec: 26,
     volume: 0.8,
     favorites: new Set(),
+    offlineIds: new Set(),
+    online: typeof navigator !== 'undefined' ? navigator.onLine !== false : true,
     page: 0,
     activeDevice: 'watch',
     activeDeviceLabel: 'Часы',
@@ -52,10 +61,12 @@
     privateMode: false,
     aod: false,
   };
+  const offlineBlobUrls = new Map();
 
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
     if (Array.isArray(saved.favorites)) saved.favorites.forEach((id) => state.favorites.add(id));
+    if (Array.isArray(saved.offlineIds)) saved.offlineIds.forEach((id) => state.offlineIds.add(id));
     if (typeof saved.accent === 'string' && /^#[0-9a-f]{6}$/i.test(saved.accent)) state.accent = saved.accent;
     if (typeof saved.volume === 'number') state.volume = Math.max(0.1, Math.min(1, saved.volume));
     if (typeof saved.privateMode === 'boolean') state.privateMode = saved.privateMode;
@@ -67,6 +78,7 @@
         STORAGE_KEY,
         JSON.stringify({
           favorites: [...state.favorites],
+          offlineIds: [...state.offlineIds],
           accent: state.accent,
           volume: state.volume,
           privateMode: state.privateMode,
@@ -88,6 +100,12 @@
   const wVolPct = document.getElementById('wVolPct');
   const wActiveDeviceName = document.getElementById('wActiveDeviceName');
   const wFavCountLabel = document.getElementById('wFavCountLabel');
+  const wOfflineCountLabel = document.getElementById('wOfflineCountLabel');
+  const wBonesCountLabel = document.getElementById('wBonesCountLabel');
+  const wOfflineSaveBtn = document.getElementById('wOfflineSaveBtn');
+  const wOfflineBtnTitle = document.getElementById('wOfflineBtnTitle');
+  const wOfflineBtnBadge = document.getElementById('wOfflineBtnBadge');
+  const watchConnectDot = document.getElementById('watchConnectDot');
   const wCompTrack = document.getElementById('wCompTrack');
   const watchToast = document.getElementById('watchToast');
   const wPrivateToggle = document.getElementById('wPrivateToggle');
@@ -144,13 +162,104 @@
     if (wFavCountLabel) {
       wFavCountLabel.textContent = `${state.favorites.size} сохранённых`;
     }
+    if (wOfflineCountLabel) {
+      wOfflineCountLabel.textContent = `${state.offlineIds.size} треков · без сети`;
+    }
+    if (wBonesCountLabel) {
+      const bonesCount = allTracks.filter((t) => /bones/i.test(t.artist)).length;
+      wBonesCountLabel.textContent = `TeamSESH · ${bonesCount} треков`;
+    }
+    if (wOfflineBtnTitle && wOfflineBtnBadge) {
+      const cached = state.offlineIds.has(tr.id);
+      wOfflineBtnTitle.textContent = cached ? 'Трек сохранён офлайн' : 'Скачать трек офлайн';
+      wOfflineBtnBadge.textContent = cached ? '✓' : '↓';
+      wOfflineBtnBadge.classList.toggle('is-saved', cached);
+    }
+    if (watchConnectDot) {
+      watchConnectDot.classList.toggle('is-offline', !state.online);
+    }
+    if ('mediaSession' in navigator) {
+      try {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: tr.title,
+          artist: tr.artist,
+          album: 'StevsMedia Watch',
+          artwork: tr.cover ? [{ src: tr.cover, sizes: '512x512', type: 'image/jpeg' }] : [],
+        });
+        navigator.mediaSession.playbackState = state.playing ? 'playing' : 'paused';
+      } catch {}
+    }
     if (wVolPct) {
       wVolPct.textContent = `${Math.round(state.volume * 100)}%`;
     }
     if (wActiveDeviceName) {
-      wActiveDeviceName.textContent = state.activeDeviceLabel;
+      wActiveDeviceName.textContent = state.online ? state.activeDeviceLabel : 'Офлайн';
     }
     updateRing();
+  }
+
+  async function resolveWatchAudioSrc(tr) {
+    if (!tr || !tr.src) return '';
+    if (offlineBlobUrls.has(tr.id)) return offlineBlobUrls.get(tr.id);
+    if (state.offlineIds.has(tr.id) && 'caches' in window) {
+      try {
+        const cache = await caches.open(OFFLINE_AUDIO_CACHE);
+        const hit = await cache.match(tr.src);
+        if (hit) {
+          const blob = await hit.blob();
+          const url = URL.createObjectURL(blob);
+          offlineBlobUrls.set(tr.id, url);
+          return url;
+        }
+      } catch {}
+    }
+    return tr.src;
+  }
+
+  async function toggleCurrentTrackOffline() {
+    const tr = currentTrack();
+    if (!tr || !tr.src) {
+      showWatchToast('Аудио недоступно');
+      return;
+    }
+    if (state.offlineIds.has(tr.id)) {
+      state.offlineIds.delete(tr.id);
+      if ('caches' in window) {
+        try {
+          const cache = await caches.open(OFFLINE_AUDIO_CACHE);
+          await cache.delete(tr.src);
+        } catch {}
+      }
+      if (offlineBlobUrls.has(tr.id)) {
+        try { URL.revokeObjectURL(offlineBlobUrls.get(tr.id)); } catch {}
+        offlineBlobUrls.delete(tr.id);
+      }
+      persist();
+      renderPlayer();
+      showWatchToast('Офлайн-копия удалена');
+      return;
+    }
+    if (!state.online) {
+      showWatchToast('Нужен интернет для скачивания');
+      return;
+    }
+    showWatchToast('⏳ Сохраняю офлайн…');
+    try {
+      const resp = await fetch(tr.src);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      if ('caches' in window) {
+        const cache = await caches.open(OFFLINE_AUDIO_CACHE);
+        await cache.put(tr.src, resp.clone());
+      }
+      const blob = await resp.blob();
+      offlineBlobUrls.set(tr.id, URL.createObjectURL(blob));
+      state.offlineIds.add(tr.id);
+      persist();
+      renderPlayer();
+      showWatchToast(`✓ Офлайн: ${tr.title}`);
+    } catch {
+      showWatchToast('Не удалось скачать офлайн');
+    }
   }
 
   function updateRing() {
@@ -163,15 +272,23 @@
     }
   }
 
-  function loadAndPlay(shouldPlay) {
+  async function loadAndPlay(shouldPlay) {
     const tr = currentTrack();
     if (!tr) return;
+    if (shouldPlay && !state.online && !state.offlineIds.has(tr.id)) {
+      state.playing = false;
+      if (audio) audio.pause();
+      renderPlayer();
+      showWatchToast('Офлайн: трек не скачан');
+      return;
+    }
     state.progressSec = 0;
     if (audio) {
       audio.volume = state.volume;
       if (tr.src) {
-        if (audio.dataset.trackId !== tr.id) {
-          audio.src = tr.src;
+        const playable = await resolveWatchAudioSrc(tr);
+        if (audio.dataset.trackId !== tr.id || audio.src !== playable) {
+          audio.src = playable;
           audio.dataset.trackId = tr.id;
         }
         if (shouldPlay && state.activeDevice === 'watch') {
@@ -187,13 +304,19 @@
     renderPlayer();
   }
 
-  function togglePlay() {
+  async function togglePlay() {
     const tr = currentTrack();
     if (!tr) return;
-    state.playing = !state.playing;
+    const nextPlaying = !state.playing;
+    if (nextPlaying && !state.online && !state.offlineIds.has(tr.id)) {
+      showWatchToast('Офлайн: открой «Скачано офлайн»');
+      return;
+    }
+    state.playing = nextPlaying;
     if (audio && tr.src && state.activeDevice === 'watch') {
-      if (audio.dataset.trackId !== tr.id) {
-        audio.src = tr.src;
+      const playable = await resolveWatchAudioSrc(tr);
+      if (audio.dataset.trackId !== tr.id || audio.src !== playable) {
+        audio.src = playable;
         audio.dataset.trackId = tr.id;
       }
       audio.volume = state.volume;
@@ -281,17 +404,43 @@
     });
   });
 
-  // Library quick picks
+  // Library quick picks + 5 Vibe Stations + Offline
+  const WATCH_STATION_KEYWORDS = {
+    running: ['speed', 'turbo', 'run', 'fast', 'drift', 'montagem', 'brasil', 'sped', 'qmiir'],
+    workout: ['phonk', 'hard', 'dark', 'trap', 'bass', 'rage', 'montagem', 'qmiir', 'xavier'],
+    vibe: ['night', 'rain', 'vibe', 'dream', 'cloud', 'slowed', 'smoke', 'bones'],
+    stream: ['hdmi', 'ctrlaltdelete', 'sodium', 'gta', 'phonk', 'cyber', 'beat'],
+    chill: ['chill', 'burden', 'withered', 'acoustic', 'calm', 'soft', 'bones'],
+  };
+
   document.querySelectorAll('#watchLibraryList .w-list-card').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const col = btn.dataset.collection;
+      const col = btn.dataset.collection || '';
       let subset = allTracks;
-      if (col === 'favorites') {
+      if (col === 'offline') {
+        subset = allTracks.filter((t) => state.offlineIds.has(t.id));
+        if (!subset.length) {
+          showWatchToast('Скачай трек в Настройках часов ↓');
+          return;
+        }
+      } else if (col === 'favorites') {
         subset = allTracks.filter((t) => state.favorites.has(t.id));
         if (!subset.length) {
           showWatchToast('Сначала лайкни трек ♥');
           return;
         }
+      } else if (col.startsWith('station:')) {
+        const sid = col.slice('station:'.length);
+        const kws = WATCH_STATION_KEYWORDS[sid] || [];
+        subset = [...allTracks]
+          .map((t, idx) => {
+            const hay = `${t.title} ${t.artist}`.toLowerCase();
+            const score = kws.reduce((acc, kw) => acc + (hay.includes(kw) ? 10 : 0), 0);
+            return { t, score, tie: ((idx * 2654435761 + sid.charCodeAt(0) * 31) >>> 0) % 100 };
+          })
+          .sort((a, b) => b.score - a.score || a.tie - b.tie)
+          .slice(0, 50)
+          .map((x) => x.t);
       } else if (col === 'bones') {
         subset = allTracks.filter((t) => /bones/i.test(t.artist));
       } else if (col === 'qmiir') {
@@ -304,10 +453,41 @@
       state.queue = subset.length ? subset : allTracks;
       state.index = 0;
       goToPage(0);
-      loadAndPlay(true);
+      void loadAndPlay(true);
       showWatchToast(`Играет: ${btn.querySelector('strong')?.textContent || 'Микс'}`);
     });
   });
+
+  wOfflineSaveBtn?.addEventListener('click', () => {
+    void toggleCurrentTrackOffline();
+  });
+
+  window.addEventListener('offline', () => {
+    state.online = false;
+    const tr = currentTrack();
+    if (state.playing && tr && !state.offlineIds.has(tr.id)) {
+      state.playing = false;
+      audio?.pause();
+      showWatchToast('Офлайн: доступны скачанные треки');
+    } else {
+      showWatchToast('Офлайн-режим часов');
+    }
+    renderPlayer();
+  });
+  window.addEventListener('online', () => {
+    state.online = true;
+    showWatchToast('Онлайн · синхронизация');
+    renderPlayer();
+  });
+
+  if ('mediaSession' in navigator) {
+    try {
+      navigator.mediaSession.setActionHandler('play', () => { if (!state.playing) void togglePlay(); });
+      navigator.mediaSession.setActionHandler('pause', () => { if (state.playing) void togglePlay(); });
+      navigator.mediaSession.setActionHandler('previoustrack', () => stepTrack(-1));
+      navigator.mediaSession.setActionHandler('nexttrack', () => stepTrack(1));
+    } catch {}
+  }
 
   // StevsMedia Connect Device Switcher
   document.querySelectorAll('#watchConnectList .w-device-row').forEach((row) => {
@@ -317,6 +497,7 @@
         watch: 'Часы',
         iphone: 'iPhone',
         android: 'Android',
+        ipad: 'iPad',
         macbook: 'MacBook',
         windows: 'Windows',
       };

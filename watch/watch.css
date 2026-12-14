@@ -391,6 +391,11 @@ body.mode-fullscreen .watch-oled {
   box-shadow: 0 0 8px var(--w-accent);
 }
 
+.live-dot.is-offline {
+  background: #10b981;
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.85);
+}
+
 .watch-clock {
   font-size: 13px;
   font-weight: 800;
@@ -683,6 +688,26 @@ body.mode-fullscreen .watch-oled {
 .w-badge-dark { background: #1e2028; color: #fff; border: 1px solid rgba(255,255,255,0.16); }
 .w-badge-cyan { background: linear-gradient(135deg, #06b6d4, #3b82f6); color: #fff; }
 .w-badge-amber { background: linear-gradient(135deg, #f59e0b, #ef4444); color: #fff; }
+.w-badge-emerald { background: linear-gradient(135deg, #10b981, #059669); color: #fff; font-size: 13px; }
+
+.w-offline-pill {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #f3f4f8;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 900;
+  flex-shrink: 0;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+
+.w-offline-pill.is-saved {
+  background: rgba(16, 185, 129, 0.24);
+  color: #34d399;
+}
 
 .w-dev-ico {
   font-size: 18px;

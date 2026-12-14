@@ -11,7 +11,7 @@
   <title>StevsMedia Watch · Apple Watch &amp; Wear OS</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="../icon.svg">
-  <link rel="stylesheet" href="./watch.css?v=1">
+  <link rel="stylesheet" href="./watch.css?v=2">
 </head>
 <body class="mode-apple-ultra" data-accent="#e11d48">
   <!-- Studio Header (automatically hidden on native small smartwatch OLED screens) -->
@@ -114,6 +114,13 @@
           <!-- Screen 2: Wrist Library -->
           <article class="watch-page" data-page="1" aria-label="Медиатека">
             <div class="watch-scroll-list" id="watchLibraryList">
+              <button type="button" class="w-list-card" data-collection="offline">
+                <span class="w-list-badge w-badge-emerald">↓</span>
+                <span class="w-list-copy">
+                  <strong>Скачано офлайн</strong>
+                  <small id="wOfflineCountLabel">0 треков · без сети</small>
+                </span>
+              </button>
               <button type="button" class="w-list-card" data-collection="weekly">
                 <span class="w-list-badge w-badge-accent">SM</span>
                 <span class="w-list-copy">
@@ -135,11 +142,46 @@
                   <small id="wFavCountLabel">0 сохранённых</small>
                 </span>
               </button>
+              <button type="button" class="w-list-card" data-collection="station:running">
+                <span class="w-list-badge w-badge-cyan">RUN</span>
+                <span class="w-list-copy">
+                  <strong>Для бега</strong>
+                  <small>50 треков · темп</small>
+                </span>
+              </button>
+              <button type="button" class="w-list-card" data-collection="station:workout">
+                <span class="w-list-badge w-badge-accent">GYM</span>
+                <span class="w-list-copy">
+                  <strong>Для тренировок</strong>
+                  <small>50 треков · мощный бас</small>
+                </span>
+              </button>
+              <button type="button" class="w-list-card" data-collection="station:vibe">
+                <span class="w-list-badge w-badge-violet">VIBE</span>
+                <span class="w-list-copy">
+                  <strong>Для вайба</strong>
+                  <small>50 треков · ночной звук</small>
+                </span>
+              </button>
+              <button type="button" class="w-list-card" data-collection="station:stream">
+                <span class="w-list-badge w-badge-dark">LIVE</span>
+                <span class="w-list-copy">
+                  <strong>Для стрима</strong>
+                  <small>50 треков · фоновый бит</small>
+                </span>
+              </button>
+              <button type="button" class="w-list-card" data-collection="station:chill">
+                <span class="w-list-badge w-badge-amber">ZEN</span>
+                <span class="w-list-copy">
+                  <strong>Для отдыха</strong>
+                  <small>50 треков · релакс</small>
+                </span>
+              </button>
               <button type="button" class="w-list-card" data-collection="bones">
                 <span class="w-list-badge w-badge-dark">B</span>
                 <span class="w-list-copy">
                   <strong>BONES</strong>
-                  <small>TeamSESH · 150 треков</small>
+                  <small id="wBonesCountLabel">TeamSESH</small>
                 </span>
               </button>
               <button type="button" class="w-list-card" data-collection="qmiir">
@@ -186,6 +228,14 @@
                 </span>
                 <span class="w-dev-check">○</span>
               </button>
+              <button type="button" class="w-device-row" data-device="ipad">
+                <span class="w-dev-ico">📟</span>
+                <span class="w-list-copy">
+                  <strong>iPad / Планшет</strong>
+                  <small>StevsMedia Tablet</small>
+                </span>
+                <span class="w-dev-check">○</span>
+              </button>
               <button type="button" class="w-device-row" data-device="macbook">
                 <span class="w-dev-ico">💻</span>
                 <span class="w-list-copy">
@@ -218,6 +268,14 @@
                   <button type="button" class="w-swatch" data-hex="#a855f7" aria-label="Violet"></button>
                 </div>
               </div>
+
+              <button type="button" class="w-toggle-row" id="wOfflineSaveBtn">
+                <span class="w-list-copy">
+                  <strong id="wOfflineBtnTitle">Скачать трек офлайн</strong>
+                  <small id="wOfflineBtnSub">Слушать на часах без iPhone и сети</small>
+                </span>
+                <span class="w-offline-pill" id="wOfflineBtnBadge">↓</span>
+              </button>
 
               <button type="button" class="w-toggle-row" id="wPrivateToggle" role="switch" aria-checked="false">
                 <span class="w-list-copy">
@@ -268,7 +326,7 @@
   </main>
 
   <audio id="watchAudio" preload="none"></audio>
-  <script src="../bones-catalog.js"></script>
-  <script src="./watch.js?v=1"></script>
+  <script src="../bones-catalog.js?v=188"></script>
+  <script src="./watch.js?v=2"></script>
 </body>
 </html>
