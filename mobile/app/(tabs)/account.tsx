@@ -15,7 +15,6 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { getYearRecapTargetYear, isYearRecapSeasonActive } from '../../src/data/tracks';
 import { formatSpotifyLang, getLanguageMeta, SPOTIFY_LANGUAGES, tMobile } from '../../src/i18n';
 import { useMusic } from '../../src/providers/MusicProvider';
 import { ACCENT_PRESETS, accentTextColor, hexToRgba } from '../../src/theme';
@@ -101,9 +100,6 @@ export default function AccountScreen() {
     setUpdatesModalOpen,
     setListeningActivityModalOpen,
     markUpdatesRead,
-    recapStoriesEnabled,
-    setRecapStoriesEnabled,
-    setRecapModalPeriod,
     showToast,
     appLanguage,
     setAppLanguage,
@@ -132,8 +128,6 @@ export default function AccountScreen() {
 
   const activePreset =
     ACCENT_PRESETS.find((p) => p.hex.toLowerCase() === accentColor.toLowerCase()) || ACCENT_PRESETS[0];
-  const targetYear = getYearRecapTargetYear();
-  const recapSeasonOpen = isYearRecapSeasonActive();
 
   const activateTotp = async () => {
     if (!localProfile || !pendingSecret) return;
@@ -206,14 +200,14 @@ export default function AccountScreen() {
         </Pressable>
         <Text style={styles.headerTitle}>{tMobile(appLanguage, 'settings')}</Text>
         <View style={styles.versionBadge}>
-          <Text style={styles.versionBadgeText}>v1.6.0</Text>
+          <Text style={styles.versionBadgeText}>v1.7.0</Text>
         </View>
       </View>
 
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingBottom: Math.max(insets.bottom + 42, 54) },
+          { paddingBottom: Math.max(insets.bottom + 42, 54), maxWidth: 680, width: '100%', alignSelf: 'center' },
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -231,8 +225,8 @@ export default function AccountScreen() {
               <AppIcon name={ecoConnected ? 'check' : 'devices'} size={22} color={ecoConnected ? '#22c55e' : '#ffffff'} />
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.guestHeroTitle}>{tMobile(appLanguage, 'ecosystemTitle')}</Text>
-              <Text style={styles.guestHeroSub}>{tMobile(appLanguage, 'ecosystemSub')}</Text>
+              <Text style={styles.guestHeroTitle}>Подключение к Telegram-боту</Text>
+              <Text style={styles.guestHeroSub}>Синхронизация музыки и плейлистов @StevsMedia_bot со всеми устройствами</Text>
               <View style={styles.syncPillRow}>
                 <View style={[styles.syncDot, !ecoConnected && { backgroundColor: '#6b7280' }]} />
                 <Text style={[styles.syncPillText, !ecoConnected && { color: '#9ca3af' }]}>
@@ -553,53 +547,7 @@ export default function AccountScreen() {
           </Pressable>
         </View>
 
-        {/* Section 4: Итоги года */}
-        <Text style={styles.sectionHeader}>ИТОГИ ГОДА · {targetYear}</Text>
-        <View style={styles.groupCard}>
-          <View style={styles.groupRow}>
-            <LinearGradient
-              colors={['#34d399', '#38bdf8', '#a855f7']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.rowIconBox}
-            >
-              <AppIcon name="sparkles" size={17} color="#ffffff" />
-            </LinearGradient>
-            <View style={styles.rowCopy}>
-              <Text style={styles.rowTitle}>Итоги года {targetYear}</Text>
-              <Text style={styles.rowSub}>
-                {recapSeasonOpen ? 'Сезон открыт (1 дек — 1 янв)' : 'Плашка на главной'}
-              </Text>
-            </View>
-            <StevsSwitch
-              value={recapStoriesEnabled}
-              onValueChange={setRecapStoriesEnabled}
-              activeColor={accentColor}
-              accessibilityLabel="Итоги года"
-            />
-          </View>
-
-          {recapStoriesEnabled && (
-            <>
-              <View style={styles.rowDivider} />
-              <Pressable
-                onPress={() => setRecapModalPeriod('year')}
-                style={({ pressed }) => [styles.groupRow, pressed && styles.rowPressed]}
-              >
-                <View style={[styles.rowIconBox, { backgroundColor: hexToRgba(accentColor, 0.16) }]}>
-                  <AppIcon name="play" size={15} color={accentColor} />
-                </View>
-                <View style={styles.rowCopy}>
-                  <Text style={styles.rowTitle}>Смотреть сторис {targetYear}</Text>
-                  <Text style={styles.rowSub}>Топ треков, артист #1 и твои минуты года</Text>
-                </View>
-                <AppIcon name="chevron-right" size={18} color="#7c808e" />
-              </Pressable>
-            </>
-          )}
-        </View>
-
-        {/* Section 5: Безопасность и Shield */}
+        {/* Section 5: Безопасность и Shield (Итоги года активируются автоматически 1 дек — 1 янв 00:00) */}
         <Text style={styles.sectionHeader}>БЕЗОПАСНОСТЬ</Text>
         <View style={styles.groupCard}>
           <View style={styles.groupRow}>
@@ -713,7 +661,7 @@ export default function AccountScreen() {
           )}
         </View>
 
-        {/* Section 6: О приложении */}
+        {/* Section 6: О приложении и соцсети */}
         <Text style={styles.sectionHeader}>О ПРИЛОЖЕНИИ</Text>
         <View style={styles.groupCard}>
           <Pressable
@@ -727,19 +675,52 @@ export default function AccountScreen() {
               <AppIcon name="megaphone" size={17} color="#e5e7eb" />
             </View>
             <View style={styles.rowCopy}>
-              <Text style={styles.rowTitle}>Что нового в StevsMedia v1.6.0</Text>
-              <Text style={styles.rowSub}>Экосистема, 57 языков, плейлисты и офлайн-доступ</Text>
+              <Text style={styles.rowTitle}>Что нового в StevsMedia v1.7.0</Text>
+              <Text style={styles.rowSub}>Resend Gmail-код, 5 станций по 50 треков, Telegram-синхронизация и офлайн</Text>
+            </View>
+            <AppIcon name="chevron-right" size={18} color="#7c808e" />
+          </Pressable>
+
+          <View style={styles.rowDivider} />
+
+          <Pressable
+            onPress={() => void Linking.openURL('https://www.instagram.com/stevsmedia/').catch(() => {})}
+            style={({ pressed }) => [styles.groupRow, pressed && styles.rowPressed]}
+          >
+            <View style={[styles.rowIconBox, { backgroundColor: 'rgba(225,48,108,0.16)' }]}>
+              <AppIcon name="globe" size={17} color="#f472b6" />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={styles.rowTitle}>Instagram · @stevsmedia</Text>
+              <Text style={styles.rowSub}>instagram.com/stevsmedia</Text>
+            </View>
+            <AppIcon name="chevron-right" size={18} color="#7c808e" />
+          </Pressable>
+
+          <View style={styles.rowDivider} />
+
+          <Pressable
+            onPress={() => void Linking.openURL('https://www.threads.com/@stevsmedia').catch(() => {})}
+            style={({ pressed }) => [styles.groupRow, pressed && styles.rowPressed]}
+          >
+            <View style={[styles.rowIconBox, { backgroundColor: 'rgba(255,255,255,0.08)' }]}>
+              <AppIcon name="globe" size={17} color="#e5e7eb" />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={styles.rowTitle}>Threads · @stevsmedia</Text>
+              <Text style={styles.rowSub}>threads.com/@stevsmedia</Text>
             </View>
             <AppIcon name="chevron-right" size={18} color="#7c808e" />
           </Pressable>
         </View>
 
         <Text style={styles.footerCaption}>
-          StevsMedia Ecosystem v1.6.0 · iPhone · Android · Tablet · macOS · Windows
+          StevsMedia Ecosystem v1.7.0 · iPhone · Android · Tablet · Apple Watch · macOS · Windows
         </Text>
       </ScrollView>
 
       {/* Spotify-style Language Plashka Modal */}
+      {langModalOpen && (
       <Modal
         visible={langModalOpen}
         transparent
@@ -747,6 +728,7 @@ export default function AccountScreen() {
         onRequestClose={() => setLangModalOpen(false)}
       >
         <View style={styles.langBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setLangModalOpen(false)} />
           <View style={styles.langSheet}>
             <View style={styles.langSheetHeader}>
               <Text style={styles.langSheetTitle}>{tMobile(appLanguage, 'language')}</Text>
@@ -790,6 +772,7 @@ export default function AccountScreen() {
           </View>
         </View>
       </Modal>
+      )}
     </KeyboardAvoidingView>
   );
 }
@@ -891,7 +874,7 @@ const styles = StyleSheet.create({
   },
   langBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.68)',
+    backgroundColor: 'rgba(5, 6, 10, 0.9)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 18,
@@ -901,11 +884,14 @@ const styles = StyleSheet.create({
     maxWidth: 460,
     maxHeight: '80%',
     borderRadius: 22,
-    backgroundColor: '#161820',
+    backgroundColor: '#14161e',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
+    borderColor: 'rgba(255,255,255,0.16)',
     padding: 16,
     gap: 10,
+    overflow: 'hidden',
+    zIndex: 10,
+    elevation: 16,
   },
   langSheetHeader: {
     flexDirection: 'row',

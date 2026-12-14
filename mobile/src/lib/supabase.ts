@@ -202,4 +202,104 @@ export async function fetchSupabaseAuthSettings(): Promise<{ external?: Record<s
   }
 }
 
+export const BOT_API_STORAGE_KEY = 'stevsmedia-tg-api-url-v1';
+export const EMAIL_AUTH_TOKEN_KEY = 'stevsmedia-email-auth-token-v1';
+
+export async function storeEmailAuthToken(token: string): Promise<void> {
+  if (!token) return;
+  await hardwareSecureStorage.setItem(EMAIL_AUTH_TOKEN_KEY, token);
+}
+
+export async function getEmailAuthToken(): Promise<string> {
+  return (await hardwareSecureStorage.getItem(EMAIL_AUTH_TOKEN_KEY)) || '';
+}
+
+export async function clearEmailAuthToken(): Promise<void> {
+  await hardwareSecureStorage.removeItem(EMAIL_AUTH_TOKEN_KEY);
+}
+
+async function probeBotHealth(baseUrl: string, timeoutMs = 2400): Promise<string> {
+  const clean = String(baseUrl || '').trim().replace(/\/+$/, '');
+  if (!clean || !/^https?:\/\//i.test(clean)) return '';
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${clean}/api/health`, { signal: ctrl.signal });
+    if (!res.ok) return '';
+    const data = await res.json().catch(() => null);
+    if (!data?.ok) return '';
+    if (data.apiUrl && /^https:\/\//i.test(data.apiUrl)) {
+      const pub = String(data.apiUrl).replace(/\/+$/, '');
+      await AsyncStorage.setItem(BOT_API_STORAGE_KEY, pub).catch(() => {});
+    }
+    return clean;
+  } catch {
+    return '';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Discovers the live StevsMedia Bot & Resend OTP HTTPS API across Android, iPhone,
+ * iPad, and Web PWA via cached endpoint -> local loopback (if local web) ->
+ * GitHub runtime-tunnel/live-api.json auto-discovery.
+ */
+export async function discoverLiveBotApiUrl(preferredUrl = ''): Promise<string> {
+  const candidates: string[] = [];
+  const pushUnique = (u: string) => {
+    const c = String(u || '').trim().replace(/\/+$/, '');
+    if (c && /^https?:\/\//i.test(c) && !candidates.includes(c)) candidates.push(c);
+  };
+
+  pushUnique(preferredUrl);
+  try {
+    const cached = await AsyncStorage.getItem(BOT_API_STORAGE_KEY);
+    if (cached) pushUnique(cached);
+  } catch {}
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    const host = String(window.location.hostname || '').toLowerCase();
+    if (host === '127.0.0.1' || host === 'localhost') {
+      pushUnique('http://127.0.0.1:4380');
+    }
+  }
+
+  for (const candidate of candidates) {
+    const ok = await probeBotHealth(candidate, 2000);
+    if (ok) return ok;
+  }
+
+  const discoveryEndpoints = [
+    {
+      url: 'https://api.github.com/repos/stevsone/StevsMedia/contents/live-api.json?ref=runtime-tunnel',
+      headers: { Accept: 'application/vnd.github.raw' } as Record<string, string>,
+    },
+    {
+      url: `https://raw.githubusercontent.com/stevsone/StevsMedia/runtime-tunnel/live-api.json?t=${Date.now()}`,
+      headers: {} as Record<string, string>,
+    },
+  ];
+
+  for (const src of discoveryEndpoints) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3600);
+    try {
+      const res = await fetch(src.url, { headers: src.headers, signal: ctrl.signal });
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const json = await res.json().catch(() => null);
+      const url = String(json?.apiUrl || '').trim().replace(/\/+$/, '');
+      if (!/^https:\/\//i.test(url)) continue;
+      const verified = await probeBotHealth(url, 3200);
+      if (verified) {
+        await AsyncStorage.setItem(BOT_API_STORAGE_KEY, verified).catch(() => {});
+        return verified;
+      }
+    } catch {
+      clearTimeout(timer);
+    }
+  }
+  return '';
+}
+
 export const localStore = AsyncStorage;

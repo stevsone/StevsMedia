@@ -6,7 +6,7 @@ import { router } from 'expo-router';
 import {
   ArtistAlbum,
   artistNames,
-  FAVORITES_COVER,
+  buildVibeStationTracks,
   getArtistAvatar,
   getArtistProfile,
   getGroupedAlbums,
@@ -15,6 +15,10 @@ import {
   QMIIR_AVATAR,
   RELEASE_RADAR_COVER,
   RELEASE_RADAR_ID,
+  TELEGRAM_PLAYLIST_COVER,
+  TELEGRAM_PLAYLIST_ID,
+  VIBE_STATIONS,
+  VibeStationDef,
   WEEKLY_COVER,
   WEEKLY_DISCOVERIES_ID,
 } from '../../src/data/tracks';
@@ -24,69 +28,7 @@ import { AppIcon } from '../../components/Icons';
 
 type HomeFilter = 'all' | 'recap' | 'music' | 'followed';
 
-type VibeStationDef = {
-  id: string;
-  title: string;
-  subtitle: string;
-  cover: any;
-  glowColor: string;
-  artists: string[];
-  keywords: string[];
-};
-
-const STATION_CHILL_COVER = require('../../assets/stations/chill-vibes.jpg');
-const STATION_NIGHT_COVER = require('../../assets/stations/night-drive.jpg');
-const STATION_DRIFT_COVER = require('../../assets/stations/drift-phonk.jpg');
-const STATION_UNDERGROUND_COVER = require('../../assets/stations/underground.jpg');
-const STATION_DARK_COVER = require('../../assets/stations/dark-cloud.jpg');
-
-const RECOMMENDED_STATIONS: VibeStationDef[] = [
-  {
-    id: 'chill-vibes',
-    title: 'Chill Vibes',
-    subtitle: 'Спокойный звук на каждый день',
-    cover: STATION_CHILL_COVER,
-    glowColor: '#d4d8e4',
-    artists: ['BONES', 'Xavier Wulf', 'Chris Travis'],
-    keywords: ['slowed', 'chill', 'cloud', 'rain', 'dream', 'night', 'smoke'],
-  },
-  {
-    id: 'night-drive',
-    title: 'Night Drive',
-    subtitle: 'Атмосферные треки для ночных поездок',
-    cover: STATION_NIGHT_COVER,
-    glowColor: '#a855f7',
-    artists: ['QMIIR', 'Chris Travis', 'BONES'],
-    keywords: ['drive', 'night', 'drift', 'midnight', 'speed', 'turbo', 'road'],
-  },
-  {
-    id: 'drift-phonk',
-    title: 'Drift Phonk',
-    subtitle: 'Жёсткий фонк и дрифт-атмосфера',
-    cover: STATION_DRIFT_COVER,
-    glowColor: '#e11d48',
-    artists: ['QMIIR'],
-    keywords: ['phonk', 'montagem', 'drift', 'gta', 'brasil', 'favela'],
-  },
-  {
-    id: 'underground',
-    title: 'Underground',
-    subtitle: 'Редкий звук с андеграунд сцены',
-    cover: STATION_UNDERGROUND_COVER,
-    glowColor: '#94a3b8',
-    artists: ['eliozie', 'Brevin Kim', 'BONES'],
-    keywords: ['sesh', 'broken', 'dead', 'error', 'crt', 'basement'],
-  },
-  {
-    id: 'dark-cloud',
-    title: 'Dark Cloud',
-    subtitle: 'Мрачная атмосфера и глубокий звук',
-    cover: STATION_DARK_COVER,
-    glowColor: '#64748b',
-    artists: ['BONES', 'Xavier Wulf'],
-    keywords: ['dark', 'grave', 'shadow', 'skull', 'forest', 'ash', 'storm'],
-  },
-];
+const RECOMMENDED_STATIONS: VibeStationDef[] = VIBE_STATIONS;
 
 function formatRelativeReleaseDate(year: number, idx: number): string {
   const labels = ['3 дня назад', '1 неделю назад', '2 недели назад', '3 недели назад', '1 месяц назад'];
@@ -97,22 +39,25 @@ function formatRelativeReleaseDate(year: number, idx: number): string {
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
-  const horizontalPad = Math.max(14, Math.min(20, Math.round(windowWidth * 0.04)));
-  const cardWidth = Math.min(168, Math.max(138, Math.round(windowWidth * 0.39)));
-  const artistSize = Math.min(144, Math.max(122, Math.round(windowWidth * 0.35)));
+  const isTablet = windowWidth >= 768;
+  const horizontalPad = isTablet ? 28 : Math.max(14, Math.min(20, Math.round(windowWidth * 0.04)));
+  const cardWidth = isTablet ? 186 : Math.min(168, Math.max(138, Math.round(windowWidth * 0.39)));
+  const artistSize = isTablet ? 154 : Math.min(144, Math.max(122, Math.round(windowWidth * 0.35)));
 
   const {
     play,
     toggle,
     current,
     playing,
-    favorites,
     recentTracks,
     followedArtists,
     savedReleaseKeys,
     toggleSavedRelease,
     allTracks,
     allSearchableTracks,
+    telegramTracks,
+    isOnline,
+    offlineTrackIds,
     localProfile,
     accentColor,
     updatesUnread,
@@ -159,33 +104,18 @@ export default function HomeScreen() {
   }, [filter, followedAlbums, albums]);
 
   const profileDisplayName = String(localProfile?.username || '').trim();
-  const personalizedHeading = !isAuthenticated
-    ? 'Популярные треки'
-    : profileDisplayName
-      ? `Только для тебя, ${profileDisplayName}`
-      : 'Только для тебя';
+  const personalizedHeading =
+    isAuthenticated && profileDisplayName ? `Только для тебя, ${profileDisplayName}` : 'Только для тебя';
+
+  const openVibeStation = (station: VibeStationDef) => {
+    router.push(`/playlist/${encodeURIComponent(`station:${station.id}`)}` as never);
+  };
 
   const playVibeStation = (station: VibeStationDef) => {
-    const scored = allTracks
-      .map((t) => {
-        const hay = `${t.title} ${t.artist} ${t.album} ${t.style}`.toLowerCase();
-        let score = 0;
-        for (let i = 0; i < station.artists.length; i += 1) {
-          if (t.artist.toLowerCase().includes(station.artists[i].toLowerCase())) {
-            score += 40 - i * 8;
-          }
-        }
-        for (const kw of station.keywords) {
-          if (hay.includes(kw)) score += 16;
-        }
-        return { track: t, score };
-      })
-      .sort((a, b) => b.score - a.score || (b.track.plays || 0) - (a.track.plays || 0));
-
-    const mix = scored.slice(0, 26).map((x) => x.track);
+    const mix = buildVibeStationTracks(station.id, allTracks, 50);
     if (!mix.length) return;
     play(mix[0], mix);
-    showToast(`Станция «${station.title}»`);
+    showToast(`Станция «${station.title}» · ${mix.length} треков`);
   };
 
   const toggleReleasePreview = (alb: ArtistAlbum) => {
@@ -457,29 +387,20 @@ export default function HomeScreen() {
         </View>
       )}
 
-      {/* 1. «Только для тебя» / «Популярные треки» */}
+      {!isOnline && (
+        <View style={styles.offlineBanner}>
+          <AppIcon name="download-circle-filled" size={14} color="#86efac" />
+          <Text style={styles.offlineBannerText}>
+            Офлайн-режим · скачано треков: {offlineTrackIds.length}
+          </Text>
+        </View>
+      )}
+
+      {/* 1. «Только для тебя» (Строго 3 плейлиста: Открытия недели, Радар новинок, Плейлист Telegram) */}
       {filter === 'all' && (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>{personalizedHeading}</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
-            {favorites.length > 0 && (
-              <Pressable
-                onPress={() => router.navigate('/(tabs)/library')}
-                style={({ pressed }) => [styles.albumCard, { width: cardWidth }, pressed && styles.pressed]}
-              >
-                <View style={[styles.albumCover, { width: cardWidth, height: cardWidth, backgroundColor: '#0e1015' }]}>
-                  <Image source={FAVORITES_COVER} style={styles.coverImg} />
-                </View>
-                <Text style={styles.albumType}>Плейлист</Text>
-                <Text numberOfLines={1} style={styles.albumTitle}>
-                  Любимые треки
-                </Text>
-                <Text numberOfLines={1} style={styles.albumArtist}>
-                  {favorites.length} сохранённых
-                </Text>
-              </Pressable>
-            )}
-
             <Pressable
               onPress={() => router.push(`/playlist/${WEEKLY_DISCOVERIES_ID}` as never)}
               style={({ pressed }) => [styles.albumCard, { width: cardWidth }, pressed && styles.pressed]}
@@ -487,7 +408,7 @@ export default function HomeScreen() {
               <View style={[styles.albumCover, { width: cardWidth, height: cardWidth, backgroundColor: '#191b22' }]}>
                 <Image source={WEEKLY_COVER} style={styles.coverImg} />
               </View>
-              <Text style={styles.albumType}>Плейлист</Text>
+              <Text style={styles.albumType}>Плейлист · каждый пн 00:00</Text>
               <Text numberOfLines={1} style={styles.albumTitle}>
                 Открытия недели
               </Text>
@@ -503,12 +424,28 @@ export default function HomeScreen() {
               <View style={[styles.albumCover, { width: cardWidth, height: cardWidth, backgroundColor: '#22152a' }]}>
                 <Image source={RELEASE_RADAR_COVER} style={styles.coverImg} />
               </View>
-              <Text style={styles.albumType}>Плейлист · каждую среду</Text>
+              <Text style={styles.albumType}>Плейлист · каждую ср 00:00</Text>
               <Text numberOfLines={1} style={styles.albumTitle}>
                 Радар новинок
               </Text>
               <Text numberOfLines={1} style={styles.albumArtist}>
                 StevsMedia · {radarTracks.length || 20} треков
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => router.push(`/playlist/${TELEGRAM_PLAYLIST_ID}` as never)}
+              style={({ pressed }) => [styles.albumCard, { width: cardWidth }, pressed && styles.pressed]}
+            >
+              <View style={[styles.albumCover, { width: cardWidth, height: cardWidth, backgroundColor: '#0e1726' }]}>
+                <Image source={TELEGRAM_PLAYLIST_COVER} style={styles.coverImg} />
+              </View>
+              <Text style={styles.albumType}>Плейлист · Telegram</Text>
+              <Text numberOfLines={1} style={styles.albumTitle}>
+                Плейлист Telegram
+              </Text>
+              <Text numberOfLines={1} style={styles.albumArtist}>
+                {telegramTracks.length > 0 ? trackCountLabel(telegramTracks.length) : '@StevsMedia_bot'}
               </Text>
             </Pressable>
           </ScrollView>
@@ -540,13 +477,13 @@ export default function HomeScreen() {
           {stationsExpanded ? (
             <View style={styles.stationsExpandedGrid}>
               {RECOMMENDED_STATIONS.map((station) => {
-                const cols = windowWidth >= 768 ? 3 : 2;
+                const cols = windowWidth >= 1024 ? 4 : windowWidth >= 768 ? 3 : 2;
                 const gridW = Math.floor((windowWidth - horizontalPad * 2 - 12 * (cols - 1)) / cols);
                 const gridH = Math.round(gridW * 1.24);
                 return (
                   <Pressable
                     key={station.id}
-                    onPress={() => playVibeStation(station)}
+                    onPress={() => openVibeStation(station)}
                     style={({ pressed }) => [
                       styles.vibeStationCard,
                       { width: gridW, height: gridH, borderColor: hexToRgba(station.glowColor, 0.34) },
@@ -569,9 +506,17 @@ export default function HomeScreen() {
                           {station.subtitle}
                         </Text>
                       </View>
-                      <View style={styles.vibeStationPlayBtn}>
+                      <Pressable
+                        onPress={(e) => {
+                          e.stopPropagation();
+                          playVibeStation(station);
+                        }}
+                        hitSlop={8}
+                        style={styles.vibeStationPlayBtn}
+                        accessibilityLabel={`Слушать ${station.title}`}
+                      >
                         <AppIcon name="play" size={14} color="#090a0e" />
-                      </View>
+                      </Pressable>
                     </View>
                   </Pressable>
                 );
@@ -580,12 +525,12 @@ export default function HomeScreen() {
           ) : (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
               {RECOMMENDED_STATIONS.map((station) => {
-                const stWidth = windowWidth >= 768 ? 196 : Math.min(188, Math.max(162, Math.round(windowWidth * 0.44)));
+                const stWidth = isTablet ? 204 : Math.min(188, Math.max(162, Math.round(windowWidth * 0.44)));
                 const stHeight = Math.round(stWidth * 1.26);
                 return (
                   <Pressable
                     key={station.id}
-                    onPress={() => playVibeStation(station)}
+                    onPress={() => openVibeStation(station)}
                     style={({ pressed }) => [
                       styles.vibeStationCard,
                       { width: stWidth, height: stHeight, borderColor: hexToRgba(station.glowColor, 0.34) },
@@ -608,9 +553,17 @@ export default function HomeScreen() {
                           {station.subtitle}
                         </Text>
                       </View>
-                      <View style={styles.vibeStationPlayBtn}>
+                      <Pressable
+                        onPress={(e) => {
+                          e.stopPropagation();
+                          playVibeStation(station);
+                        }}
+                        hitSlop={8}
+                        style={styles.vibeStationPlayBtn}
+                        accessibilityLabel={`Слушать ${station.title}`}
+                      >
                         <AppIcon name="play" size={14} color="#090a0e" />
-                      </View>
+                      </Pressable>
                     </View>
                   </Pressable>
                 );
@@ -1413,5 +1366,22 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.74,
+  },
+  offlineBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 14,
+    borderRadius: 12,
+    backgroundColor: 'rgba(34, 197, 94, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(34, 197, 94, 0.3)',
+  },
+  offlineBannerText: {
+    color: '#bbf7d0',
+    fontSize: 12.5,
+    fontWeight: '700',
   },
 });

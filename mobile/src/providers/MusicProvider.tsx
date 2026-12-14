@@ -12,10 +12,14 @@ import {
   tracks,
 } from '../data/tracks';
 import {
+  clearEmailAuthToken,
   cloudConfigured,
+  discoverLiveBotApiUrl,
   fetchSupabaseAuthSettings,
+  getEmailAuthToken,
   getMobileRedirectUrl,
   localStore,
+  storeEmailAuthToken,
   SUPABASE_ANON_KEY,
   SUPABASE_URL,
   supabase,
@@ -300,8 +304,10 @@ type MusicContextValue = {
   recheckShieldStatus: () => Promise<boolean>;
   dismissShieldLockdown: () => void;
   sendEmailOtp: (email: string) => Promise<{ ok: boolean; error?: string }>;
-  verifyEmailOtp: (email: string, code: string) => Promise<{ ok: boolean; error?: string }>;
+  verifyEmailOtp: (email: string, code: string) => Promise<{ ok: boolean; isNewAccount?: boolean; error?: string }>;
+  updateEmailProfileName: (name: string) => Promise<void>;
   signInWithGoogle: () => Promise<{ ok: boolean; needsProviderSetup?: boolean; error?: string }>;
+  telegramTracks: MusicTrack[];
   importAudio: () => Promise<void>;
   isOnline: boolean;
   offlineTrackIds: string[];
@@ -342,7 +348,7 @@ type MusicContextValue = {
 
 const STORAGE_KEY = 'stevsmedia-mobile-v2';
 const DEVICE_ID_STORAGE_KEY = 'stevsmedia-mobile-device-id-v2';
-const CURRENT_VERSION_TAG = '1.6.0';
+const CURRENT_VERSION_TAG = '1.7.0';
 
 // Only remove obsolete legacy tracks — keep all BONES & user tracks intact!
 const isRemovedBuiltinId = (id: string) => /^(?:import-|emin-nilsen-bastilla)/.test(id);
@@ -817,7 +823,11 @@ export function MusicProvider({ children }: PropsWithChildren) {
   );
 
   const refreshEcosystemLibrary = useCallback(async () => {
-    const base = resolveBotApi();
+    let base = resolveBotApi();
+    if (!base) {
+      base = await discoverLiveBotApiUrl(ecoApiUrlRef.current);
+      if (base) setEcoApiUrl(base);
+    }
     const tgU = ecoTgUserRef.current;
     if (!base || (!userIdRef.current && !tgU?.id)) return;
     try {
@@ -845,7 +855,11 @@ export function MusicProvider({ children }: PropsWithChildren) {
       showToast('✓ Экосистема уже подключена');
       return;
     }
-    const base = resolveBotApi();
+    let base = resolveBotApi();
+    if (!base) {
+      base = await discoverLiveBotApiUrl(ecoApiUrlRef.current);
+      if (base) setEcoApiUrl(base);
+    }
     if (!base) {
       void Linking.openURL('https://t.me/StevsMedia_bot?start=connect_eco').catch(() => {});
       showToast('Откройте @StevsMedia_bot для подключения экосистемы');
@@ -1732,6 +1746,52 @@ export function MusicProvider({ children }: PropsWithChildren) {
     return () => {
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
+    };
+  }, [isTrackOffline, player, showToast]);
+
+  // Native Android & iOS online/offline reachability probe (detects Airplane Mode & network restore)
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    let alive = true;
+    const checkReachability = async () => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 3200);
+      try {
+        const res = await fetch('https://stevsone.github.io/StevsMedia/icon.svg', {
+          method: 'HEAD',
+          signal: ctrl.signal,
+        });
+        clearTimeout(timer);
+        if (!alive) return;
+        const ok = Boolean(res.ok || res.status === 304 || res.status === 200);
+        if (ok && !isOnlineRef.current) {
+          setIsOnline(true);
+          showToast('Интернет подключён — вся музыка снова доступна.');
+        } else if (!ok && isOnlineRef.current) {
+          setIsOnline(false);
+        }
+      } catch {
+        clearTimeout(timer);
+        if (!alive) return;
+        if (isOnlineRef.current) {
+          setIsOnline(false);
+          const cur = currentRef.current;
+          if (cur && statusRef.current.playing && !isTrackOffline(cur.id)) {
+            try { player.pause(); } catch {}
+            showToast('Офлайн-режим: доступны скачанные треки.');
+          }
+        }
+      }
+    };
+    void checkReachability();
+    const appSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') void checkReachability();
+    });
+    const iv = setInterval(() => void checkReachability(), 25000);
+    return () => {
+      alive = false;
+      appSub.remove();
+      clearInterval(iv);
     };
   }, [isTrackOffline, player, showToast]);
 
@@ -3491,6 +3551,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
     }
     setUserId(null);
     setLocalProfile(null);
+    await clearEmailAuthToken().catch(() => {});
     setRemoteState(null);
     setOnlineDeviceRows([]);
     setCurrentId(null);
@@ -3651,44 +3712,157 @@ export function MusicProvider({ children }: PropsWithChildren) {
     };
   }, [recheckShieldStatus, evaluateShieldRow]);
 
+  const lastOtpProviderRef = useRef<'resend' | 'supabase'>('resend');
+
   const sendEmailOtp = useCallback(
     async (rawEmail: string): Promise<{ ok: boolean; error?: string }> => {
       const clean = rawEmail.trim().toLowerCase();
-      if (!clean || !clean.includes('@')) {
+      if (!clean || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
         return { ok: false, error: 'Введи корректный адрес Gmail или e-mail.' };
       }
-      if (!supabase) return { ok: false, error: 'Облако Supabase не настроено.' };
-      const { error } = await supabase.auth.signInWithOtp({
-        email: clean,
-        options: {
-          shouldCreateUser: true,
-          emailRedirectTo: getMobileRedirectUrl(),
-        },
-      });
-      if (error) return { ok: false, error: error.message };
-      showToast(`Письмо отправлено на ${clean}`);
-      return { ok: true };
+
+      // 1. Primary: Resend Gmail-only 6-digit OTP via live StevsMedia API
+      let resendErr = '';
+      let resendNotConfigured = false;
+      const apiBase = await discoverLiveBotApiUrl(ecoApiUrlRef.current);
+      if (apiBase) {
+        setEcoApiUrl(apiBase);
+        try {
+          const r = await fetch(`${apiBase}/api/auth/email-otp/send`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: clean }),
+          });
+          const j = await r.json().catch(() => null);
+          if (r.ok && j?.ok && Array.isArray(j.deliveredVia) && j.deliveredVia.includes('email')) {
+            lastOtpProviderRef.current = 'resend';
+            showToast(`6-значный код отправлен на ${clean}`);
+            return { ok: true };
+          }
+          resendNotConfigured = j?.mailConfigured === false;
+          resendErr = String(j?.error || '');
+        } catch (err) {
+          resendErr = err instanceof Error ? err.message : '';
+        }
+      }
+
+      // 2. Fallback: Supabase OTP only when Resend API is unreachable or not configured
+      if ((!apiBase || resendNotConfigured) && supabase) {
+        const { error } = await supabase.auth.signInWithOtp({
+          email: clean,
+          options: {
+            shouldCreateUser: true,
+            emailRedirectTo: getMobileRedirectUrl(),
+          },
+        });
+        if (!error) {
+          lastOtpProviderRef.current = 'supabase';
+          showToast(`Код отправлен на ${clean}`);
+          return { ok: true };
+        }
+        resendErr = resendErr || error.message;
+      }
+
+      return { ok: false, error: resendErr || 'Не удалось отправить код на почту. Проверь подключение и попробуй снова.' };
     },
     [showToast]
   );
 
   const verifyEmailOtp = useCallback(
-    async (rawEmail: string, rawCode: string): Promise<{ ok: boolean; error?: string }> => {
+    async (rawEmail: string, rawCode: string): Promise<{ ok: boolean; isNewAccount?: boolean; error?: string }> => {
       const cleanEmail = rawEmail.trim().toLowerCase();
-      const token = rawCode.replace(/\s+/g, '').trim();
+      const token = rawCode.replace(/\D+/g, '').slice(0, 6);
       if (!cleanEmail || token.length < 6) {
-        return { ok: false, error: 'Введи 6-значный код из письма.' };
+        return { ok: false, error: 'Введи 6-значный код из письма на Gmail.' };
       }
-      if (!supabase) return { ok: false, error: 'Облако Supabase не настроено.' };
-      let res = await supabase.auth.verifyOtp({ email: cleanEmail, token, type: 'email' });
-      if (res.error) {
-        res = await supabase.auth.verifyOtp({ email: cleanEmail, token, type: 'signup' });
+
+      const verifyViaResendApi = async (): Promise<{ ok: boolean; isNewAccount?: boolean; error?: string }> => {
+        const apiBase = await discoverLiveBotApiUrl(ecoApiUrlRef.current);
+        if (!apiBase) return { ok: false, error: 'Сервер авторизации недоступен.' };
+        setEcoApiUrl(apiBase);
+        const r = await fetch(`${apiBase}/api/auth/email-otp/verify`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: cleanEmail, code: token }),
+        });
+        const j = await r.json().catch(() => null);
+        if (!r.ok || !j?.ok || !j?.user) {
+          return { ok: false, error: String(j?.error || 'Неверный или истёкший 6-значный код.') };
+        }
+        if (typeof j.authToken === 'string' && j.authToken) {
+          await storeEmailAuthToken(j.authToken).catch(() => {});
+        }
+        if (j.session?.access_token && j.session?.refresh_token && supabase) {
+          await supabase.auth.setSession({
+            access_token: j.session.access_token,
+            refresh_token: j.session.refresh_token,
+          }).catch(() => {});
+        }
+        const meta = j.user.user_metadata || {};
+        const resolvedName = String(meta.full_name || meta.display_name || cleanEmail.split('@')[0]).trim();
+        const profileObj: LocalUserProfile = {
+          id: String(j.user.id || `em_${cleanEmail}`),
+          username: resolvedName,
+          email: cleanEmail,
+          avatar: String(meta.avatar_url || '') || undefined,
+          provider: 'email',
+          totpEnabled: Boolean(localProfile?.email === cleanEmail && localProfile?.totpEnabled),
+          totpSecret: localProfile?.email === cleanEmail ? localProfile?.totpSecret || null : null,
+        };
+        setLocalProfile(profileObj);
+        showToast(j.isNewAccount ? 'Почта подтверждена! Добро пожаловать в StevsMedia.' : `С возвращением, ${resolvedName}!`);
+        return { ok: true, isNewAccount: Boolean(j.isNewAccount) };
+      };
+
+      if (lastOtpProviderRef.current === 'supabase' && supabase) {
+        let res = await supabase.auth.verifyOtp({ email: cleanEmail, token, type: 'email' });
+        if (res.error) res = await supabase.auth.verifyOtp({ email: cleanEmail, token, type: 'signup' });
+        if (!res.error) {
+          showToast('Почта подтверждена! Добро пожаловать в StevsMedia.');
+          return { ok: true, isNewAccount: false };
+        }
+        const fallbackRes = await verifyViaResendApi();
+        if (fallbackRes.ok) return fallbackRes;
+        return { ok: false, error: res.error.message || fallbackRes.error || 'Неверный или устаревший код.' };
       }
-      if (res.error) return { ok: false, error: res.error.message || 'Неверный или устаревший код.' };
-      showToast('Почта подтверждена! Добро пожаловать в StevsMedia.');
-      return { ok: true };
+
+      const resendRes = await verifyViaResendApi();
+      if (resendRes.ok) return resendRes;
+
+      if (supabase) {
+        let sbRes = await supabase.auth.verifyOtp({ email: cleanEmail, token, type: 'email' });
+        if (sbRes.error) sbRes = await supabase.auth.verifyOtp({ email: cleanEmail, token, type: 'signup' });
+        if (!sbRes.error) {
+          showToast('Почта подтверждена! Добро пожаловать в StevsMedia.');
+          return { ok: true, isNewAccount: false };
+        }
+      }
+      return resendRes;
     },
-    [showToast]
+    [localProfile, showToast]
+  );
+
+  const updateEmailProfileName = useCallback(
+    async (rawName: string): Promise<void> => {
+      const cleanName = rawName.trim().slice(0, 36);
+      if (!cleanName) return;
+      setLocalProfile((prev) => (prev ? { ...prev, username: cleanName } : prev));
+      try {
+        const emTok = await getEmailAuthToken();
+        const apiBase = await discoverLiveBotApiUrl(ecoApiUrlRef.current);
+        if (emTok && apiBase) {
+          await fetch(`${apiBase}/api/auth/email-profile`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${emTok}` },
+            body: JSON.stringify({ displayName: cleanName }),
+          });
+        }
+        if (supabase) {
+          await supabase.auth.updateUser({ data: { full_name: cleanName, display_name: cleanName } }).catch(() => {});
+        }
+      } catch {}
+    },
+    []
   );
 
   const signInWithGoogle = useCallback(async (): Promise<{
@@ -3777,6 +3951,11 @@ export function MusicProvider({ children }: PropsWithChildren) {
     setLocalTracks((prev) => [...prev, ...added]);
     showToast(`Импортировано: ${added.length}`);
   }, [showToast, requireAuth]);
+
+  const telegramTracks = useMemo(
+    () => localTracks.filter((t) => t.style === 'Telegram' || t.releaseKey?.startsWith('tg-dl:')),
+    [localTracks]
+  );
 
   const effectiveRate = current?.playbackRate || 1;
   const effectiveProgress = isRemoteControlling ? remotePosSec : (status.currentTime ?? 0) / effectiveRate;
@@ -3904,7 +4083,9 @@ export function MusicProvider({ children }: PropsWithChildren) {
       dismissShieldLockdown,
       sendEmailOtp,
       verifyEmailOtp,
+      updateEmailProfileName,
       signInWithGoogle,
+      telegramTracks,
       importAudio,
       isOnline,
       offlineTrackIds,
@@ -4041,7 +4222,9 @@ export function MusicProvider({ children }: PropsWithChildren) {
       dismissShieldLockdown,
       sendEmailOtp,
       verifyEmailOtp,
+      updateEmailProfileName,
       signInWithGoogle,
+      telegramTracks,
       importAudio,
       isOnline,
       offlineTrackIds,

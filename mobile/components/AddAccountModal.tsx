@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -17,7 +17,7 @@ import { useMusic } from '../src/providers/MusicProvider';
 import { accentTextColor, theme } from '../src/theme';
 import { AppIcon, SmLogoMark } from './Icons';
 
-type AuthStep = 'welcome' | 'login' | 'signup' | 'otp';
+type AuthStep = 'email' | 'code' | 'name';
 
 export function AddAccountModal() {
   const insets = useSafeAreaInsets();
@@ -25,30 +25,84 @@ export function AddAccountModal() {
     addAccountModalOpen,
     setAddAccountModalOpen,
     signInWithGoogle,
-    signInWithPassword,
-    signUpWithPassword,
     sendEmailOtp,
     verifyEmailOtp,
+    updateEmailProfileName,
     accentColor,
     showToast,
   } = useMusic();
 
-  const [step, setStep] = useState<AuthStep>('welcome');
+  const [step, setStep] = useState<AuthStep>('email');
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [otpCode, setOtpCode] = useState('');
-  const [otpSent, setOtpSent] = useState(false);
+  const [displayName, setDisplayName] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const t = setTimeout(() => setResendCooldown((v) => Math.max(0, v - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [resendCooldown]);
 
   const close = () => {
     setBusy(false);
     setErrorMsg('');
-    setStep('welcome');
-    setOtpSent(false);
+    setStep('email');
     setOtpCode('');
-    setPassword('');
+    setDisplayName('');
+    setResendCooldown(0);
     setAddAccountModalOpen(false);
+  };
+
+  const handleSendCode = async () => {
+    setErrorMsg('');
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setErrorMsg('Введи корректный адрес Gmail (например, name@gmail.com).');
+      return;
+    }
+    setBusy(true);
+    const res = await sendEmailOtp(cleanEmail);
+    setBusy(false);
+    if (res.ok) {
+      setStep('code');
+      setResendCooldown(30);
+    } else {
+      setErrorMsg(res.error || 'Не удалось отправить 6-значный код на почту.');
+    }
+  };
+
+  const handleVerifyCode = async () => {
+    setErrorMsg('');
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanCode = otpCode.replace(/\D+/g, '').slice(0, 6);
+    if (cleanCode.length !== 6) {
+      setErrorMsg('Введи 6-значный код из письма на Gmail.');
+      return;
+    }
+    setBusy(true);
+    const res = await verifyEmailOtp(cleanEmail, cleanCode);
+    setBusy(false);
+    if (res.ok) {
+      if (res.isNewAccount) {
+        setDisplayName(cleanEmail.split('@')[0]);
+        setStep('name');
+      } else {
+        close();
+      }
+    } else {
+      setErrorMsg(res.error || 'Неверный или истёкший код.');
+    }
+  };
+
+  const handleFinishName = async () => {
+    const cleanName = displayName.trim() || email.trim().split('@')[0] || 'StevsMedia';
+    setBusy(true);
+    await updateEmailProfileName(cleanName);
+    setBusy(false);
+    close();
   };
 
   const handleGoogle = async () => {
@@ -60,52 +114,19 @@ export function AddAccountModal() {
     else if (res.error) setErrorMsg(res.error);
   };
 
+  const handleAppleInfo = () => {
+    showToast('Войди по 6-значному коду Gmail выше — работает на iPhone, iPad, Mac и Android!');
+  };
+
   const handleTelegramConnect = () => {
-    const url = 'https://t.me/StevsMedia_bot?start=connect';
+    const url = 'https://t.me/StevsMedia_bot?start=connect_eco';
     void Linking.openURL(url).catch(() => showToast('Открой @StevsMedia_bot в Telegram'));
   };
 
-  const handleSubmitEmail = async () => {
-    setErrorMsg('');
-    const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      setErrorMsg('Введи корректный адрес эл. почты.');
-      return;
-    }
-
-    if (step === 'otp') {
-      setBusy(true);
-      if (!otpSent) {
-        const res = await sendEmailOtp(cleanEmail);
-        setBusy(false);
-        if (res.ok) setOtpSent(true);
-        else setErrorMsg(res.error || 'Не удалось отправить код.');
-      } else {
-        const res = await verifyEmailOtp(cleanEmail, otpCode);
-        setBusy(false);
-        if (res.ok) close();
-        else setErrorMsg(res.error || 'Неверный код.');
-      }
-      return;
-    }
-
-    if (password.length < 6) {
-      setErrorMsg('Введи пароль (минимум 6 символов) или используй вход по коду.');
-      return;
-    }
-
-    setBusy(true);
-    const res =
-      step === 'signup'
-        ? await signUpWithPassword(cleanEmail, password)
-        : await signInWithPassword(cleanEmail, password);
-    setBusy(false);
-    if (res.ok) close();
-    else setErrorMsg(res.error || 'Не удалось выполнить вход.');
-  };
+  if (!addAccountModalOpen) return null;
 
   return (
-    <Modal visible={addAccountModalOpen} animationType="slide" onRequestClose={close}>
+    <Modal visible={addAccountModalOpen} animationType="slide" transparent={false} onRequestClose={close}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={[
@@ -116,213 +137,233 @@ export function AddAccountModal() {
           },
         ]}
       >
-        {step === 'welcome' ? (
-          /* Photo 14: «Добавить аккаунт» Welcome Screen */
-          <View style={styles.welcomeWrap}>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.formScroll}
+        >
+          <View style={styles.formContainer}>
             <View style={styles.topBar}>
-              <View style={{ width: 40 }} />
-              <Text style={styles.topTitle}>Добавить аккаунт</Text>
-              <Pressable onPress={close} style={styles.iconBtn} hitSlop={10} accessibilityLabel="Закрыть">
-                <AppIcon name="close" size={23} color="#ffffff" />
-              </Pressable>
-            </View>
-
-            <View style={styles.heroCenter}>
-              <View style={styles.logoCircle}>
-                <SmLogoMark height={26} />
-              </View>
-              <Text style={styles.heroHeadline}>Миллионы треков.{'\n'}Бесплатно в StevsMedia.</Text>
-
-              <View style={styles.welcomeBtns}>
+              {step === 'code' ? (
                 <Pressable
                   onPress={() => {
                     setErrorMsg('');
-                    setStep('signup');
+                    setOtpCode('');
+                    setStep('email');
                   }}
+                  style={styles.backCircle}
+                  accessibilityLabel="Назад"
+                >
+                  <AppIcon name="back" size={21} color="#ffffff" />
+                </Pressable>
+              ) : (
+                <View style={{ width: 40 }} />
+              )}
+              <Text style={styles.topTitle}>
+                {step === 'code'
+                  ? 'Код из Gmail'
+                  : step === 'name'
+                    ? 'Новый профиль'
+                    : 'Вход в StevsMedia'}
+              </Text>
+              <Pressable onPress={close} style={styles.iconBtn} hitSlop={10} accessibilityLabel="Закрыть">
+                <AppIcon name="close" size={22} color="#ffffff" />
+              </Pressable>
+            </View>
+
+            <View style={styles.brandBlock}>
+              <View style={styles.logoCircle}>
+                <SmLogoMark height={24} />
+              </View>
+              <Text style={styles.heroHeadline}>
+                {step === 'code'
+                  ? 'Введи 6-значный код'
+                  : step === 'name'
+                    ? 'Как тебя называть?'
+                    : 'Вход без пароля'}
+              </Text>
+              <Text style={styles.heroSub}>
+                {step === 'code'
+                  ? `Отправили письмо на ${email.trim().toLowerCase()}. Проверь «Входящие» и папку «Спам».`
+                  : step === 'name'
+                    ? 'Имя отобразится в твоём профиле и подборках «Только для тебя».'
+                    : 'Введи Gmail — мы пришлём 6-значный код для входа или регистрации.'}
+              </Text>
+            </View>
+
+            {step === 'email' && (
+              <View style={styles.formBody}>
+                <Text style={styles.fieldLabel}>Gmail / эл. почта</Text>
+                <TextInput
+                  value={email}
+                  onChangeText={setEmail}
+                  placeholder="name@gmail.com"
+                  placeholderTextColor="#696d7a"
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="done"
+                  onSubmitEditing={() => void handleSendCode()}
+                  style={styles.textInput}
+                />
+
+                {Boolean(errorMsg) && (
+                  <View style={styles.errorBox}>
+                    <Text style={styles.errorText}>{errorMsg}</Text>
+                  </View>
+                )}
+
+                <Pressable
+                  onPress={() => void handleSendCode()}
+                  disabled={busy}
                   style={({ pressed }) => [
                     styles.primaryPill,
-                    { backgroundColor: accentColor },
+                    { backgroundColor: accentColor, marginTop: 18 },
+                    pressed && styles.pressed,
+                    busy && { opacity: 0.7 },
+                  ]}
+                >
+                  {busy ? (
+                    <ActivityIndicator size="small" color={accentTextColor(accentColor)} />
+                  ) : (
+                    <Text style={[styles.primaryPillText, { color: accentTextColor(accentColor) }]}>
+                      Получить 6-значный код
+                    </Text>
+                  )}
+                </Pressable>
+
+                <Text style={styles.orLabel}>или</Text>
+
+                <View style={styles.oauthStack}>
+                  <Pressable
+                    onPress={() => void handleGoogle()}
+                    disabled={busy}
+                    style={({ pressed }) => [styles.oauthPill, pressed && styles.pressed]}
+                  >
+                    <View style={styles.googleBadge}>
+                      <Text style={styles.googleBadgeText}>G</Text>
+                    </View>
+                    <Text style={styles.oauthPillText}>Войти через Google</Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={handleAppleInfo}
+                    disabled={busy}
+                    style={({ pressed }) => [styles.oauthPill, pressed && styles.pressed]}
+                  >
+                    <View style={[styles.socialBadge, { backgroundColor: '#ffffff' }]}>
+                      <Text style={{ color: '#090a0e', fontSize: 14, fontWeight: '900' }}></Text>
+                    </View>
+                    <Text style={styles.oauthPillText}>Войти через Apple</Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={handleTelegramConnect}
+                    disabled={busy}
+                    style={({ pressed }) => [styles.oauthPill, pressed && styles.pressed]}
+                  >
+                    <View style={[styles.socialBadge, { backgroundColor: '#229ED9' }]}>
+                      <AppIcon name="send" size={14} color="#ffffff" />
+                    </View>
+                    <Text style={styles.oauthPillText}>Подключить Telegram-бота</Text>
+                  </Pressable>
+                </View>
+              </View>
+            )}
+
+            {step === 'code' && (
+              <View style={styles.formBody}>
+                <Text style={styles.fieldLabel}>6-значный код из письма</Text>
+                <TextInput
+                  value={otpCode}
+                  onChangeText={(v) => setOtpCode(v.replace(/\D+/g, '').slice(0, 6))}
+                  placeholder="000000"
+                  placeholderTextColor="#696d7a"
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  autoFocus
+                  returnKeyType="done"
+                  onSubmitEditing={() => void handleVerifyCode()}
+                  style={[styles.textInput, styles.otpInput]}
+                />
+
+                {Boolean(errorMsg) && (
+                  <View style={styles.errorBox}>
+                    <Text style={styles.errorText}>{errorMsg}</Text>
+                  </View>
+                )}
+
+                <Pressable
+                  onPress={() => void handleVerifyCode()}
+                  disabled={busy}
+                  style={({ pressed }) => [
+                    styles.primaryPill,
+                    { backgroundColor: accentColor, marginTop: 18 },
+                    pressed && styles.pressed,
+                    busy && { opacity: 0.7 },
+                  ]}
+                >
+                  {busy ? (
+                    <ActivityIndicator size="small" color={accentTextColor(accentColor)} />
+                  ) : (
+                    <Text style={[styles.primaryPillText, { color: accentTextColor(accentColor) }]}>
+                      Подтвердить и войти
+                    </Text>
+                  )}
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    if (resendCooldown <= 0 && !busy) void handleSendCode();
+                  }}
+                  disabled={resendCooldown > 0 || busy}
+                  style={styles.resendBtn}
+                >
+                  <Text style={[styles.resendText, resendCooldown > 0 && { opacity: 0.55 }]}>
+                    {resendCooldown > 0
+                      ? `Отправить код повторно через ${resendCooldown} с`
+                      : 'Отправить код повторно'}
+                  </Text>
+                </Pressable>
+              </View>
+            )}
+
+            {step === 'name' && (
+              <View style={styles.formBody}>
+                <Text style={styles.fieldLabel}>Имя профиля</Text>
+                <TextInput
+                  value={displayName}
+                  onChangeText={setDisplayName}
+                  placeholder="Например, StevsOne"
+                  placeholderTextColor="#696d7a"
+                  maxLength={32}
+                  autoFocus
+                  returnKeyType="done"
+                  onSubmitEditing={() => void handleFinishName()}
+                  style={styles.textInput}
+                />
+
+                <Pressable
+                  onPress={() => void handleFinishName()}
+                  disabled={busy}
+                  style={({ pressed }) => [
+                    styles.primaryPill,
+                    { backgroundColor: accentColor, marginTop: 20 },
                     pressed && styles.pressed,
                   ]}
                 >
-                  <Text style={[styles.primaryPillText, { color: accentTextColor(accentColor) }]}>
-                    Зарегистрироваться
-                  </Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={() => {
-                    setErrorMsg('');
-                    setStep('login');
-                  }}
-                  style={({ pressed }) => [styles.outlinePill, pressed && styles.pressed]}
-                >
-                  <Text style={styles.outlinePillText}>Войти</Text>
+                  {busy ? (
+                    <ActivityIndicator size="small" color={accentTextColor(accentColor)} />
+                  ) : (
+                    <Text style={[styles.primaryPillText, { color: accentTextColor(accentColor) }]}>
+                      Начать слушать
+                    </Text>
+                  )}
                 </Pressable>
               </View>
-            </View>
-
-            <Text style={styles.disclaimer}>
-              Все, кто пользуется этим устройством, смогут получить доступ к твоему аккаунту, пока
-              ты не включишь защиту StevsMedia Shield и 2FA.
-            </Text>
+            )}
           </View>
-        ) : (
-          /* Photo 15: Clean «Вход» / «Регистрация» Screen */
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.formScroll}
-          >
-            <View style={styles.topBar}>
-              <Pressable
-                onPress={() => {
-                  setErrorMsg('');
-                  setOtpSent(false);
-                  setStep('welcome');
-                }}
-                style={styles.backCircle}
-                accessibilityLabel="Назад"
-              >
-                <AppIcon name="back" size={22} color="#ffffff" />
-              </Pressable>
-              <Text style={styles.topTitle}>
-                {step === 'signup' ? 'Регистрация' : step === 'otp' ? 'Вход по коду' : 'Вход'}
-              </Text>
-              <View style={{ width: 42 }} />
-            </View>
-
-            <View style={styles.formBody}>
-              <Text style={styles.fieldLabel}>Эл. почта</Text>
-              <TextInput
-                value={email}
-                onChangeText={setEmail}
-                placeholder="name@gmail.com"
-                placeholderTextColor="#696d7a"
-                keyboardType="email-address"
-                autoCapitalize="none"
-                autoCorrect={false}
-                style={styles.textInput}
-              />
-
-              {step !== 'otp' ? (
-                <>
-                  <Text style={[styles.fieldLabel, { marginTop: 14 }]}>Пароль</Text>
-                  <TextInput
-                    value={password}
-                    onChangeText={setPassword}
-                    placeholder="Минимум 6 символов"
-                    placeholderTextColor="#696d7a"
-                    secureTextEntry
-                    autoCapitalize="none"
-                    style={styles.textInput}
-                  />
-                </>
-              ) : otpSent ? (
-                <>
-                  <Text style={[styles.fieldLabel, { marginTop: 14 }]}>Код из письма (6 цифр)</Text>
-                  <TextInput
-                    value={otpCode}
-                    onChangeText={setOtpCode}
-                    placeholder="123456"
-                    placeholderTextColor="#696d7a"
-                    keyboardType="number-pad"
-                    maxLength={8}
-                    style={styles.textInput}
-                  />
-                </>
-              ) : null}
-
-              {Boolean(errorMsg) && (
-                <View style={styles.errorBox}>
-                  <Text style={styles.errorText}>{errorMsg}</Text>
-                </View>
-              )}
-
-              <Pressable
-                onPress={() => void handleSubmitEmail()}
-                disabled={busy}
-                style={({ pressed }) => [
-                  styles.primaryPill,
-                  { backgroundColor: accentColor, marginTop: 20 },
-                  pressed && styles.pressed,
-                  busy && { opacity: 0.7 },
-                ]}
-              >
-                {busy ? (
-                  <ActivityIndicator size="small" color={accentTextColor(accentColor)} />
-                ) : (
-                  <Text style={[styles.primaryPillText, { color: accentTextColor(accentColor) }]}>
-                    {step === 'otp'
-                      ? otpSent
-                        ? 'Подтвердить код'
-                        : 'Отправить код на почту'
-                      : 'Продолжить'}
-                  </Text>
-                )}
-              </Pressable>
-
-              <Text style={styles.orLabel}>Или войди другим способом</Text>
-
-              <View style={styles.oauthStack}>
-                <Pressable
-                  onPress={() => void handleGoogle()}
-                  disabled={busy}
-                  style={({ pressed }) => [styles.oauthPill, pressed && styles.pressed]}
-                >
-                  <View style={styles.googleBadge}>
-                    <Text style={styles.googleBadgeText}>G</Text>
-                  </View>
-                  <Text style={styles.oauthPillText}>Войти через Google</Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={handleTelegramConnect}
-                  disabled={busy}
-                  style={({ pressed }) => [styles.oauthPill, pressed && styles.pressed]}
-                >
-                  <View style={[styles.socialBadge, { backgroundColor: '#229ED9' }]}>
-                    <AppIcon name="send" size={14} color="#ffffff" />
-                  </View>
-                  <Text style={styles.oauthPillText}>Войти через Telegram</Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={() => {
-                    setErrorMsg('');
-                    setOtpSent(false);
-                    setStep(step === 'otp' ? 'login' : 'otp');
-                  }}
-                  disabled={busy}
-                  style={({ pressed }) => [styles.oauthPill, pressed && styles.pressed]}
-                >
-                  <View style={[styles.socialBadge, { backgroundColor: 'rgba(255,255,255,0.14)' }]}>
-                    <AppIcon name="mail" size={15} color="#ffffff" />
-                  </View>
-                  <Text style={styles.oauthPillText}>
-                    {step === 'otp' ? 'Войти по паролю' : 'Войти по коду на почту'}
-                  </Text>
-                </Pressable>
-              </View>
-
-              <View style={styles.bottomSwitch}>
-                <Text style={styles.bottomMuted}>
-                  {step === 'signup' ? 'Уже есть аккаунт?' : 'Нет аккаунта?'}
-                </Text>
-                <Pressable
-                  onPress={() => {
-                    setErrorMsg('');
-                    setStep(step === 'signup' ? 'login' : 'signup');
-                  }}
-                >
-                  <Text style={styles.bottomLink}>
-                    {step === 'signup' ? 'Войти' : 'Зарегистрироваться'}
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
-          </ScrollView>
-        )}
+        </ScrollView>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -331,197 +372,187 @@ export function AddAccountModal() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: '#0e0f12',
+    minHeight: '100%',
+    backgroundColor: '#0b0c10',
     paddingHorizontal: 20,
   },
-  welcomeWrap: {
-    flex: 1,
-    justifyContent: 'space-between',
+  formScroll: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingBottom: 24,
+  },
+  formContainer: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
   },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 12,
+    marginBottom: 10,
   },
   topTitle: {
     color: '#ffffff',
-    fontSize: 17,
+    fontSize: 16.5,
     fontWeight: '800',
   },
   iconBtn: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255,255,255,0.08)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   backCircle: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255,255,255,0.08)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  heroCenter: {
+  brandBlock: {
     alignItems: 'center',
-    gap: 22,
+    marginBottom: 16,
+    gap: 7,
   },
   logoCircle: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    backgroundColor: '#1a1c24',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.18)',
+    width: 48,
+    height: 48,
+    borderRadius: 15,
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   heroHeadline: {
     color: '#ffffff',
-    fontSize: 31,
+    fontSize: 22,
     fontWeight: '900',
     textAlign: 'center',
-    lineHeight: 37,
-    letterSpacing: -0.7,
+    letterSpacing: -0.4,
   },
-  welcomeBtns: {
-    width: '100%',
-    gap: 12,
-    marginTop: 14,
-  },
-  primaryPill: {
-    width: '100%',
-    height: 48,
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  primaryPillText: {
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  outlinePill: {
-    width: '100%',
-    height: 52,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.34)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  outlinePillText: {
-    color: '#ffffff',
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  disclaimer: {
-    color: '#9ca1ae',
-    fontSize: 12.5,
-    textAlign: 'center',
+  heroSub: {
+    color: theme.muted,
+    fontSize: 13,
     lineHeight: 18,
-    paddingHorizontal: 8,
-  },
-  formScroll: {
-    flexGrow: 1,
-    paddingBottom: 24,
+    textAlign: 'center',
+    maxWidth: 340,
   },
   formBody: {
-    marginTop: 12,
+    width: '100%',
   },
   fieldLabel: {
-    color: '#ffffff',
-    fontSize: 14.5,
-    fontWeight: '800',
-    marginBottom: 6,
+    color: '#e5e7eb',
+    fontSize: 13,
+    fontWeight: '700',
+    marginBottom: 8,
   },
   textInput: {
-    height: 46,
-    borderRadius: 8,
+    height: 50,
+    borderRadius: 14,
+    backgroundColor: '#15171e',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.24)',
-    backgroundColor: '#15171d',
+    borderColor: 'rgba(255,255,255,0.12)',
+    paddingHorizontal: 15,
     color: '#ffffff',
-    fontSize: 15,
-    paddingHorizontal: 14,
+    fontSize: 15.5,
+    fontWeight: '600',
+  },
+  otpInput: {
+    textAlign: 'center',
+    fontSize: 26,
+    fontWeight: '900',
+    letterSpacing: 10,
+    height: 58,
   },
   errorBox: {
     marginTop: 12,
-    borderRadius: 10,
-    padding: 11,
+    borderRadius: 12,
     backgroundColor: 'rgba(225, 29, 72, 0.16)',
     borderWidth: 1,
     borderColor: 'rgba(225, 29, 72, 0.42)',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
   errorText: {
     color: '#fecdd3',
-    fontSize: 13,
-    textAlign: 'center',
+    fontSize: 12.5,
     lineHeight: 18,
+    textAlign: 'center',
+  },
+  primaryPill: {
+    height: 50,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
+  primaryPillText: {
+    fontSize: 15,
+    fontWeight: '800',
   },
   orLabel: {
-    color: '#c4c8d4',
-    fontSize: 13,
+    color: theme.muted,
+    fontSize: 12,
     fontWeight: '600',
     textAlign: 'center',
-    marginVertical: 16,
+    marginVertical: 11,
   },
   oauthStack: {
-    gap: 10,
+    gap: 8,
   },
   oauthPill: {
-    height: 47,
+    height: 44,
     borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.06)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.28)',
+    borderColor: 'rgba(255,255,255,0.14)',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 18,
-    position: 'relative',
+    gap: 10,
+    paddingHorizontal: 16,
+  },
+  oauthPillText: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '700',
   },
   googleBadge: {
-    position: 'absolute',
-    left: 16,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     backgroundColor: '#ffffff',
     alignItems: 'center',
     justifyContent: 'center',
   },
   googleBadgeText: {
     color: '#4285F4',
-    fontSize: 15,
+    fontSize: 13.5,
     fontWeight: '900',
   },
   socialBadge: {
-    position: 'absolute',
-    left: 16,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  oauthPillText: {
-    color: '#ffffff',
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  bottomSwitch: {
+  resendBtn: {
+    marginTop: 18,
+    paddingVertical: 8,
     alignItems: 'center',
-    gap: 6,
-    marginTop: 22,
   },
-  bottomMuted: {
-    color: '#a3a7b4',
-    fontSize: 14,
+  resendText: {
+    color: '#e5e7eb',
+    fontSize: 13.5,
+    fontWeight: '700',
   },
-  bottomLink: {
-    color: '#ffffff',
-    fontSize: 16,
-    fontWeight: '800',
+  pressed: {
+    opacity: 0.78,
   },
-  pressed: { opacity: 0.74 },
 });

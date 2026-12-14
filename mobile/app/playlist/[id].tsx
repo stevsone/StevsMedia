@@ -6,11 +6,15 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { TrackRow } from '../../components/TrackRow';
 import { AppIcon } from '../../components/Icons';
 import {
+  buildVibeStationTracks,
   getYearRecapTargetYear,
   MusicTrack,
   RELEASE_RADAR_BANNER,
   RELEASE_RADAR_COVER,
   RELEASE_RADAR_ID,
+  TELEGRAM_PLAYLIST_COVER,
+  TELEGRAM_PLAYLIST_ID,
+  VIBE_STATIONS,
   WEEKLY_COVER,
   WEEKLY_DISCOVERIES_ID,
 } from '../../src/data/tracks';
@@ -23,12 +27,18 @@ export default function PlaylistDetailScreen() {
   const playlistId = decodeURIComponent(String(id || ''));
   const isWeekly = playlistId === WEEKLY_DISCOVERIES_ID;
   const isRadar = playlistId === RELEASE_RADAR_ID;
+  const isTelegramPl = playlistId === TELEGRAM_PLAYLIST_ID;
+  const stationDef = playlistId.startsWith('station:')
+    ? VIBE_STATIONS.find((s) => s.id === playlistId.slice('station:'.length)) || null
+    : null;
   const isTopYear = playlistId === 'curated:top-year';
-  const isEditorial = isWeekly || isRadar || isTopYear;
+  const isEditorial = isWeekly || isRadar || isTopYear || isTelegramPl || Boolean(stationDef);
 
   const {
     playlists,
+    allTracks,
     allSearchableTracks,
+    telegramTracks,
     current,
     playing,
     favorites,
@@ -78,6 +88,8 @@ export default function PlaylistDetailScreen() {
   const playlistTracks = useMemo(() => {
     if (isWeekly) return weeklyTracks;
     if (isRadar) return radarTracks;
+    if (isTelegramPl) return telegramTracks;
+    if (stationDef) return buildVibeStationTracks(stationDef.id, allTracks, 50);
     if (isTopYear) {
       const seen = new Set<string>();
       const out: MusicTrack[] = [];
@@ -114,7 +126,7 @@ export default function PlaylistDetailScreen() {
       }
     }
     return out;
-  }, [isWeekly, isRadar, isTopYear, weeklyTracks, radarTracks, recentTracks, favorites, allSearchableTracks, playlist, trackMap]);
+  }, [isWeekly, isRadar, isTelegramPl, stationDef, isTopYear, weeklyTracks, radarTracks, telegramTracks, allTracks, recentTracks, favorites, allSearchableTracks, playlist, trackMap]);
 
   const playableTracks = useMemo(
     () => playlistTracks.filter((t) => !isTrackHidden(playlistId, t.id)),
@@ -135,21 +147,37 @@ export default function PlaylistDetailScreen() {
   }, [showFinder, isEditorial, finderQuery, playlist, allSearchableTracks]);
 
   const heroTrack = playlistTracks[0];
-  const heroCover = isRadar ? RELEASE_RADAR_COVER : isWeekly ? WEEKLY_COVER : heroTrack?.cover;
-  const heroTitle = isRadar
-    ? 'Радар новинок'
-    : isWeekly
-      ? 'Открытия недели'
-      : isTopYear
-        ? `Твой топ треков — ${getYearRecapTargetYear()}`
-        : playlist?.name || 'Плейлист';
-  const heroMeta = isRadar
-    ? `${trackCountLabel(playlistTracks.length)} · без повторов · ${radarResetLabel}`
-    : isWeekly
-      ? `${trackCountLabel(playlistTracks.length)} · без повторов · ${weeklyResetLabel}`
-      : isTopYear
-        ? `${trackCountLabel(playlistTracks.length)} · Итоги года · 1 дек — 1 янв`
-        : `${trackCountLabel(playlistTracks.length)} · Плейлист StevsMedia`;
+  const heroCover = stationDef
+    ? stationDef.cover
+    : isTelegramPl
+      ? TELEGRAM_PLAYLIST_COVER
+      : isRadar
+        ? RELEASE_RADAR_COVER
+        : isWeekly
+          ? WEEKLY_COVER
+          : heroTrack?.cover;
+  const heroTitle = stationDef
+    ? stationDef.title
+    : isTelegramPl
+      ? 'Плейлист Telegram'
+      : isRadar
+        ? 'Радар новинок'
+        : isWeekly
+          ? 'Открытия недели'
+          : isTopYear
+            ? `Твой топ треков — ${getYearRecapTargetYear()}`
+            : playlist?.name || 'Плейлист';
+  const heroMeta = stationDef
+    ? `${trackCountLabel(playlistTracks.length)} · ${stationDef.subtitle}`
+    : isTelegramPl
+      ? `${trackCountLabel(playlistTracks.length)} · синхронизировано с @StevsMedia_bot`
+      : isRadar
+        ? `${trackCountLabel(playlistTracks.length)} · без повторов · ${radarResetLabel}`
+        : isWeekly
+          ? `${trackCountLabel(playlistTracks.length)} · без повторов · ${weeklyResetLabel}`
+          : isTopYear
+            ? `${trackCountLabel(playlistTracks.length)} · Итоги года · 1 дек — 1 янв`
+            : `${trackCountLabel(playlistTracks.length)} · Плейлист StevsMedia`;
   const isPlayingPlaylist = Boolean(current && playableTracks.some((t) => t.id === current.id));
 
   const onMainPlay = () => {

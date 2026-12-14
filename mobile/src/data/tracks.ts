@@ -75,11 +75,103 @@ export const ELIOZIE_BANNER: ImageSourcePropType = require('../../assets/eliozie
 export const WEEKLY_COVER: ImageSourcePropType = require('../../assets/weekly-discoveries-cover.jpg');
 export const RELEASE_RADAR_COVER: ImageSourcePropType = require('../../assets/release-radar-cover.jpg');
 export const RELEASE_RADAR_BANNER: ImageSourcePropType = require('../../assets/release-radar-banner.jpg');
+export const TELEGRAM_PLAYLIST_COVER: ImageSourcePropType = require('../../assets/telegram-playlist-cover.jpg');
 export const FAVORITES_COVER: ImageSourcePropType = require('../../assets/favorites-cover.jpg');
 export const HERO_IMAGE: ImageSourcePropType = require('../../assets/stevsmedia-hero.png');
 
+export const STATION_STREAM_COVER: ImageSourcePropType = require('../../assets/stations/for-stream.jpg');
+export const STATION_RUNNING_COVER: ImageSourcePropType = require('../../assets/stations/for-running.jpg');
+export const STATION_VIBE_COVER: ImageSourcePropType = require('../../assets/stations/for-vibe.jpg');
+export const STATION_WORKOUT_COVER: ImageSourcePropType = require('../../assets/stations/for-workout.jpg');
+export const STATION_CHILL_COVER: ImageSourcePropType = require('../../assets/stations/for-chill.jpg');
+
 export const WEEKLY_DISCOVERIES_ID = 'weekly-discoveries';
 export const RELEASE_RADAR_ID = 'release-radar';
+export const TELEGRAM_PLAYLIST_ID = 'telegram-playlist';
+
+export type VibeStationDef = {
+  id: string;
+  title: string;
+  subtitle: string;
+  cover: ImageSourcePropType;
+  glowColor: string;
+  artists: string[];
+  keywords: string[];
+};
+
+export const VIBE_STATIONS: VibeStationDef[] = [
+  {
+    id: 'stream',
+    title: 'Для стрима',
+    subtitle: 'Фоновый бит и драйв для эфиров',
+    cover: STATION_STREAM_COVER,
+    glowColor: '#a855f7',
+    artists: ['QMIIR', 'BONES', 'eliozie'],
+    keywords: ['hdmi', 'ctrlaltdelete', 'sodium', 'gta', 'phonk', 'cyber', 'night', 'drift', 'beat'],
+  },
+  {
+    id: 'running',
+    title: 'Для бега',
+    subtitle: 'Темп и энергия для пробежек',
+    cover: STATION_RUNNING_COVER,
+    glowColor: '#38bdf8',
+    artists: ['QMIIR', 'Xavier Wulf', 'Chris Travis'],
+    keywords: ['speed', 'turbo', 'run', 'fast', 'drift', 'montagem', 'brasil', 'sped', 'energy', 'road'],
+  },
+  {
+    id: 'vibe',
+    title: 'Для вайба',
+    subtitle: 'Ночной звук и атмосферный бит',
+    cover: STATION_VIBE_COVER,
+    glowColor: '#c084fc',
+    artists: ['BONES', 'Chris Travis', 'Brevin Kim'],
+    keywords: ['night', 'rain', 'vibe', 'dream', 'cloud', 'slowed', 'smoke', 'city', 'neon'],
+  },
+  {
+    id: 'workout',
+    title: 'Для тренировок',
+    subtitle: 'Мощный бас и максимум фокуса',
+    cover: STATION_WORKOUT_COVER,
+    glowColor: '#e11d48',
+    artists: ['QMIIR', 'Xavier Wulf', 'BONES'],
+    keywords: ['phonk', 'hard', 'dark', 'trap', 'bass', 'rage', 'montagem', 'carcass', 'cadaver', 'heavy'],
+  },
+  {
+    id: 'chill',
+    title: 'Для отдыха',
+    subtitle: 'Спокойная атмосфера и перезагрузка',
+    cover: STATION_CHILL_COVER,
+    glowColor: '#94a3b8',
+    artists: ['BONES', 'Brevin Kim', 'eliozie'],
+    keywords: ['chill', 'burden', 'withered', 'acoustic', 'inlovingmemory', 'remnants', 'forest', 'calm', 'soft'],
+  },
+];
+
+export function buildVibeStationTracks(
+  stationId: string,
+  pool: MusicTrack[] = tracks,
+  limit = 50
+): MusicTrack[] {
+  const station = VIBE_STATIONS.find((s) => s.id === stationId) || VIBE_STATIONS[0];
+  const scored = pool
+    .map((t, idx) => {
+      const hay = `${t.title} ${t.artist} ${t.album} ${t.style}`.toLowerCase();
+      let score = 0;
+      for (let i = 0; i < station.artists.length; i += 1) {
+        if (t.artist.toLowerCase().includes(station.artists[i].toLowerCase())) {
+          score += 42 - i * 8;
+        }
+      }
+      for (const kw of station.keywords) {
+        if (hay.includes(kw)) score += 16;
+      }
+      // Deterministic station spread so each of the 5 stations has a distinct 50-track flow
+      const seed = (idx * 2654435761 + station.id.charCodeAt(0) * 97) >>> 0;
+      return { track: t, score, tie: seed % 1000 };
+    })
+    .sort((a, b) => b.score - a.score || (b.track.plays || 0) - (a.track.plays || 0) || a.tie - b.tie);
+  return scored.slice(0, Math.min(limit, pool.length)).map((x) => x.track);
+}
 
 export function isYearRecapSeasonActive(now = new Date()): boolean {
   // Strictly December 1 (00:00) through December 31 (23:59:59)

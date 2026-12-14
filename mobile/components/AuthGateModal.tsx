@@ -58,8 +58,10 @@ export function AuthGateModal() {
 
   const handleOpenAccount = () => {
     close();
-    setAddAccountModalOpen(true);
+    setTimeout(() => setAddAccountModalOpen(true), 20);
   };
+
+  if (!open) return null;
 
   return (
     <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
@@ -100,9 +102,18 @@ export function AuthGateModal() {
           )}
 
           <Pressable
+            onPress={handleOpenAccount}
+            disabled={busy}
+            style={({ pressed }) => [styles.gmailBtn, { backgroundColor: accentColor, borderColor: accentColor, marginTop: 0 }, pressed && styles.pressed]}
+          >
+            <AppIcon name="mail" size={18} color="#ffffff" />
+            <Text style={styles.gmailBtnText}>Войти по Gmail (6-значный код)</Text>
+          </Pressable>
+
+          <Pressable
             onPress={handleGoogle}
             disabled={busy}
-            style={({ pressed }) => [styles.googleBtn, pressed && styles.pressed, busy && { opacity: 0.7 }]}
+            style={({ pressed }) => [styles.googleBtn, { marginTop: 10 }, pressed && styles.pressed, busy && { opacity: 0.7 }]}
           >
             {busy ? (
               <ActivityIndicator size="small" color="#090a0e" />
@@ -114,15 +125,6 @@ export function AuthGateModal() {
                 <Text style={styles.googleBtnText}>Продолжить с Google</Text>
               </>
             )}
-          </Pressable>
-
-          <Pressable
-            onPress={handleOpenAccount}
-            disabled={busy}
-            style={({ pressed }) => [styles.gmailBtn, pressed && styles.pressed]}
-          >
-            <AppIcon name="mail" size={18} color="#ffffff" />
-            <Text style={styles.gmailBtnText}>Войти по Gmail (письмо / код)</Text>
           </Pressable>
 
           <Pressable onPress={close} style={styles.laterBtn} hitSlop={8}>

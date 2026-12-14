@@ -475,7 +475,7 @@ export function ProfileDrawer() {
             <View style={styles.sheetHandle} />
             <View style={styles.sheetHeader}>
               <View>
-                <Text style={[styles.sheetEyebrow, { color: accentColor }]}>ВЕРСИЯ 1.6.0 · ОБНОВЛЕНИЕ</Text>
+                <Text style={[styles.sheetEyebrow, { color: accentColor }]}>ВЕРСИЯ 1.7.0 · ОБНОВЛЕНИЕ</Text>
                 <Text style={styles.sheetTitle}>Обновления StevsMedia</Text>
               </View>
               <Pressable onPress={() => setUpdatesModalOpen(false)} style={styles.closeBtn}>
@@ -484,6 +484,15 @@ export function ProfileDrawer() {
             </View>
             <ScrollView showsVerticalScrollIndicator={false}>
               <View style={styles.updateCard}>
+                <Text style={styles.updateCardTitle}>StevsMedia v1.7.0 — Gmail-коды, 5 станций и офлайн</Text>
+                <Text style={styles.updateCardBody}>
+                  • Вход и регистрация по 6-значному коду на Gmail через Resend — без пароля и без сообщений в Telegram-бот.{'\n'}
+                  • В «Только для тебя» строго 3 главных плейлиста («Открытия недели», «Радар новинок», «Плейлист Telegram») и 5 станций («Для стрима», «Для бега», «Для вайба», «Для тренировок», «Для отдыха») по 50 треков.{'\n'}
+                  • Полный офлайн-режим для Android APK, iPhone/iPad PWA и Apple Watch с мгновенным кешированием и индикатором сети.{'\n'}
+                  • Адаптивная планшетная вёрстка (iPad / Android Tablet) и обновлённые ссылки на Instagram и Threads.
+                </Text>
+              </View>
+              <View style={[styles.updateCard, { marginTop: 10, opacity: 0.92 }]}>
                 <Text style={styles.updateCardTitle}>StevsMedia v1.6.0 — Экосистема, плейлисты и 57 языков</Text>
                 <Text style={styles.updateCardBody}>
                   • Единое подключение Экосистемы StevsMedia между телефоном, macOS, Windows, сайтом и Telegram Mini App.{'\n'}
