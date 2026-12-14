@@ -276,7 +276,7 @@ type MusicContextValue = {
   toggleFollowArtist: (artistName: string) => boolean;
   isTrackHidden: (playlistId: string, trackId: string) => boolean;
   toggleHideTrack: (playlistId: string, trackId: string) => void;
-  createPlaylist: (name: string, firstTrackId?: string) => void;
+  createPlaylist: (name: string, firstTrackId?: string | string[]) => void;
   updatePlaylistMeta: (
     playlistId: string,
     patch: Partial<Pick<Playlist, 'name' | 'isPrivate' | 'hiddenFromProfile' | 'collaborative'>>
@@ -348,7 +348,7 @@ type MusicContextValue = {
 
 const STORAGE_KEY = 'stevsmedia-mobile-v2';
 const DEVICE_ID_STORAGE_KEY = 'stevsmedia-mobile-device-id-v2';
-const CURRENT_VERSION_TAG = '1.7.0';
+const CURRENT_VERSION_TAG = '1.7.1';
 
 // Only remove obsolete legacy tracks — keep all BONES & user tracks intact!
 const isRemovedBuiltinId = (id: string) => /^(?:import-|emin-nilsen-bastilla)/.test(id);
@@ -3126,30 +3126,40 @@ export function MusicProvider({ children }: PropsWithChildren) {
   );
 
   const createPlaylist = useCallback(
-    (name: string, firstTrackId?: string) => {
+    (name: string, firstTrackId?: string | string[]) => {
       if (!requireAuth({ action: 'playlist' })) return;
       const clean = name.trim();
       if (!clean) return;
       const nowIso = new Date().toISOString();
+      const seedIds = Array.isArray(firstTrackId)
+        ? [...new Set(firstTrackId.filter(Boolean))]
+        : firstTrackId
+          ? [firstTrackId]
+          : [];
+      const addedMap: Record<string, string> = {};
+      for (const tid of seedIds) addedMap[tid] = nowIso;
       setPlaylists((prev) => [
         ...prev,
         {
           id: `pl-${Date.now()}`,
           name: clean,
-          trackIds: firstTrackId ? [firstTrackId] : [],
-          trackAddedAt: firstTrackId ? { [firstTrackId]: nowIso } : {},
+          trackIds: seedIds,
+          trackAddedAt: addedMap,
         },
       ]);
       const apiBase = resolveBotApi();
       if (apiBase && ecoTgUserRef.current?.id) {
-        const trObj = firstTrackId ? trackMap.get(firstTrackId) : undefined;
+        const syncedTracks = seedIds
+          .map((tid) => trackMap.get(tid))
+          .filter((t): t is MusicTrack => Boolean(t))
+          .map((trObj) => ({ id: trObj.id, title: trObj.title, artist: trObj.artist, duration: trObj.durationSec }));
         void ecoApiFetch('/api/playlists', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             tgId: ecoTgUserRef.current.id,
             name: clean,
-            tracks: trObj ? [{ id: trObj.id, title: trObj.title, artist: trObj.artist, duration: trObj.durationSec }] : [],
+            tracks: syncedTracks,
           }),
         }).catch(() => {});
       }

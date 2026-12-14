@@ -1,11 +1,19 @@
-/* StevsMedia Mobile / iPhone / Tablet PWA Offline-First Service Worker v1.7.0 */
-const SHELL_CACHE = 'stevsmedia-mobile-shell-v170';
-const ASSET_CACHE = 'stevsmedia-mobile-assets-v170';
+/* StevsMedia Mobile / iPhone / Tablet PWA Offline-First Service Worker v1.7.1 */
+const SHELL_CACHE = 'stevsmedia-mobile-shell-v171';
+const ASSET_CACHE = 'stevsmedia-mobile-assets-v171';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(SHELL_CACHE).then((cache) =>
-      cache.addAll(['./', './index.html', './manifest.json', './apple-touch-icon.png']).catch(() => {})
+      cache.addAll([
+        './',
+        './index.html',
+        './manifest.json',
+        './apple-touch-icon.png',
+        './apple-touch-icon-light.png',
+        './icon-dark.png',
+        './icon-light.png',
+      ]).catch(() => {})
     )
   );
   self.skipWaiting();

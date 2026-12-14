@@ -5,6 +5,7 @@ const {
   ipcMain,
   Menu,
   nativeImage,
+  nativeTheme,
   safeStorage,
   screen,
   session,
@@ -41,7 +42,7 @@ const DESKTOP_CSP = [
   "img-src 'self' data: blob: http://127.0.0.1:4380 https:",
   "media-src 'self' blob: data: http://127.0.0.1:4380 https:",
   "font-src 'self' data:",
-  "connect-src 'self' http://127.0.0.1:4380 http://127.0.0.1:4389 https://jscitftgeeghztswzbfg.supabase.co wss://jscitftgeeghztswzbfg.supabase.co https://api.github.com https://*.trycloudflare.com https://*.pinggy-free.link https://*.pinggy.net https://*.pinggy.link https://*.onrender.com https://*.koyeb.app https://*.fly.dev",
+  "connect-src 'self' http://127.0.0.1:4380 http://127.0.0.1:4389 https://jscitftgeeghztswzbfg.supabase.co wss://jscitftgeeghztswzbfg.supabase.co https://api.github.com https://raw.githubusercontent.com https://*.serveousercontent.com https://*.trycloudflare.com https://*.pinggy-free.link https://*.pinggy.net https://*.pinggy.link https://*.onrender.com https://*.koyeb.app https://*.fly.dev",
   "object-src 'none'",
   "base-uri 'self'",
   "frame-ancestors 'none'",
@@ -591,10 +592,45 @@ function buildMacAppMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+function resolveThemeIconPath(forMacDock = false) {
+  const isDark = nativeTheme.shouldUseDarkColors;
+  const isWin = process.platform === 'win32';
+  const buildDir = path.join(__dirname, '..', 'build');
+  const candidates = forMacDock
+    ? (isDark ? ['icon-macos-dark.png', 'icon-macos.png', 'icon.png'] : ['icon-macos-light.png', 'icon-light.png', 'icon-macos.png'])
+    : isWin
+      ? (isDark ? ['icon.ico', 'icon-dark.png', 'icon.png'] : ['icon-light.ico', 'icon-light.png', 'icon.ico'])
+      : (isDark ? ['icon-dark.png', 'icon.png'] : ['icon-light.png', 'icon.png']);
+  for (const name of candidates) {
+    const p = path.join(buildDir, name);
+    if (fs.existsSync(p)) return p;
+  }
+  return '';
+}
+
+function applySystemThemeAppIcon() {
+  try {
+    if (process.platform === 'darwin' && app.dock && typeof app.dock.setIcon === 'function') {
+      const macPath = resolveThemeIconPath(true);
+      if (macPath) {
+        const img = nativeImage.createFromPath(macPath);
+        if (!img.isEmpty()) app.dock.setIcon(img);
+      }
+    }
+    if (mainWindow && !mainWindow.isDestroyed() && typeof mainWindow.setIcon === 'function') {
+      const winPath = resolveThemeIconPath(false);
+      if (winPath) {
+        const img = nativeImage.createFromPath(winPath);
+        if (!img.isEmpty()) mainWindow.setIcon(img);
+      }
+    }
+  } catch {}
+}
+
 function createWindow() {
   const isMac = process.platform === 'darwin';
   const isWin = process.platform === 'win32';
-  const winIconPath = path.join(__dirname, '..', 'build', isWin ? 'icon.ico' : 'icon.png');
+  const winIconPath = resolveThemeIconPath(false);
   const indexHtmlPath = path.join(__dirname, '..', 'index.html');
 
   mainWindow = new BrowserWindow({
@@ -1360,6 +1396,8 @@ app.whenReady().then(() => {
   configureSessionSecurity();
   buildMacAppMenu();
   createWindow();
+  applySystemThemeAppIcon();
+  nativeTheme.on('updated', applySystemThemeAppIcon);
   setupTray();
   startDesktopEcoBridge();
 

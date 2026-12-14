@@ -408,7 +408,7 @@ export default function HomeScreen() {
               <View style={[styles.albumCover, { width: cardWidth, height: cardWidth, backgroundColor: '#191b22' }]}>
                 <Image source={WEEKLY_COVER} style={styles.coverImg} />
               </View>
-              <Text style={styles.albumType}>Плейлист · каждый пн 00:00</Text>
+              <Text style={styles.albumType}>Плейлист · StevsMedia</Text>
               <Text numberOfLines={1} style={styles.albumTitle}>
                 Открытия недели
               </Text>
@@ -424,7 +424,7 @@ export default function HomeScreen() {
               <View style={[styles.albumCover, { width: cardWidth, height: cardWidth, backgroundColor: '#22152a' }]}>
                 <Image source={RELEASE_RADAR_COVER} style={styles.coverImg} />
               </View>
-              <Text style={styles.albumType}>Плейлист · каждую ср 00:00</Text>
+              <Text style={styles.albumType}>Плейлист · StevsMedia</Text>
               <Text numberOfLines={1} style={styles.albumTitle}>
                 Радар новинок
               </Text>

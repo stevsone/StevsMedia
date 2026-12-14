@@ -14,7 +14,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { BONES_AVATAR, getYearRecapTargetYear, WEEKLY_COVER } from '../src/data/tracks';
+import { BONES_AVATAR, WEEKLY_COVER } from '../src/data/tracks';
 import { useMusic } from '../src/providers/MusicProvider';
 import { accentTextColor, hexToRgba, theme, trackCountLabel } from '../src/theme';
 import { AppIcon } from './Icons';
@@ -56,8 +56,6 @@ export function ProfileDrawer() {
     totalListeningPlays,
     current,
     play,
-    recapStoriesEnabled,
-    setRecapModalPeriod,
     showToast,
   } = useMusic();
 
@@ -185,18 +183,6 @@ export function ProfileDrawer() {
 
               {/* Main Spotify-Style Menu Rows */}
               <View style={styles.menuList}>
-                {recapStoriesEnabled && (
-                  <Pressable
-                    onPress={() => closeAnd(() => setRecapModalPeriod('year'))}
-                    style={({ pressed }) => [styles.menuRow, pressed && styles.pressed]}
-                  >
-                    <View style={styles.menuIconWrap}>
-                      <AppIcon name="sparkles" size={21} color={accentColor} />
-                    </View>
-                    <Text style={styles.menuLabel}>Итоги года {getYearRecapTargetYear()}</Text>
-                  </Pressable>
-                )}
-
                 <Pressable
                   onPress={() => closeAnd(() => router.push('/stats' as never))}
                   style={({ pressed }) => [styles.menuRow, pressed && styles.pressed]}
@@ -475,7 +461,7 @@ export function ProfileDrawer() {
             <View style={styles.sheetHandle} />
             <View style={styles.sheetHeader}>
               <View>
-                <Text style={[styles.sheetEyebrow, { color: accentColor }]}>ВЕРСИЯ 1.7.0 · ОБНОВЛЕНИЕ</Text>
+                <Text style={[styles.sheetEyebrow, { color: accentColor }]}>ВЕРСИЯ 1.7.1 · ОБНОВЛЕНИЕ</Text>
                 <Text style={styles.sheetTitle}>Обновления StevsMedia</Text>
               </View>
               <Pressable onPress={() => setUpdatesModalOpen(false)} style={styles.closeBtn}>
@@ -484,6 +470,14 @@ export function ProfileDrawer() {
             </View>
             <ScrollView showsVerticalScrollIndicator={false}>
               <View style={styles.updateCard}>
+                <Text style={styles.updateCardTitle}>StevsMedia v1.7.1 — Новое лого SM и плейлисты как в Spotify</Text>
+                <Text style={styles.updateCardBody}>
+                  • Новый фирменный логотип SM с автоматическим переключением под тёмную и светлую тему на macOS, Windows, Android, iPhone и iPad.{'\n'}
+                  • Чистая шапка плейлистов с естественным описанием, длительностью и панелью действий в стиле Spotify (превью, сохранить, скачать офлайн, перемешать, создать копию).{'\n'}
+                  • Очищены лишние пункты в настройках и меню профиля — всё лишнее убрано.
+                </Text>
+              </View>
+              <View style={[styles.updateCard, { marginTop: 10, opacity: 0.94 }]}>
                 <Text style={styles.updateCardTitle}>StevsMedia v1.7.0 — Gmail-коды, 5 станций и офлайн</Text>
                 <Text style={styles.updateCardBody}>
                   • Вход и регистрация по 6-значному коду на Gmail через Resend — без пароля и без сообщений в Telegram-бот.{'\n'}

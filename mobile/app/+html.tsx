@@ -11,13 +11,16 @@ export default function Root({ children }: { children: ReactNode }) {
           name="viewport"
           content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
         />
-        <meta name="theme-color" content="#070809" />
+        <meta name="theme-color" content="#070809" media="(prefers-color-scheme: dark)" />
+        <meta name="theme-color" content="#f4f5f7" media="(prefers-color-scheme: light)" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
         <meta name="apple-mobile-web-app-title" content="StevsMedia" />
         <meta name="mobile-web-app-capable" content="yes" />
+        <link rel="icon" href="./icon-dark.png" type="image/png" media="(prefers-color-scheme: dark)" />
+        <link rel="icon" href="./icon-light.png" type="image/png" media="(prefers-color-scheme: light)" />
         <link rel="manifest" href="./manifest.json" />
-        <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+        <link rel="apple-touch-icon" id="smAppleTouchIcon" href="./apple-touch-icon.png" />
         <title>StevsMedia</title>
 
         <ScrollViewStyleReset />

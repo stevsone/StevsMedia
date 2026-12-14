@@ -7,13 +7,15 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="StevsMedia">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: data: http://127.0.0.1:4380 https:; font-src 'self' data:; connect-src 'self' http://127.0.0.1:4380 http://127.0.0.1:4389 https://jscitftgeeghztswzbfg.supabase.co wss://jscitftgeeghztswzbfg.supabase.co https://api.github.com https://*.trycloudflare.com https://*.pinggy-free.link https://*.pinggy.net https://*.pinggy.link https://*.onrender.com https://*.koyeb.app https://*.fly.dev; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: data: http://127.0.0.1:4380 https:; font-src 'self' data:; connect-src 'self' http://127.0.0.1:4380 http://127.0.0.1:4389 https://jscitftgeeghztswzbfg.supabase.co wss://jscitftgeeghztswzbfg.supabase.co https://api.github.com https://raw.githubusercontent.com https://*.serveousercontent.com https://*.trycloudflare.com https://*.pinggy-free.link https://*.pinggy.net https://*.pinggy.link https://*.onrender.com https://*.koyeb.app https://*.fly.dev; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="theme-color" content="#08090b">
   <meta name="description" content="StevsMedia — твоя музыка, твои открытия.">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=187">
+  <link rel="icon" href="./assets/app-icon-dark.png" type="image/png" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="./assets/app-icon-light.png" type="image/png" media="(prefers-color-scheme: light)">
+  <link rel="icon" href="./assets/app-icon-dark.png" type="image/png">
+  <link rel="apple-touch-icon" id="smAppleTouchIcon" href="./assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="./styles.css?v=189">
   <title>StevsMedia</title>
 </head>
 <body class="sm-v2">
@@ -818,7 +820,7 @@
           <span class="settings-glyph" aria-hidden="true">↻</span>
           <div>
             <b id="appUpdatesTitle">Обновления StevsMedia</b>
-            <small id="appCurrentVersionLabel">Текущая версия: v1.7.0</small>
+            <small id="appCurrentVersionLabel">Текущая версия: v1.7.1</small>
           </div>
         </div>
         <div class="update-status-card" id="appUpdateStatusBox">

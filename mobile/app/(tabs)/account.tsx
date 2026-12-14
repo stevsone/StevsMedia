@@ -95,8 +95,6 @@ export default function AccountScreen() {
     saveLocalProfile,
     panicSignOutAllDevices,
     isAuthenticated,
-    activeDeviceLabel,
-    setConnectSheetOpen,
     setUpdatesModalOpen,
     setListeningActivityModalOpen,
     markUpdatesRead,
@@ -200,7 +198,7 @@ export default function AccountScreen() {
         </Pressable>
         <Text style={styles.headerTitle}>{tMobile(appLanguage, 'settings')}</Text>
         <View style={styles.versionBadge}>
-          <Text style={styles.versionBadgeText}>v1.7.0</Text>
+          <Text style={styles.versionBadgeText}>v1.7.1</Text>
         </View>
       </View>
 
@@ -438,24 +436,6 @@ export default function AccountScreen() {
           <View style={styles.rowDivider} />
 
           <Pressable
-            onPress={() => setConnectSheetOpen(true)}
-            style={({ pressed }) => [styles.groupRow, pressed && styles.rowPressed]}
-          >
-            <View style={[styles.rowIconBox, { backgroundColor: 'rgba(56,189,248,0.16)' }]}>
-              <AppIcon name="devices" size={18} color="#38bdf8" />
-            </View>
-            <View style={styles.rowCopy}>
-              <Text style={styles.rowTitle}>StevsMedia Connect</Text>
-              <Text numberOfLines={1} style={styles.rowSub}>
-                {activeDeviceLabel || 'Переключение между телефоном и ПК'}
-              </Text>
-            </View>
-            <AppIcon name="chevron-right" size={18} color="#7c808e" />
-          </Pressable>
-
-          <View style={styles.rowDivider} />
-
-          <Pressable
             onPress={() => router.push('/watch' as never)}
             style={({ pressed }) => [styles.groupRow, pressed && styles.rowPressed]}
           >
@@ -661,7 +641,7 @@ export default function AccountScreen() {
           )}
         </View>
 
-        {/* Section 6: О приложении и соцсети */}
+        {/* Section 6: О приложении */}
         <Text style={styles.sectionHeader}>О ПРИЛОЖЕНИИ</Text>
         <View style={styles.groupCard}>
           <Pressable
@@ -675,47 +655,15 @@ export default function AccountScreen() {
               <AppIcon name="megaphone" size={17} color="#e5e7eb" />
             </View>
             <View style={styles.rowCopy}>
-              <Text style={styles.rowTitle}>Что нового в StevsMedia v1.7.0</Text>
-              <Text style={styles.rowSub}>Resend Gmail-код, 5 станций по 50 треков, Telegram-синхронизация и офлайн</Text>
-            </View>
-            <AppIcon name="chevron-right" size={18} color="#7c808e" />
-          </Pressable>
-
-          <View style={styles.rowDivider} />
-
-          <Pressable
-            onPress={() => void Linking.openURL('https://www.instagram.com/stevsmedia/').catch(() => {})}
-            style={({ pressed }) => [styles.groupRow, pressed && styles.rowPressed]}
-          >
-            <View style={[styles.rowIconBox, { backgroundColor: 'rgba(225,48,108,0.16)' }]}>
-              <AppIcon name="globe" size={17} color="#f472b6" />
-            </View>
-            <View style={styles.rowCopy}>
-              <Text style={styles.rowTitle}>Instagram · @stevsmedia</Text>
-              <Text style={styles.rowSub}>instagram.com/stevsmedia</Text>
-            </View>
-            <AppIcon name="chevron-right" size={18} color="#7c808e" />
-          </Pressable>
-
-          <View style={styles.rowDivider} />
-
-          <Pressable
-            onPress={() => void Linking.openURL('https://www.threads.com/@stevsmedia').catch(() => {})}
-            style={({ pressed }) => [styles.groupRow, pressed && styles.rowPressed]}
-          >
-            <View style={[styles.rowIconBox, { backgroundColor: 'rgba(255,255,255,0.08)' }]}>
-              <AppIcon name="globe" size={17} color="#e5e7eb" />
-            </View>
-            <View style={styles.rowCopy}>
-              <Text style={styles.rowTitle}>Threads · @stevsmedia</Text>
-              <Text style={styles.rowSub}>threads.com/@stevsmedia</Text>
+              <Text style={styles.rowTitle}>Что нового в StevsMedia v1.7.1</Text>
+              <Text style={styles.rowSub}>Новое адаптивное лого SM (тёмная/светлая тема), чистые плейлисты в стиле Spotify и офлайн</Text>
             </View>
             <AppIcon name="chevron-right" size={18} color="#7c808e" />
           </Pressable>
         </View>
 
         <Text style={styles.footerCaption}>
-          StevsMedia Ecosystem v1.7.0 · iPhone · Android · Tablet · Apple Watch · macOS · Windows
+          StevsMedia Ecosystem v1.7.1 · iPhone · Android · Tablet · Apple Watch · macOS · Windows
         </Text>
       </ScrollView>
 
