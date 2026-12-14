@@ -528,25 +528,77 @@ function pruneAudioStoreLru() {
   } catch {}
 }
 
+export function isJunkTrackMeta(title = '', artist = '') {
+  const t = String(title || '').trim();
+  const a = String(artist || '').trim();
+  if (!t) return true;
+  if (/^скачать через @?stevsmedia/i.test(t) || /^скачать музык/i.test(t) || /^аудио по ссылке$/i.test(t)) return true;
+  if (/^аудио$/i.test(t) && /^https?:\/\//i.test(a)) return true;
+  return false;
+}
+
+export function findUserDownloadedTrack(tgId, hint = {}) {
+  const user = getUser(tgId);
+  const list = Array.isArray(user.telegramDownloads) ? user.telegramDownloads : [];
+  const hId = String(hint.id || '').trim();
+  const hCat = String(hint.catalogId || '').trim();
+  const hAudio = String(hint.audioId || '').trim();
+  const hKey = String(hint.sourceKey || '').trim();
+  const normUrl = (u) => String(u || '').replace(/[?&]si=[^&]+/gi, '').trim().toLowerCase();
+  const hUrl = normUrl(hint.url);
+  const hSig = `${String(hint.artist || '').trim().toLowerCase()}::${String(hint.title || '').trim().toLowerCase()}`;
+
+  return (
+    list.find((d) => {
+      if (!d) return false;
+      if (hCat && (d.catalogId === hCat || d.id === hCat)) return true;
+      if (hId && (d.id === hId || d.catalogId === hId)) return true;
+      if (hAudio && d.audioId === hAudio) return true;
+      if (hKey && d.sourceKey && d.sourceKey === hKey) return true;
+      if (hUrl && d.url && normUrl(d.url) === hUrl) return true;
+      if (hSig !== '::' && `${String(d.artist || '').trim().toLowerCase()}::${String(d.title || '').trim().toLowerCase()}` === hSig) {
+        return true;
+      }
+      return false;
+    }) || null
+  );
+}
+
 export function recordDownload(tgId, entry) {
   const user = getUser(tgId);
   const now = Date.now();
+  const titleStr = String(entry.title || 'Трек').trim();
+  const artistStr = String(entry.artist || 'StevsMedia').trim();
+  if (isJunkTrackMeta(titleStr, artistStr)) {
+    return null;
+  }
+
   const trackId =
     entry.catalogId ||
-    `tg-${crypto.createHash('sha1').update(String(entry.sourceKey || entry.url || `${entry.title}:${entry.artist}`)).digest('hex').slice(0, 12)}`;
+    `tg-${crypto.createHash('sha1').update(String(entry.sourceKey || entry.url || `${titleStr}:${artistStr}`)).digest('hex').slice(0, 12)}`;
+
+  const existing = (user.telegramDownloads || []).find(
+    (x) =>
+      x &&
+      (x.id === trackId ||
+        (entry.catalogId && x.catalogId === entry.catalogId) ||
+        (entry.sourceKey && x.sourceKey === entry.sourceKey) ||
+        (entry.url && x.url === entry.url))
+  );
 
   const item = {
-    id: trackId,
-    title: String(entry.title || 'Трек'),
-    artist: String(entry.artist || 'StevsMedia'),
-    album: String(entry.album || ''),
-    source: String(entry.source || 'catalog'),
-    duration: Math.round(Number(entry.duration) || 0),
-    url: entry.url || '',
-    catalogId: entry.catalogId || '',
-    thumbUrl: entry.thumbUrl || '',
-    fileId: entry.fileId || '',
-    audioId: entry.audioId || '',
+    id: existing?.id || trackId,
+    title: titleStr,
+    artist: artistStr,
+    album: String(entry.album || existing?.album || ''),
+    source: String(entry.source || existing?.source || 'catalog'),
+    duration: Math.round(Number(entry.duration) || Number(existing?.duration) || 0),
+    url: entry.url || existing?.url || '',
+    catalogId: entry.catalogId || existing?.catalogId || '',
+    thumbUrl: entry.thumbUrl || existing?.thumbUrl || '',
+    fileId: entry.fileId || existing?.fileId || '',
+    audioId: entry.audioId || existing?.audioId || '',
+    sourceKey: entry.sourceKey || existing?.sourceKey || '',
     ts: now,
   };
 
@@ -555,10 +607,17 @@ export function recordDownload(tgId, entry) {
     user.downloads = user.downloads.slice(0, 1500);
   }
 
-  // Upsert into auto-playlist «Скачанное в Telegram» (newest first, zero duplicates)
+  // Upsert into auto-playlist «Плейлист Telegram» (newest first, zero duplicates, no junk)
   user.telegramDownloads = [
     item,
-    ...(user.telegramDownloads || []).filter((x) => x.id !== item.id && (!item.url || x.url !== item.url)),
+    ...(user.telegramDownloads || []).filter(
+      (x) =>
+        x &&
+        !isJunkTrackMeta(x.title, x.artist) &&
+        x.id !== item.id &&
+        (!item.url || x.url !== item.url) &&
+        (!item.sourceKey || x.sourceKey !== item.sourceKey)
+    ),
   ].slice(0, 200);
 
   scheduleSave();
@@ -654,15 +713,20 @@ export function renameUserPlaylist(tgId, playlistId, newName) {
   return pl;
 }
 
-export function removeTrackFromUserPlaylist(tgId, playlistId, trackId) {
+export function removeTrackFromUserPlaylist(tgId, playlistId, trackId, index = -1) {
   const user = getUser(tgId);
   const pl = user.playlists.find((p) => p.id === playlistId);
   if (!pl) return { ok: false, reason: 'not_found' };
   const target = String(trackId || '').trim();
   const before = (pl.tracks || []).length;
-  pl.tracks = (pl.tracks || []).filter(
-    (t) => String(t.id || '') !== target && String(t.catalogId || '') !== target
-  );
+  if (target) {
+    pl.tracks = (pl.tracks || []).filter(
+      (t) => String(t.id || '') !== target && String(t.catalogId || '') !== target
+    );
+  }
+  if (pl.tracks.length === before && Number.isInteger(index) && index >= 0 && index < (pl.tracks || []).length) {
+    pl.tracks.splice(index, 1);
+  }
   if (pl.tracks.length !== before) {
     scheduleSave();
     return { ok: true, removed: true, playlist: pl };
