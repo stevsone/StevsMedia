@@ -756,9 +756,9 @@
     const saved = resolveBotApiBase();
     if (saved) candidates.push(saved);
     if (!candidates.includes('http://127.0.0.1:4380')) candidates.push('http://127.0.0.1:4380');
-    for (const base of candidates) {
+    const probeOne = async (base, timeoutMs = 1600) => {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 1400);
+      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
       try {
         const res = await fetch(`${base}/api/health`, { signal: ctrl.signal });
         clearTimeout(timer);
@@ -774,7 +774,40 @@
       } catch {
         clearTimeout(timer);
       }
+      return '';
+    };
+    for (const base of candidates) {
+      const hit = await probeOne(base, 1400);
+      if (hit) return hit;
     }
+    // Live auto-discovery via runtime-tunnel/live-api.json (works on Web, Desktop, iPhone & Android!)
+    try {
+      const discUrls = [
+        { url: 'https://api.github.com/repos/stevsone/StevsMedia/contents/live-api.json?ref=runtime-tunnel', headers: { Accept: 'application/vnd.github.raw' } },
+        { url: `https://raw.githubusercontent.com/stevsone/StevsMedia/runtime-tunnel/live-api.json?t=${Date.now()}`, headers: {} },
+      ];
+      const discovered = await Promise.any(
+        discUrls.map(async (src) => {
+          const c = new AbortController();
+          const t = setTimeout(() => c.abort(), 3000);
+          try {
+            const r = await fetch(src.url, { headers: src.headers, cache: 'no-store', signal: c.signal });
+            if (!r.ok) throw new Error('miss');
+            const j = await r.json();
+            const u = String(j?.apiUrl || '').trim().replace(/\/+$/, '');
+            if (!/^https:\/\//i.test(u)) throw new Error('bad');
+            return u;
+          } finally { clearTimeout(t); }
+        })
+      );
+      if (discovered) {
+        const hit = await probeOne(discovered, 3000);
+        if (hit) {
+          try { localStorage.setItem('stevsmedia-tg-api-url-v1', hit); } catch {}
+          return hit;
+        }
+      }
+    } catch {}
     return '';
   }
 
@@ -1164,11 +1197,13 @@
   let otpResendTimer = null;
   let pendingNewCloudUser = null;
   let otpDeliveryHint = '';
+  let lastOtpProvider = 'resend'; // 'resend' | 'supabase'
+  const EMAIL_AUTH_TOKEN_KEY = 'stevsmedia-email-auth-token-v1';
 
   async function sendPasswordlessCode(emailVal) {
     const clean = String(emailVal || '').trim().toLowerCase();
     if (!clean || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
-      authStatusMsg = 'Введи корректный адрес электронной почты.';
+      authStatusMsg = 'Введи корректный адрес Gmail / электронной почты.';
       renderAuthModal();
       return false;
     }
@@ -1179,56 +1214,69 @@
     authStatusMsg = '';
     renderAuthModal();
 
-    let sbOk = false;
-    let sbErr = '';
-    let botChannels = [];
+    let resendOk = false;
+    let resendErr = '';
+    let resendNotConfigured = false;
 
-    const sbPromise = window.stevsCloudAuth?.configured
-      ? window.stevsCloudAuth.sendEmailOtp(clean, getAuthRedirectUrl())
-          .then(() => { sbOk = true; })
-          .catch(err => { sbErr = err?.message || ''; })
-      : Promise.resolve();
-
-    const botPromise = discoverReachableBotApiBase()
-      .then(async apiBase => {
-        if (!apiBase) return;
+    // 1. Primary: Resend Gmail-only 6-digit OTP via StevsMedia API (NEVER sends code to Telegram bot!)
+    const apiBase = await discoverReachableBotApiBase();
+    if (apiBase) {
+      try {
         const r = await fetch(`${apiBase}/api/auth/email-otp/send`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: clean }),
         });
         const j = await r.json().catch(() => null);
-        if (r.ok && j?.ok && Array.isArray(j.deliveredVia)) {
-          botChannels = j.deliveredVia;
+        if (r.ok && j?.ok && Array.isArray(j.deliveredVia) && j.deliveredVia.includes('email')) {
+          resendOk = true;
+          lastOtpProvider = 'resend';
+        } else {
+          resendNotConfigured = j?.mailConfigured === false;
+          resendErr = j?.error || '';
         }
-      })
-      .catch(() => {});
+      } catch (e) {
+        resendErr = e?.message || '';
+      }
+    }
 
-    await Promise.all([sbPromise, botPromise]);
-
-    if (sbOk || botChannels.length > 0) {
+    if (resendOk) {
       otpSent = true;
       otpResendUntil = Date.now() + 30000;
       authStep = 'email-otp';
       authBusy = false;
-      if (botChannels.includes('telegram') && (botChannels.includes('email') || sbOk)) {
-        otpDeliveryHint = 'Код отправлен на почту и мгновенно продублирован в @StevsMedia_bot.';
-      } else if (botChannels.includes('telegram')) {
-        otpDeliveryHint = '6-значный код мгновенно отправлен в твой чат @StevsMedia_bot в Telegram.';
-      } else {
-        otpDeliveryHint = 'Проверь «Входящие» и папку «Спам». Если код не пришёл — войди мгновенно через Google.';
-      }
+      otpDeliveryHint = `6-значный код отправлен на почту ${clean}. Проверь «Входящие» и папку «Спам».`;
       authStatusMsg = '';
-      toast(`Код отправлен (${botChannels.includes('telegram') ? 'Telegram + почта' : clean})`);
+      toast(`6-значный код отправлен на ${clean}`);
       renderAuthModal();
       return true;
     }
 
+    // 2. Fallback: Supabase Auth Email OTP (only when Resend API is offline or not yet configured)
+    if ((!apiBase || resendNotConfigured) && window.stevsCloudAuth?.configured) {
+      try {
+        await window.stevsCloudAuth.sendEmailOtp(clean, getAuthRedirectUrl());
+        lastOtpProvider = 'supabase';
+        otpSent = true;
+        otpResendUntil = Date.now() + 30000;
+        authStep = 'email-otp';
+        authBusy = false;
+        otpDeliveryHint = `6-значный код отправлен на почту ${clean}. Проверь «Входящие» и папку «Спам».`;
+        authStatusMsg = '';
+        toast(`Код отправлен на ${clean}`);
+        renderAuthModal();
+        return true;
+      } catch (sbErr) {
+        const msg = sbErr?.message || '';
+        resendErr = resendErr || msg;
+      }
+    }
+
     authBusy = false;
-    const isRate = /rate|limit|too many|429/i.test(sbErr);
+    const isRate = /rate|limit|too many|429/i.test(resendErr);
     authStatusMsg = isRate
-      ? 'Лимит отправки писем временно исчерпан (подожди пару минут) — либо войди мгновенно через «Продолжить с Google» ниже.'
-      : (sbErr || 'Не удалось отправить код на почту. Войди через «Продолжить с Google» или попробуй позже.');
+      ? 'Лимит отправки писем временно исчерпан — подожди пару минут или войди через Google.'
+      : (resendErr || 'Не удалось отправить код на почту. Проверь адрес или войди через Google.');
     renderAuthModal();
     return false;
   }
@@ -1297,33 +1345,59 @@
         renderAuthModal();
         try {
           let verifiedUser = null;
-          let methodUsed = '6-значный код';
-          try {
-            const res = await window.stevsCloudAuth.verifyEmailOtp(otpEmail, clean);
-            verifiedUser = res?.user || null;
-          } catch (sbErr) {
+          let isNewAcc = false;
+          let methodUsed = '6-значный код (Gmail)';
+
+          const tryResendVerify = async () => {
             const apiBase = await discoverReachableBotApiBase();
-            if (!apiBase) throw sbErr;
+            if (!apiBase) throw new Error('Сервер авторизации недоступен.');
             const r = await fetch(`${apiBase}/api/auth/email-otp/verify`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ email: otpEmail, code: clean }),
             });
             const j = await r.json().catch(() => null);
-            if (!r.ok || !j?.ok || !j?.session?.access_token) {
-              throw new Error(j?.error || sbErr?.message || 'Код не подошёл или истёк.');
+            if (!r.ok || !j?.ok || !j?.user) {
+              throw new Error(j?.error || 'Код не подошёл или истёк.');
             }
-            window.stevsCloudAuth?.storeSession?.(j.session);
-            void window.stevsCloudAuth?.loadLibrary?.();
-            verifiedUser = j.user || j.session.user;
-            methodUsed = '6-значный код (StevsMedia)';
+            if (j.authToken) {
+              try { localStorage.setItem(EMAIL_AUTH_TOKEN_KEY, j.authToken); } catch {}
+            }
+            if (j.session?.access_token) {
+              window.stevsCloudAuth?.storeSession?.(j.session);
+              void window.stevsCloudAuth?.loadLibrary?.();
+            }
+            isNewAcc = Boolean(j.isNewAccount);
+            return j.user;
+          };
+
+          if (lastOtpProvider === 'supabase' && window.stevsCloudAuth?.configured) {
+            try {
+              const res = await window.stevsCloudAuth.verifyEmailOtp(otpEmail, clean);
+              verifiedUser = res?.user || null;
+            } catch (sbErr) {
+              verifiedUser = await tryResendVerify().catch(() => { throw sbErr; });
+            }
+          } else {
+            try {
+              verifiedUser = await tryResendVerify();
+            } catch (reErr) {
+              if (window.stevsCloudAuth?.configured) {
+                const res = await window.stevsCloudAuth.verifyEmailOtp(otpEmail, clean).catch(() => null);
+                if (res?.user) verifiedUser = res.user;
+                else throw reErr;
+              } else {
+                throw reErr;
+              }
+            }
           }
+
           authBusy = false;
           authStatusMsg = '';
           const user = verifiedUser;
           const existingName = user?.user_metadata?.full_name || user?.user_metadata?.name || user?.user_metadata?.username || '';
           const existingLocal = findAccountByEmail(otpEmail);
-          if (!existingName && !existingLocal?.name) {
+          if ((isNewAcc || !existingName) && !existingLocal?.name) {
             pendingNewCloudUser = user || { email: otpEmail, app_metadata: { provider: 'email' }, user_metadata: {} };
             authStep = 'profile-name';
             renderAuthModal();
@@ -1429,10 +1503,23 @@
         if (window.stevsCloudAuth?.updateUserName) {
           void window.stevsCloudAuth.updateUserName(nm).catch(() => {});
         }
+        try {
+          const emTok = localStorage.getItem(EMAIL_AUTH_TOKEN_KEY) || '';
+          if (emTok) {
+            void discoverReachableBotApiBase().then(apiBase => {
+              if (!apiBase) return;
+              return fetch(`${apiBase}/api/auth/email-profile`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${emTok}` },
+                body: JSON.stringify({ displayName: nm }),
+              });
+            }).catch(() => {});
+          }
+        } catch {}
         applySupabaseCloudUser({
           ...usr,
           user_metadata: { ...(usr.user_metadata || {}), full_name: nm, display_name: nm },
-        }, { method: 'Регистрация по коду' });
+        }, { method: 'Регистрация по коду Gmail' });
       });
       return;
     }

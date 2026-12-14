@@ -55,7 +55,17 @@ async function sendViaResend({ to, subject, html }) {
     body: JSON.stringify({ from, to: [to], subject, html }),
   });
   const data = await res.json().catch(() => ({}));
-  return res.ok ? { ok: true, id: data.id || '' } : { ok: false, error: data.message || `HTTP ${res.status}` };
+  if (res.ok) return { ok: true, id: data.id || '', provider: 'resend' };
+  const rawErr = String(data.message || data.error || `HTTP ${res.status}`);
+  if (/only send testing emails to your own email/i.test(rawErr)) {
+    return {
+      ok: false,
+      provider: 'resend',
+      error: 'Resend в тестовом режиме (onboarding@resend.dev) отправляет письма только на почту владельца аккаунта Resend. Для отправки на любые Gmail добавь и подтверди домен в Resend (MAIL_FROM).',
+      rawError: rawErr,
+    };
+  }
+  return { ok: false, provider: 'resend', error: rawErr };
 }
 
 function sendViaImplicitTlsSmtp({ to, subject, html }) {

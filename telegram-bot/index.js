@@ -33,6 +33,7 @@ import {
   getCallbackPayload,
   getCloudLinkedUserIds,
   getConnectToken,
+  getEmailAccount,
   getPlayableAudioPath,
   getUser,
   isJunkTrackMeta,
@@ -51,6 +52,7 @@ import {
   storePlayableAudioCopy,
   toggleUserMiniFavorite,
   updateUserProfile,
+  upsertEmailAccount,
 } from './lib/store.js';
 import { BOT_LANGUAGES, getBotStrings, normalizeBotLang } from './lib/i18n-bot.js';
 import {
@@ -2745,7 +2747,8 @@ function startApiServer() {
         apiUrl: liveApiUrl,
         catalogCount: getCatalogTracks().length,
         recapSeasonActive: isNewYearRecapSeason(),
-        features: ['spotify', 'apple_music', 'shazam', 'sse', 'tg_connect', 'qr_login', 'password_auth', 'audio_stream'],
+        mailDelivery: isMailDeliveryConfigured() ? (process.env.RESEND_API_KEY ? 'resend' : 'smtp') : 'none',
+        features: ['spotify', 'apple_music', 'shazam', 'sse', 'tg_connect', 'qr_login', 'password_auth', 'audio_stream', 'resend_otp'],
       });
     }
 
@@ -3238,7 +3241,7 @@ function startApiServer() {
       }
     }
 
-    // Passwordless 6-Digit OTP Delivery (Resend/SMTP Email + Instant Linked Telegram DM Backup)
+    // Passwordless 6-Digit OTP Delivery strictly via Email (Resend / SMTP — NEVER sent to Telegram bot!)
     if (u.pathname === '/api/auth/email-otp/send' && req.method === 'POST') {
       if (!checkRateLimit(clientIp, 'email_otp_send', 8, 300000)) {
         return sendJson(res, 429, { ok: false, error: 'Слишком много запросов кода. Подожди пару минут.' });
@@ -3248,16 +3251,33 @@ function startApiServer() {
         const body = await readJsonBody(req);
         const email = String(body.email || '').trim().toLowerCase();
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-          return sendJson(res, 400, { ok: false, error: 'Введи корректный адрес электронной почты.' });
+          return sendJson(res, 400, { ok: false, error: 'Введи корректный адрес электронной почты (например, name@gmail.com).' });
         }
-        const linkedTgUser = findUserByCloudEmail(email);
         const hasMail = isMailDeliveryConfigured();
-        if (!linkedTgUser?.id && !hasMail) {
-          return sendJson(res, 200, { ok: true, deliveredVia: [], smtpConfigured: false, telegramLinked: false });
+        if (!hasMail) {
+          return sendJson(res, 503, {
+            ok: false,
+            deliveredVia: [],
+            mailConfigured: false,
+            error: 'Почтовый сервис Resend ещё не подключён. Добавь RESEND_API_KEY в telegram-bot/.env.',
+          });
         }
 
+        const linkedTgUser = findUserByCloudEmail(email);
+        const existingEmailAcc = getEmailAccount(email);
         const code = String(crypto.randomInt(100000, 1000000));
         const salt = crypto.randomBytes(16).toString('hex');
+
+        const mailRes = await sendOtpCodeEmail({ to: email, token: code });
+        if (!mailRes?.ok) {
+          return sendJson(res, 502, {
+            ok: false,
+            deliveredVia: [],
+            mailConfigured: true,
+            error: mailRes?.error || 'Не удалось отправить письмо через Resend. Проверь API-ключ и адрес отправителя.',
+          });
+        }
+
         emailOtpChallenges.set(email, {
           codeHash: hashOtpCode(code, salt),
           salt,
@@ -3266,24 +3286,12 @@ function startApiServer() {
           attempts: 0,
         });
 
-        const deliveredVia = [];
-        if (hasMail) {
-          const mailRes = await sendOtpCodeEmail({ to: email, token: code }).catch(() => ({ ok: false }));
-          if (mailRes?.ok) deliveredVia.push('email');
-        }
-        if (linkedTgUser?.id) {
-          const msg =
-            `🔐 <b>${code}</b> — код для входа в <b>StevsMedia</b>\n\n` +
-            `Аккаунт: <code>${escHtml(email)}</code>\n` +
-            `Действует 15 минут. Никому не сообщай этот код.`;
-          await sendMessage(linkedTgUser.id, msg).catch(() => {});
-          deliveredVia.push('telegram');
-        }
         return sendJson(res, 200, {
           ok: true,
-          deliveredVia,
-          smtpConfigured: hasMail,
-          telegramLinked: Boolean(linkedTgUser?.id),
+          deliveredVia: ['email'],
+          provider: mailRes.provider || (process.env.RESEND_API_KEY ? 'resend' : 'smtp'),
+          mailConfigured: true,
+          isRegistered: Boolean(existingEmailAcc || linkedTgUser),
         });
       } catch (err) {
         return sendJson(res, 500, { ok: false, error: err.message });
@@ -3301,7 +3309,7 @@ function startApiServer() {
         const code = String(body.code || '').replace(/\D/g, '').slice(0, 6);
         const rec = emailOtpChallenges.get(email);
         if (!rec || rec.expiresAt < Date.now() || code.length !== 6) {
-          return sendJson(res, 400, { ok: false, error: 'Код недействителен или истёк.' });
+          return sendJson(res, 400, { ok: false, error: 'Код недействителен или истёк. Запроси новый 6-значный код.' });
         }
         rec.attempts = Number(rec.attempts || 0) + 1;
         if (rec.attempts > 5) {
@@ -3314,13 +3322,16 @@ function startApiServer() {
         }
         emailOtpChallenges.delete(email);
 
+        // Upsert verified StevsMedia email account (works for BOTH brand-new registration AND returning sign-in!)
         const linkedUser = rec.tgId ? getUser(rec.tgId) : findUserByCloudEmail(email);
-        if (!linkedUser?.cloud?.accessToken && !linkedUser?.cloud?.refreshToken) {
-          return sendJson(res, 404, { ok: false, error: 'Облачная сессия для этой почты ещё не создана. Войди через Google один раз.' });
-        }
+        const { account, isNew } = upsertEmailAccount(email, {
+          verified: true,
+          lastLoginAt: Date.now(),
+          displayName: linkedUser?.displayName || linkedUser?.firstName || '',
+        });
 
         let sessionOut = null;
-        if (linkedUser.cloud.refreshToken) {
+        if (linkedUser?.cloud?.refreshToken) {
           try {
             const rf = await fetch(`${config.supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
               method: 'POST',
@@ -3337,7 +3348,7 @@ function startApiServer() {
             }
           } catch {}
         }
-        if (!sessionOut && linkedUser.cloud.accessToken) {
+        if (!sessionOut && linkedUser?.cloud?.accessToken) {
           const usrCheck = await fetch(`${config.supabaseUrl}/auth/v1/user`, {
             headers: { apikey: config.supabaseAnonKey, Authorization: `Bearer ${linkedUser.cloud.accessToken}` },
           }).catch(() => null);
@@ -3351,10 +3362,58 @@ function startApiServer() {
             };
           }
         }
-        if (!sessionOut?.access_token) {
-          return sendJson(res, 401, { ok: false, error: 'Сессия устарела — войди через Google для обновления токена.' });
+
+        const tokenPayload = Buffer.from(
+          JSON.stringify({ id: account.id, email: account.email, exp: Date.now() + 90 * 86400 * 1000 })
+        ).toString('base64url');
+        const tokenSig = crypto.createHmac('sha256', ECO_TOKEN_SECRET).update(`em:${tokenPayload}`).digest('base64url');
+        const authToken = `smem.${tokenPayload}.${tokenSig}`;
+
+        const resolvedUser = sessionOut?.user || {
+          id: account.id,
+          email: account.email,
+          app_metadata: { provider: 'email' },
+          user_metadata: {
+            full_name: account.displayName || '',
+            display_name: account.displayName || '',
+            avatar_url: account.avatar || '',
+          },
+        };
+
+        return sendJson(res, 200, {
+          ok: true,
+          isNewAccount: Boolean(isNew && !account.displayName),
+          provider: 'resend_otp',
+          authToken,
+          session: sessionOut,
+          user: resolvedUser,
+        });
+      } catch (err) {
+        return sendJson(res, 500, { ok: false, error: err.message });
+      }
+    }
+
+    if (u.pathname === '/api/auth/email-profile' && req.method === 'POST') {
+      try {
+        const bearer = String(req.headers.authorization || '').match(/^Bearer\s+(smem\.[^\s]+)$/i)?.[1] || '';
+        const parts = bearer.split('.');
+        if (parts.length !== 3 || parts[0] !== 'smem') {
+          return sendJson(res, 401, { ok: false, error: 'Требуется авторизация.' });
         }
-        return sendJson(res, 200, { ok: true, session: sessionOut, user: sessionOut.user });
+        const expectedSig = crypto.createHmac('sha256', ECO_TOKEN_SECRET).update(`em:${parts[1]}`).digest('base64url');
+        if (parts[2].length !== expectedSig.length || !crypto.timingSafeEqual(Buffer.from(parts[2]), Buffer.from(expectedSig))) {
+          return sendJson(res, 401, { ok: false, error: 'Недействительный токен.' });
+        }
+        const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+        if (!payload?.email || Number(payload.exp || 0) < Date.now()) {
+          return sendJson(res, 401, { ok: false, error: 'Сессия истекла.' });
+        }
+        const body = await readJsonBody(req);
+        const { account } = upsertEmailAccount(payload.email, {
+          displayName: body.displayName || body.name || '',
+          avatar: typeof body.avatar === 'string' ? body.avatar : undefined,
+        });
+        return sendJson(res, 200, { ok: true, account });
       } catch (err) {
         return sendJson(res, 500, { ok: false, error: err.message });
       }

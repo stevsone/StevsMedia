@@ -64,6 +64,9 @@ function transformSecretsInDb(snapshot, fn) {
       if (qr.session.refresh_token) qr.session.refresh_token = fn(qr.session.refresh_token);
     }
   }
+  for (const acc of Object.values(clone.emailAccounts || {})) {
+    if (acc?.sessionToken) acc.sessionToken = fn(acc.sessionToken);
+  }
   return clone;
 }
 
@@ -74,6 +77,7 @@ const defaultDb = () => ({
   linkCodes: {},
   connectTokens: {},
   qrLogins: {},
+  emailAccounts: {},
 });
 
 let db = loadDb();
@@ -90,6 +94,7 @@ function loadDb() {
         linkCodes: parsed.linkCodes && typeof parsed.linkCodes === 'object' ? parsed.linkCodes : {},
         connectTokens: parsed.connectTokens && typeof parsed.connectTokens === 'object' ? parsed.connectTokens : {},
         qrLogins: parsed.qrLogins && typeof parsed.qrLogins === 'object' ? parsed.qrLogins : {},
+        emailAccounts: parsed.emailAccounts && typeof parsed.emailAccounts === 'object' ? parsed.emailAccounts : {},
       };
     }
   } catch (err) {
@@ -471,6 +476,48 @@ export function findUserByCloudEmail(email) {
     }
   }
   return null;
+}
+
+export function getEmailAccount(email) {
+  const clean = String(email || '').trim().toLowerCase();
+  if (!clean) return null;
+  if (!db.emailAccounts || typeof db.emailAccounts !== 'object') db.emailAccounts = {};
+  return db.emailAccounts[clean] || null;
+}
+
+export function upsertEmailAccount(email, patch = {}) {
+  const clean = String(email || '').trim().toLowerCase();
+  if (!clean || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) return { account: null, isNew: false };
+  if (!db.emailAccounts || typeof db.emailAccounts !== 'object') db.emailAccounts = {};
+  const existing = db.emailAccounts[clean];
+  const now = Date.now();
+  if (!existing) {
+    const id = `em_${crypto.createHash('sha1').update(clean).digest('hex').slice(0, 16)}`;
+    const account = {
+      id,
+      email: clean,
+      displayName: String(patch.displayName || '').trim().slice(0, 48),
+      avatar: String(patch.avatar || '').trim(),
+      verified: Boolean(patch.verified !== false),
+      createdAt: now,
+      lastLoginAt: now,
+      updatedAt: now,
+    };
+    db.emailAccounts[clean] = account;
+    scheduleSave();
+    return { account, isNew: true };
+  }
+  if (typeof patch.displayName === 'string' && patch.displayName.trim()) {
+    existing.displayName = patch.displayName.trim().slice(0, 48);
+  }
+  if (typeof patch.avatar === 'string') {
+    existing.avatar = patch.avatar.trim();
+  }
+  if (patch.verified) existing.verified = true;
+  if (patch.lastLoginAt) existing.lastLoginAt = Number(patch.lastLoginAt) || now;
+  existing.updatedAt = now;
+  scheduleSave();
+  return { account: existing, isNew: false };
 }
 
 export function getCloudLinkedUserIds() {
