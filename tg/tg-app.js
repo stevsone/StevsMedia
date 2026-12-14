@@ -738,7 +738,14 @@
     searchHistory: loadJson(k('searchHistory'), []),
     miniFavorites: loadJson(k('miniFavorites'), []),
     recentPlayed: loadJson(k('recentPlayed'), []),
-    telegramDownloads: loadJson(k('tgDownloads'), []),
+    telegramDownloads: (loadJson(k('tgDownloads'), []) || []).filter((d) => {
+      const t = String(d?.title || '').trim();
+      const a = String(d?.artist || '').trim();
+      if (!t) return false;
+      if (/^скачать через @?stevsmedia/i.test(t) || /^скачать музык/i.test(t) || /^аудио по ссылке$/i.test(t)) return false;
+      if (/^аудио$/i.test(t) && /^https?:\/\//i.test(a)) return false;
+      return true;
+    }),
     offlineTrackIds: loadJson(k('offlineIds'), []),
     cloudEmail: loadJson(k('cloudEmail'), null),
     cloudFavorites: [],
@@ -786,6 +793,19 @@
 
   const SVG_CHAT_PLAY = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M8 5.4v13.2a1 1 0 0 0 1.52.85l10.2-6.6a1 1 0 0 0 0-1.7L9.52 4.55A1 1 0 0 0 8 5.4Z"></path></svg>';
   const SVG_CHAT_PAUSE = '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.2"></rect><rect x="13.5" y="5" width="4" height="14" rx="1.2"></rect></svg>';
+  const SVG_SEND_CHAT = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4 20-7Z"/></svg>';
+  const SVG_MINI_SPIN = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>';
+
+  function isJunkMiniTrack(tr) {
+    if (!tr || typeof tr !== 'object') return true;
+    const title = String(tr.title || '').trim();
+    const artist = String(tr.artist || '').trim();
+    if (!title) return true;
+    if (/^скачать через @?stevsmedia/i.test(title) || /^скачать музык/i.test(title) || /^аудио по ссылке$/i.test(title)) return true;
+    if (/^аудио$/i.test(title) && /^https?:\/\//i.test(artist)) return true;
+    return false;
+  }
+  saveJson(k('tgDownloads'), state.telegramDownloads);
 
   let toastTimer = null;
   function toast(msg) {
@@ -1035,6 +1055,25 @@
     } catch {}
   });
 
+  let _reconnectTimer = null;
+  function scheduleLiveReconnect(delayMs = 2500) {
+    if (_reconnectTimer) return;
+    _reconnectTimer = setTimeout(async () => {
+      _reconnectTimer = null;
+      const ok = await probeLiveApi();
+      if (ok) {
+        if (typeof onLiveTunnelConnected === 'function') await onLiveTunnelConnected();
+      } else {
+        state.apiLive = false;
+        const pill = $('#tgConnPill');
+        if (pill) {
+          pill.textContent = '● Telegram Ready';
+          pill.classList.remove('is-live');
+        }
+      }
+    }, delayMs);
+  }
+
   function connectSse() {
     if (!state.apiLive || !API_BASE) return;
     if (state.sse) { try { state.sse.close(); } catch {} state.sse = null; }
@@ -1065,7 +1104,11 @@
           if (p.ecoConnected) void loadServerProfile();
         } catch {}
       });
-      es.onerror = () => { try { es.close(); } catch {} if (state.sse === es) state.sse = null; };
+      es.onerror = () => {
+        try { es.close(); } catch {}
+        if (state.sse === es) state.sse = null;
+        scheduleLiveReconnect(3000);
+      };
     } catch {}
   }
 
@@ -1111,7 +1154,10 @@
     }
     const src = getPlayableSrc(track);
     if (!src) {
-      void downloadTrackToTelegram(track);
+      const saved = await downloadTrackToMiniApp(track);
+      if (saved && getPlayableSrc(saved)) {
+        void playTrack(saved, [saved]);
+      }
       return;
     }
     const tid = track.catalogId || track.id;
@@ -1290,12 +1336,115 @@
     refreshAllViews();
   }
 
+  async function upsertMiniDownloadLocal(item) {
+    if (!item || isJunkMiniTrack(item)) return;
+    const norm = {
+      id: item.id || item.catalogId || `tg-${Date.now().toString(36)}`,
+      catalogId: item.catalogId || '',
+      title: String(item.title || '').trim(),
+      artist: String(item.artist || 'StevsMedia').trim(),
+      album: item.album || '',
+      duration: Number(item.duration) || 0,
+      cover: item.cover || item.thumbUrl || item.thumb || '',
+      thumbUrl: item.thumbUrl || item.cover || item.thumb || '',
+      url: item.url || '',
+      source: item.source || 'telegram',
+      audioId: item.audioId || '',
+      fileId: item.fileId || '',
+      streamUrl: item.streamUrl || '',
+      sourceKey: item.sourceKey || '',
+      ts: Number(item.ts) || Date.now(),
+    };
+    const key = norm.catalogId || norm.id;
+    state.telegramDownloads = [
+      norm,
+      ...(state.telegramDownloads || []).filter((x) => {
+        if (isJunkMiniTrack(x)) return false;
+        const xk = x.catalogId || x.id;
+        if (key && xk === key) return false;
+        if (norm.url && x.url && x.url === norm.url) return false;
+        return true;
+      }),
+    ].slice(0, 200);
+    saveJson(k('tgDownloads'), state.telegramDownloads);
+    refreshAllViews();
+  }
+
+  async function downloadTrackToMiniApp(track, triggerBtn = null) {
+    if (!track) return null;
+    if (!state.apiLive) {
+      const ok = await probeLiveApi();
+      if (ok) await onLiveTunnelConnected();
+    }
+    const prevHtml = triggerBtn ? triggerBtn.innerHTML : '';
+    if (triggerBtn) {
+      triggerBtn.classList.add('is-loading');
+      triggerBtn.innerHTML = SVG_MINI_SPIN;
+    }
+    try {
+      if (state.apiLive && INIT_DATA) {
+        toast(`⏳ Скачиваю «${track.title || 'трек'}» в Mini App…`);
+        const res = await apiFetch('/api/download-miniapp', {
+          method: 'POST',
+          body: { track },
+          timeoutMs: 95000,
+        });
+        if (res?.track) {
+          await upsertMiniDownloadLocal(res.track);
+        } else {
+          void loadServerProfile();
+        }
+        toast(res?.message || `✓ «${track.title || 'Трек'}» в Плейлисте Telegram — нажми на трек для отправки в чат!`);
+        return res?.track || track;
+      }
+      // Offline fallback: open bot deep link
+      await downloadTrackToTelegram(track);
+      return null;
+    } catch (err) {
+      toast(`❌ ${err?.message || 'Ошибка скачивания'}`);
+      if (triggerBtn && prevHtml) triggerBtn.innerHTML = prevHtml;
+      return null;
+    } finally {
+      if (triggerBtn) triggerBtn.classList.remove('is-loading');
+    }
+  }
+
+  async function sendTrackToChatInstant(track, rowEl = null) {
+    if (!track) return false;
+    if (rowEl) {
+      rowEl.classList.add('is-sending-chat');
+      setTimeout(() => rowEl.classList.remove('is-sending-chat'), 700);
+    }
+    if (!state.apiLive) {
+      const ok = await probeLiveApi();
+      if (ok) await onLiveTunnelConnected();
+    }
+    if (state.apiLive && INIT_DATA) {
+      try {
+        const res = await apiFetch('/api/send-to-chat', {
+          method: 'POST',
+          body: { track },
+          timeoutMs: 45000,
+        });
+        toast(res?.message || `✈️ Отправлено в чат: «${track.title || 'Трек'}»!`);
+        if (!res?.instant) {
+          setTimeout(() => void loadServerProfile(), 4000);
+        }
+        return true;
+      } catch (err) {
+        toast(`❌ ${err?.message || 'Не удалось отправить в чат'}`);
+        return false;
+      }
+    }
+    await downloadTrackToTelegram(track);
+    return true;
+  }
+
   async function downloadTrackToTelegram(track) {
     if (!track) return;
     const rawTitle = String(track.title || '').trim();
-    const isPlaceholderTitle = !rawTitle || /^скачать через @?stevsmedia/i.test(rawTitle) || /^аудио по ссылке$/i.test(rawTitle);
-    if (!isPlaceholderTitle) {
-      const localItem = {
+    if (!isJunkMiniTrack({ title: rawTitle, artist: track.artist })) {
+      await upsertMiniDownloadLocal({
         id: track.catalogId || track.id || `tg-${Date.now().toString(36)}`,
         catalogId: track.catalogId || '',
         title: rawTitle,
@@ -1306,29 +1455,25 @@
         url: track.url || '',
         source: track.source || 'web',
         audioId: track.audioId || '',
+        fileId: track.fileId || '',
         streamUrl: track.streamUrl || '',
         ts: Date.now(),
-      };
-      state.telegramDownloads = [
-        localItem,
-        ...state.telegramDownloads.filter((x) => (x.catalogId || x.id) !== (localItem.catalogId || localItem.id)),
-      ].slice(0, 200);
-      saveJson(k('tgDownloads'), state.telegramDownloads);
-      refreshAllViews();
+      });
+    }
+
+    if (!state.apiLive) {
+      const ok = await probeLiveApi();
+      if (ok) await onLiveTunnelConnected();
     }
 
     if (state.apiLive && INIT_DATA) {
       try {
-        if (track.catalogId && CATALOG_BY_ID.has(track.catalogId)) {
-          const res = await apiFetch('/api/send-catalog', { method: 'POST', body: { id: track.catalogId } });
-          toast(res.message || `Отправляю «${track.title}» в чат!`);
-        } else if (track.url) {
-          const res = await apiFetch('/api/download-url', {
-            method: 'POST',
-            body: { url: track.url, directTrack: true, meta: track },
-          });
-          toast(res.message || `Скачиваю «${track.title}» в чат!`);
-        }
+        const res = await apiFetch('/api/send-to-chat', {
+          method: 'POST',
+          body: { track },
+          timeoutMs: 45000,
+        });
+        toast(res.message || `✈️ Отправляю «${track.title}» в чат!`);
         setTimeout(() => void loadServerProfile(), 3500);
         return;
       } catch (err) {
@@ -1401,10 +1546,12 @@
           const chatSub = chatDur ? `${displayArtist} · ${chatDur}` : displayArtist;
           return `
             <div class="tg-track-row is-tg-chat ${playing ? 'is-playing' : ''} ${isHi ? 'is-highlighted' : ''}" data-tid="${esc(tid)}">
-              <button type="button" class="tg-track-main tg-chat-main" data-play-idx="${idx}">
+              <button type="button" class="tg-track-cover-btn" data-play-idx="${idx}" title="Слушать в Mini App" aria-label="Слушать">
                 <span class="tg-chat-circle-cover" style="${cov ? `background-image:url('${esc(cov)}')` : ''}">
                   <span class="tg-chat-play-overlay" aria-hidden="true">${playing ? SVG_CHAT_PAUSE : SVG_CHAT_PLAY}</span>
                 </span>
+              </button>
+              <button type="button" class="tg-track-body-btn tg-chat-main" data-chat-send-idx="${idx}" title="Нажми — мгновенно отправить в чат Telegram">
                 <span class="tg-track-meta tg-chat-meta">
                   <b>${esc(displayTitle)}</b>
                   <span class="tg-chat-subline">
@@ -1414,6 +1561,7 @@
                 </span>
               </button>
               <div class="tg-row-actions tg-chat-actions">
+                <button type="button" class="tg-row-btn tg-chat-act-btn is-send-chat" data-chat-send-idx="${idx}" title="Отправить в чат Telegram" aria-label="Отправить в чат">${SVG_SEND_CHAT}</button>
                 <button type="button" class="tg-row-btn tg-chat-act-btn ${fav ? 'is-fav' : ''}" data-fav-idx="${idx}" aria-label="Favorite">
                   <svg viewBox="0 0 24 24" width="17" height="17" fill="${fav ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="M12 20.5s-7-4.35-9.2-8.4C1.2 9.1 3.1 5.5 6.8 5.5c2.1 0 3.7 1.1 5.2 2.8 1.5-1.7 3.1-2.8 5.2-2.8 3.7 0 5.6 3.6 4 6.6-2.2 4.05-9.2 8.4-9.2 8.4Z"></path></svg>
                 </button>
@@ -1430,10 +1578,12 @@
         const subText = `${displayArtist}${dur ? ` · ${dur}` : ''}`;
         return `
           <div class="tg-track-row ${playing ? 'is-playing' : ''} ${downloaded ? 'is-downloaded' : ''} ${isHi ? 'is-highlighted' : ''}" data-tid="${esc(tid)}">
-            <button type="button" class="tg-track-main" data-play-idx="${idx}">
+            <button type="button" class="tg-track-cover-btn is-square" data-play-idx="${idx}" title="Слушать в Mini App" aria-label="Слушать">
               <span class="tg-track-cover" style="${cov ? `background-image:url('${esc(cov)}')` : ''}">
                 ${cov ? '' : '♫'}
               </span>
+            </button>
+            <button type="button" class="tg-track-body-btn" data-chat-send-idx="${idx}" title="Нажми — мгновенно отправить в чат Telegram">
               <span class="tg-track-meta">
                 <b>${esc(displayTitle)}</b>
                 <span class="tg-track-sub-row">
@@ -1452,7 +1602,7 @@
               <button type="button" class="tg-row-btn ${fav ? 'is-fav' : ''}" data-fav-idx="${idx}" aria-label="Favorite">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="${fav ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="M12 20.5s-7-4.35-9.2-8.4C1.2 9.1 3.1 5.5 6.8 5.5c2.1 0 3.7 1.1 5.2 2.8 1.5-1.7 3.1-2.8 5.2-2.8 3.7 0 5.6 3.6 4 6.6-2.2 4.05-9.2 8.4-9.2 8.4Z"></path></svg>
               </button>
-              <button type="button" class="tg-row-btn ${downloaded ? 'is-downloaded' : ''}" data-dl-idx="${idx}" aria-label="Download MP3" title="${downloaded ? 'Отправлено в Telegram (нажми для повтора)' : 'Скачать MP3 в чат'}">
+              <button type="button" class="tg-row-btn ${downloaded ? 'is-downloaded' : ''}" data-dl-idx="${idx}" aria-label="Download into Mini App" title="${downloaded ? 'Скачано в Mini App (нажми на трек — отправить в чат)' : 'Скачать в Mini App'}">
                 ${
                   downloaded
                     ? '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#1ed760" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>'
@@ -1465,13 +1615,31 @@
       .join('');
 
     $$('[data-play-idx]', container).forEach((btn) => {
-      btn.addEventListener('click', () => playTrack(visibleTracks[Number(btn.dataset.playIdx)], visibleTracks));
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        void playTrack(visibleTracks[Number(btn.dataset.playIdx)], visibleTracks);
+      });
+    });
+    $$('[data-chat-send-idx]', container).forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const rowEl = btn.closest('.tg-track-row');
+        void sendTrackToChatInstant(visibleTracks[Number(btn.dataset.chatSendIdx)], rowEl);
+      });
     });
     $$('[data-fav-idx]', container).forEach((btn) => {
       btn.addEventListener('click', (e) => { e.stopPropagation(); toggleFavorite(visibleTracks[Number(btn.dataset.favIdx)]); });
     });
     $$('[data-dl-idx]', container).forEach((btn) => {
-      btn.addEventListener('click', (e) => { e.stopPropagation(); void downloadTrackToTelegram(visibleTracks[Number(btn.dataset.dlIdx)]); });
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const tr = visibleTracks[Number(btn.dataset.dlIdx)];
+        if (isDl(tr)) {
+          void sendTrackToChatInstant(tr, btn.closest('.tg-track-row'));
+        } else {
+          void downloadTrackToMiniApp(tr, btn);
+        }
+      });
     });
     $$('[data-add-pl-idx]', container).forEach((btn) => {
       btn.addEventListener('click', (e) => {
@@ -2156,6 +2324,9 @@
       }
     }
 
+    const hintEl = $('#tgLibDetailHint');
+    if (hintEl) hintEl.hidden = !activeTracks.length;
+
     if (offBtn) {
       offBtn.hidden = !isEditablePl && kind !== 'downloads' && kind !== 'favorites' && kind !== 'recent';
       const cached = isCollectionOffline(activeTracks);
@@ -2172,27 +2343,51 @@
     }
   }
 
+  function syncLibFilterPillsUI() {
+    $$('#tgLibFilterPills .tg-lib-pill').forEach((b) => {
+      b.classList.toggle('selected', (b.dataset.libFilter || 'all') === state.libFilter);
+    });
+    const cardsGrid = $('#tgLibCardsGrid');
+    if (cardsGrid) {
+      cardsGrid.hidden = state.libFilter === 'playlists';
+    }
+  }
+
   function closeLibCollection() {
     state.activeLibDetail = null;
     state.highlightTrackId = '';
+    if (state.libFilter === 'downloads' || state.libFilter === 'favorites') {
+      state.libFilter = 'all';
+    }
     $('#tgLibDetail').hidden = true;
     $('#tgLibOverview').hidden = false;
+    syncLibFilterPillsUI();
   }
 
   $('#tgLibBackBtn').addEventListener('click', closeLibCollection);
-  $('#tgOpenDownloadsBtn').addEventListener('click', () => openLibCollection('downloads'));
-  $('#tgOpenFavoritesBtn').addEventListener('click', () => openLibCollection('favorites'));
+  $('#tgOpenDownloadsBtn').addEventListener('click', () => {
+    state.libFilter = 'downloads';
+    syncLibFilterPillsUI();
+    openLibCollection('downloads');
+  });
+  $('#tgOpenFavoritesBtn').addEventListener('click', () => {
+    state.libFilter = 'favorites';
+    syncLibFilterPillsUI();
+    openLibCollection('favorites');
+  });
   $('#tgOpenRecentBtn').addEventListener('click', () => openLibCollection('recent'));
 
   $$('#tgLibFilterPills .tg-lib-pill').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.libFilter = btn.dataset.libFilter || 'all';
-      $$('#tgLibFilterPills .tg-lib-pill').forEach((b) => b.classList.toggle('selected', b === btn));
+      syncLibFilterPillsUI();
       if (state.libFilter === 'downloads') openLibCollection('downloads');
       else if (state.libFilter === 'favorites') openLibCollection('favorites');
       else if (state.libFilter === 'playlists') {
-        closeLibCollection();
-        $('#tgEcoPlaylistsSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        state.activeLibDetail = null;
+        $('#tgLibDetail').hidden = true;
+        $('#tgLibOverview').hidden = false;
+        syncLibFilterPillsUI();
       } else {
         closeLibCollection();
       }
@@ -2207,6 +2402,7 @@
     if (favBtn) favBtn.hidden = !hasFavs;
     if (favPill) favPill.hidden = !hasFavs;
     if (!hasFavs && state.activeLibDetail?.kind === 'favorites') closeLibCollection();
+    syncLibFilterPillsUI();
 
     $('#tgDownloadsPlCount').textContent = `${pluralTracks(state.telegramDownloads.length)} · ${t('offlineAccess')}`;
     $('#tgFavoritesPlCount').textContent = pluralTracks(favList.length);
@@ -2606,7 +2802,10 @@
       if (Array.isArray(me.searchHistory)) { state.searchHistory = me.searchHistory; saveJson(k('searchHistory'), state.searchHistory); }
       if (Array.isArray(me.miniFavorites)) { state.miniFavorites = me.miniFavorites; saveJson(k('miniFavorites'), state.miniFavorites); }
       if (Array.isArray(me.recentPlayed)) { state.recentPlayed = me.recentPlayed; saveJson(k('recentPlayed'), state.recentPlayed); }
-      if (Array.isArray(me.telegramDownloads)) { state.telegramDownloads = me.telegramDownloads; saveJson(k('tgDownloads'), state.telegramDownloads); }
+      if (Array.isArray(me.telegramDownloads)) {
+        state.telegramDownloads = me.telegramDownloads.filter((d) => !isJunkMiniTrack(d));
+        saveJson(k('tgDownloads'), state.telegramDownloads);
+      }
       if (Array.isArray(me.playlists)) {
         state.botPlaylists = me.playlists;
         saveJson(k('botPlaylists'), state.botPlaylists);
@@ -2643,8 +2842,46 @@
       state.wrapped = me.wrapped || null;
       state.recapSeasonActive = Boolean(me.recapSeasonActive);
       refreshAllViews();
-      connectSse();
-    } catch {}
+      if (!state.sse) connectSse();
+    } catch (err) {
+      if (!/HTTP 401|HTTP 403/i.test(String(err?.message || ''))) {
+        state.apiLive = false;
+        scheduleLiveReconnect(2000);
+      }
+    }
+  }
+
+  async function fetchLiveDiscoveryUrl() {
+    const sources = [
+      {
+        url: 'https://api.github.com/repos/stevsone/StevsMedia/contents/live-api.json?ref=runtime-tunnel',
+        headers: { Accept: 'application/vnd.github.raw' },
+      },
+      {
+        url: `https://raw.githubusercontent.com/stevsone/StevsMedia/runtime-tunnel/live-api.json?t=${Date.now()}`,
+        headers: {},
+      },
+    ];
+    try {
+      return await Promise.any(
+        sources.map(async (src) => {
+          const ctrl = new AbortController();
+          const tmr = setTimeout(() => ctrl.abort(), 3200);
+          try {
+            const r = await fetch(src.url, { headers: src.headers, cache: 'no-store', signal: ctrl.signal });
+            if (!r.ok) throw new Error('discovery miss');
+            const j = await r.json();
+            const candidate = String(j?.apiUrl || '').trim().replace(/\/+$/, '');
+            if (!/^https:\/\//i.test(candidate)) throw new Error('invalid apiUrl');
+            return candidate;
+          } finally {
+            clearTimeout(tmr);
+          }
+        })
+      );
+    } catch {
+      return '';
+    }
   }
 
   async function probeLiveApi() {
@@ -2652,29 +2889,41 @@
     try { liveStorageUrl = localStorage.getItem(API_STORAGE_KEY) || ''; } catch {}
     const candidates = [
       ...new Set(
-        [paramApi, cachedApi, state.cloudBotApiUrl, liveStorageUrl, 'http://127.0.0.1:4380', 'http://localhost:4380']
+        [API_BASE, paramApi, cachedApi, state.cloudBotApiUrl, liveStorageUrl, 'http://127.0.0.1:4380', 'http://localhost:4380']
           .filter((u) => u && /^https?:\/\//i.test(u))
       ),
     ];
-    if (!candidates.length) return false;
-    try {
-      const winner = await Promise.any(
-        candidates.map(async (candidate) => {
-          const health = await apiFetch('/api/health', { timeoutMs: 2600, base: candidate });
-          if (!health?.ok) throw new Error('unhealthy');
-          return { candidate, health };
-        })
-      );
-      API_BASE = winner.candidate;
-      const bestToSave =
-        winner.health.apiUrl && /^https:\/\//i.test(winner.health.apiUrl)
-          ? winner.health.apiUrl.replace(/\/+$/, '')
-          : winner.candidate;
-      try { localStorage.setItem(API_STORAGE_KEY, bestToSave); } catch {}
-      return true;
-    } catch {
-      return false;
+
+    const checkOne = async (candidate, timeoutMs = 2400) => {
+      const health = await apiFetch('/api/health', { timeoutMs, base: candidate });
+      if (!health?.ok) throw new Error('unhealthy');
+      return { candidate, health };
+    };
+
+    if (candidates.length) {
+      try {
+        const winner = await Promise.any(candidates.map((c) => checkOne(c, 2400)));
+        API_BASE = winner.candidate;
+        const bestToSave =
+          winner.health.apiUrl && /^https:\/\//i.test(winner.health.apiUrl)
+            ? winner.health.apiUrl.replace(/\/+$/, '')
+            : winner.candidate;
+        try { localStorage.setItem(API_STORAGE_KEY, bestToSave); } catch {}
+        return true;
+      } catch {}
     }
+
+    // Fallback: auto-discover fresh rotated tunnel URL from runtime-tunnel/live-api.json
+    const discovered = await fetchLiveDiscoveryUrl();
+    if (discovered) {
+      try {
+        const winner = await checkOne(discovered, 3500);
+        API_BASE = winner.candidate;
+        try { localStorage.setItem(API_STORAGE_KEY, winner.candidate); } catch {}
+        return true;
+      } catch {}
+    }
+    return false;
   }
 
   async function boot() {
@@ -2907,7 +3156,7 @@
 
     card.hidden = false;
     card.innerHTML = `
-      <div class="tg-inspect-top">
+      <div class="tg-inspect-top" id="tgInspectHeaderRow" style="${isPlaylist ? '' : 'cursor:pointer'}" title="${isPlaylist ? '' : 'Нажми — мгновенно отправить в чат Telegram'}">
         <div class="tg-inspect-cover">
           ${coverImg ? `<img src="${esc(coverImg)}" alt="">` : '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>'}
         </div>
@@ -2925,8 +3174,9 @@
           <button type="button" class="tg-soft-btn" id="tgInspectSavePlBtn">+ В медиатеку</button>
         `
             : `
-          <button type="button" class="tg-primary-cta" id="tgInspectDlOneBtn">${isDoneSingle ? '✓ Отправлено · Ещё раз' : '↓ Скачать MP3 в чат'}</button>
-          <button type="button" class="tg-soft-btn ${isFavSingle ? 'is-fav' : ''}" id="tgInspectFavBtn">${isFavSingle ? '♥ В любимых' : '♡ В любимые'}</button>
+          <button type="button" class="tg-primary-cta" id="tgInspectDlMiniBtn">${isDoneSingle ? '✓ В Mini App' : '↓ В Mini App'}</button>
+          <button type="button" class="tg-soft-btn" id="tgInspectChatBtn">✈ В чат</button>
+          <button type="button" class="tg-soft-btn ${isFavSingle ? 'is-fav' : ''}" id="tgInspectFavBtn">${isFavSingle ? '♥' : '♡'}</button>
         `
         }
       </div>
@@ -2988,18 +3238,37 @@
         };
       }
     } else if (singleTrack) {
-      const dlOne = card.querySelector('#tgInspectDlOneBtn');
-      if (dlOne) {
-        dlOne.onclick = async () => {
-          dlOne.disabled = true;
-          dlOne.textContent = '⏳ Скачиваю…';
+      const headRow = card.querySelector('#tgInspectHeaderRow');
+      if (headRow) {
+        headRow.onclick = () => void sendTrackToChatInstant(singleTrack, card);
+      }
+      const dlMini = card.querySelector('#tgInspectDlMiniBtn');
+      if (dlMini) {
+        dlMini.onclick = async () => {
+          dlMini.disabled = true;
+          dlMini.textContent = '⏳ Скачиваю…';
           try {
-            await downloadTrackToTelegram(singleTrack);
-            dlOne.textContent = '✓ Отправлено в чат';
+            const saved = await downloadTrackToMiniApp(singleTrack);
+            if (saved) Object.assign(singleTrack, saved);
+            dlMini.textContent = '✓ В Mini App';
           } catch {
-            dlOne.textContent = '↓ Скачать MP3 в чат';
+            dlMini.textContent = '↓ В Mini App';
           } finally {
-            dlOne.disabled = false;
+            dlMini.disabled = false;
+          }
+        };
+      }
+      const chatBtn = card.querySelector('#tgInspectChatBtn');
+      if (chatBtn) {
+        chatBtn.onclick = async () => {
+          chatBtn.disabled = true;
+          chatBtn.textContent = '⏳…';
+          try {
+            await sendTrackToChatInstant(singleTrack, card);
+            chatBtn.textContent = '✓ В чате';
+            setTimeout(() => { chatBtn.textContent = '✈ В чат'; }, 2400);
+          } finally {
+            chatBtn.disabled = false;
           }
         };
       }
@@ -3009,7 +3278,7 @@
           toggleFavorite(singleTrack);
           const nowFav = isMiniFavorite(singleTrack.catalogId || singleTrack.id);
           favBtn.classList.toggle('is-fav', nowFav);
-          favBtn.textContent = nowFav ? '♥ В любимых' : '♡ В любимые';
+          favBtn.textContent = nowFav ? '♥' : '♡';
         };
       }
     }
@@ -3117,6 +3386,7 @@
       if (Array.isArray(meta?.telegramDownloads) && meta.telegramDownloads.length) {
         const mergedMap = new Map();
         [...meta.telegramDownloads, ...(state.telegramDownloads || [])].forEach((d) => {
+          if (isJunkMiniTrack(d)) return;
           const key = d?.catalogId || d?.id;
           if (key && !mergedMap.has(key)) mergedMap.set(key, d);
         });
@@ -3523,12 +3793,19 @@
       await loadServerProfile();
     }
     setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
       if (!state.apiLive) {
         void probeLiveApi().then((ok) => {
           if (ok) void onLiveTunnelConnected();
         });
+      } else if (INIT_DATA) {
+        void loadServerProfile();
       }
-    }, 12000);
+    }, 10000);
+    window.addEventListener('focus', () => {
+      if (state.apiLive && INIT_DATA) void loadServerProfile();
+      else void probeLiveApi().then((ok) => { if (ok) void onLiveTunnelConnected(); });
+    });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         void pullSupabaseCloudLibrary().then(() => {

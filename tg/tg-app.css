@@ -276,10 +276,9 @@ html, body {
 
 .tg-lib-filter-pills {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  gap: 6px;
   padding: 2px 0;
 }
 
@@ -305,15 +304,17 @@ html, body {
 
 .tg-lib-pill {
   flex-shrink: 0;
-  min-height: 34px;
-  padding: 0 10px;
+  min-height: 32px;
+  padding: 0 11px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: #b4b6c2;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .tg-src-chip.selected,
@@ -2326,6 +2327,86 @@ body[data-theme-mode="light"] .tg-soft-btn {
   background: #1c2430;
   border-color: rgba(var(--accent-rgb), 0.55);
   box-shadow: 0 4px 18px rgba(var(--accent-rgb), 0.14);
+}
+
+.tg-track-cover-btn {
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+}
+
+.tg-track-cover-btn.is-square {
+  border-radius: 11px;
+}
+
+.tg-track-body-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tg-track-row.is-sending-chat {
+  border-color: rgba(30, 215, 96, 0.72) !important;
+  box-shadow: 0 0 0 2px rgba(30, 215, 96, 0.18) !important;
+}
+
+.tg-row-btn.is-send-chat {
+  color: #38bdf8;
+}
+
+.tg-row-btn.is-send-chat:hover {
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+}
+
+.tg-row-btn.is-loading {
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+.tg-row-btn.is-loading svg {
+  animation: tgSpinMini 0.85s linear infinite;
+}
+
+@keyframes tgSpinMini {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.tg-lib-hint-banner {
+  margin: 2px 0 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(var(--accent-rgb), 0.08);
+  border: 1px solid rgba(var(--accent-rgb), 0.22);
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+body[data-theme-mode="light"] .tg-lib-hint-banner {
+  background: #ECEEF2;
+  border-color: rgba(15, 23, 42, 0.08);
+  color: #4B5563;
+}
+
+body[data-theme-mode="light"] .tg-row-btn.is-send-chat {
+  color: #0284c7;
 }
 
 .tg-chat-main {
