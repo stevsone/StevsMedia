@@ -1231,12 +1231,13 @@ function prepareTrackDeliveryMeta(tr = {}, fallbackPlatform = '') {
           : fallbackPlatform || '');
   const rawUrl = String(tr.url || '').trim();
   const resolvedSearchQuery =
-    tr.searchQuery ||
-    (['spotify', 'apple_music', 'yandex'].includes(source) && artist && title ? `${artist} - ${title} audio` : '');
+    String(tr.searchQuery || '').replace(/\s+audio$/i, '').trim() ||
+    (['spotify', 'apple_music', 'yandex'].includes(source) && artist && title ? `${artist} - ${title}` : '');
   const thumb = tr.thumb || tr.thumbUrl || '';
   const meta = {
     overrideTitle: title || undefined,
     overrideArtist: artist || undefined,
+    artists: Array.isArray(tr.artists) ? tr.artists : undefined,
     album: tr.album || '',
     duration: Number(tr.duration) || 0,
     thumb,
@@ -1249,7 +1250,7 @@ function prepareTrackDeliveryMeta(tr = {}, fallbackPlatform = '') {
   if (meta.originalUrl) meta.sourceKey = tr.sourceKey || normalizeSourceKey(meta.originalUrl);
   const deliveryTarget =
     meta.searchQuery && ['spotify', 'apple_music', 'yandex'].includes(source)
-      ? `ytsearch1:${meta.searchQuery}`
+      ? (meta.originalUrl || `ytsearch1:${meta.searchQuery}`)
       : rawUrl || (meta.searchQuery ? `ytsearch1:${meta.searchQuery}` : '');
   return { deliveryTarget, meta };
 }
@@ -1466,14 +1467,16 @@ async function handleIncomingUrl(chatId, tgId, rawUrl, addToPlaylistId = null) {
       await deliverExternalUrl(
         chatId,
         tgId,
-        `ytsearch1:${info.track.searchQuery || `${info.track.artist} - ${info.track.title} audio`}`,
+        info.track.url || `ytsearch1:${info.track.searchQuery || `${info.track.artist} - ${info.track.title}`}`,
         {
           overrideTitle: info.track.title,
           overrideArtist: info.track.artist,
+          artists: info.track.artists || [],
           album: info.track.album || '',
           duration: info.track.duration || 0,
           thumb: info.track.thumb || '',
           preferOriginalThumb: true,
+          searchQuery: info.track.searchQuery || `${info.track.artist} - ${info.track.title}`,
           originalUrl: info.track.url,
           source: info.track.source || info.platform.id,
           platformLabel: info.platform.label,
@@ -1495,10 +1498,11 @@ async function handleIncomingUrl(chatId, tgId, rawUrl, addToPlaylistId = null) {
         await deliverExternalUrl(
           chatId,
           tgId,
-          `ytsearch1:${q} audio`,
+          rawUrl,
           {
             overrideTitle: info.spotifyInfo.title || q,
             overrideArtist: info.spotifyInfo.artist || 'Spotify',
+            searchQuery: q,
             originalUrl: rawUrl,
             source: 'spotify',
             platformLabel: 'Spotify',

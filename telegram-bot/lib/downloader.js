@@ -127,13 +127,21 @@ export function normalizeSourceKey(rawUrl) {
   }
 }
 
+const EXTRA_BIN_PATHS = [
+  path.dirname(config.ffmpegPath),
+  path.dirname(config.ytdlpPath),
+  '/Users/stevsone/.local/bin',
+  '/opt/homebrew/bin',
+  '/usr/local/bin',
+].filter(Boolean);
+
 function runBin(binPath, args, { timeoutMs = 120000 } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(binPath, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...process.env,
-        PATH: `${path.dirname(config.ffmpegPath)}:${path.dirname(config.ytdlpPath)}:${process.env.PATH || ''}`,
+        PATH: `${[...new Set(EXTRA_BIN_PATHS)].join(':')}:${process.env.PATH || ''}`,
       },
     });
     let stdout = '';
@@ -213,86 +221,136 @@ function extractMetaTag(html, propName) {
   return m ? decodeHtmlEntities(m[1]) : '';
 }
 
-// Smart Resolver for Spotify links (oEmbed + OpenGraph HTML metadata, zero API key required!)
+// Smart Resolver for Spotify links (Embed __NEXT_DATA__ first for exact artists + duration + hi-res art, oEmbed + OG fallback!)
 export async function resolveSpotifyMetadata(spotifyUrl) {
+  const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
   let title = '';
   let artist = '';
+  let artists = [];
   let album = '';
   let thumb = '';
+  let duration = 0;
 
-  try {
-    const res = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(spotifyUrl)}`, {
-      headers: { 'User-Agent': 'Mozilla/5.0 StevsMediaBot/2.0' },
-    });
-    if (res.ok) {
-      const data = await res.json();
-      title = String(data.title || '').trim();
-      artist = String(data.author_name || '').trim();
-      thumb = String(data.thumbnail_url || '').trim();
-    }
-  } catch {}
+  // Normalize /intl-xx/ and strip tracking query params for clean API lookups
+  const trackIdMatch = String(spotifyUrl || '').match(/\/track\/([A-Za-z0-9]+)/i);
+  const trackId = trackIdMatch ? trackIdMatch[1] : '';
+  const canonicalUrl = trackId ? `https://open.spotify.com/track/${trackId}` : spotifyUrl;
 
-  // Enrich with OpenGraph tags (Spotify oEmbed often omits artist name on track URLs!)
-  if (!artist || !title) {
+  // 1. Primary (fastest & richest): Spotify Embed __NEXT_DATA__ JSON -> exact name, ALL artists, exact durationMs, 640px cover!
+  if (trackId) {
     try {
-      const res = await fetch(spotifyUrl, {
-        redirect: 'follow',
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-          'Accept-Language': 'en-US,en;q=0.9',
-        },
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 9000);
+      const res = await fetch(`https://open.spotify.com/embed/track/${trackId}`, {
+        headers: { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9' },
+        signal: ctrl.signal,
       });
+      clearTimeout(t);
       if (res.ok) {
         const html = await res.text();
-        const ogTitle = extractMetaTag(html, 'og:title');
-        const ogDesc = extractMetaTag(html, 'og:description');
-        const ogImg = extractMetaTag(html, 'og:image');
-        if (!title && ogTitle) title = ogTitle.replace(/\s*-\s*song and lyrics by.+$/i, '').trim();
-        if (!thumb && ogImg) thumb = ogImg;
-        // Spotify og:description format: "Artist · Album · Song · 2024" or "Listen to X on Spotify. Artist · Song · 2024."
-        if (!artist && ogDesc) {
-          const cleanDesc = ogDesc.replace(/^Listen to .+? on Spotify\.\s*/i, '');
-          const parts = cleanDesc.split(/\s*·\s*/).map((s) => s.trim()).filter(Boolean);
-          if (parts.length >= 2) {
-            artist = parts[0];
-            if (!album && parts.length >= 3 && !/^(Song|Single|EP|Album|\d{4})$/i.test(parts[1])) {
-              album = parts[1];
+        const mNext = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/i);
+        if (mNext) {
+          const parsed = JSON.parse(mNext[1]);
+          const entity = parsed?.props?.pageProps?.state?.data?.entity;
+          if (entity) {
+            if (entity.name) title = String(entity.name).replace(/\u00a0/g, ' ').trim();
+            if (Array.isArray(entity.artists) && entity.artists.length) {
+              artists = entity.artists.map((a) => String(a?.name || '').replace(/\u00a0/g, ' ').trim()).filter(Boolean);
+              artist = artists.join(', ');
+            } else if (entity.subtitle) {
+              artist = String(entity.subtitle).replace(/\u00a0/g, ' ').trim();
+              artists = artist.split(/,\s*/).filter(Boolean);
             }
+            if (Number(entity.duration) > 0) {
+              duration = Math.round(Number(entity.duration) / 1000);
+            }
+            const visImgs = Array.isArray(entity.visualIdentity?.image) ? entity.visualIdentity.image : [];
+            const covImgs = Array.isArray(entity.coverArt?.sources) ? entity.coverArt.sources : [];
+            thumb = visImgs[0]?.url || covImgs[0]?.url || '';
           }
         }
-        // Fallback from <title>: "Song Name - song and lyrics by Artist | Spotify"
         if (!artist) {
-          const mTitle = html.match(/<title>([^<]+)<\/title>/i);
-          if (mTitle) {
-            const tStr = decodeHtmlEntities(mTitle[1]);
-            const byMatch = tStr.match(/by\s+([^|]+?)\s*\|\s*Spotify/i);
-            if (byMatch) artist = byMatch[1].trim();
+          const mArt = html.match(/"artists"\s*:\s*\[\s*\{[^}]*"name"\s*:\s*"([^"]+)"/i);
+          if (mArt) {
+            artist = decodeHtmlEntities(mArt[1]).trim();
+            artists = [artist];
           }
-        }
-        // Fallback from music:musician_description meta tag
-        if (!artist) {
-          const mus = extractMetaTag(html, 'music:musician_description');
-          if (mus) artist = mus.trim();
         }
       }
     } catch {}
   }
 
-  // Fallback to Spotify lightweight embed HTML (always contains artist names in JSON!)
-  if (!artist) {
+  // 2. Fallback: Spotify oEmbed (clean canonical URL without ?si=)
+  if (!title || !thumb) {
     try {
-      const mId = spotifyUrl.match(/\/track\/([A-Za-z0-9]+)/);
-      if (mId) {
-        const res = await fetch(`https://open.spotify.com/embed/track/${mId[1]}`, {
-          headers: { 'User-Agent': 'Mozilla/5.0 StevsMediaBot/2.0' },
-        });
-        if (res.ok) {
-          const html = await res.text();
-          const mArt = html.match(/"artists"\s*:\s*\[\s*\{[^}]*"name"\s*:\s*"([^"]+)"/i);
-          if (mArt) artist = decodeHtmlEntities(mArt[1]).trim();
-          if (!title) {
-            const mName = html.match(/"name"\s*:\s*"([^"]+)"/i);
-            if (mName) title = decodeHtmlEntities(mName[1]).trim();
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 7000);
+      const res = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(canonicalUrl)}`, {
+        headers: { 'User-Agent': UA },
+        signal: ctrl.signal,
+      });
+      clearTimeout(t);
+      if (res.ok) {
+        const data = await res.json();
+        if (!title) title = String(data.title || '').trim();
+        if (!artist && data.author_name) {
+          artist = String(data.author_name).trim();
+          artists = artist.split(/,\s*/).filter(Boolean);
+        }
+        if (!thumb) thumb = String(data.thumbnail_url || '').trim();
+      }
+    } catch {}
+  }
+
+  // 3. Fallback: OpenGraph HTML metadata
+  if (!artist || !title) {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 9000);
+      const res = await fetch(canonicalUrl, {
+        redirect: 'follow',
+        headers: { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9' },
+        signal: ctrl.signal,
+      });
+      clearTimeout(t);
+      if (res.ok) {
+        const html = await res.text();
+        const ogTitle = extractMetaTag(html, 'og:title');
+        const ogDesc = extractMetaTag(html, 'og:description');
+        const ogImg = extractMetaTag(html, 'og:image');
+        const ogDur = extractMetaTag(html, 'music:duration');
+        if (!title && ogTitle && !/^Spotify\b/i.test(ogTitle)) {
+          title = ogTitle.replace(/\s*-\s*song and lyrics by.+$/i, '').trim();
+        }
+        if (!thumb && ogImg) thumb = ogImg;
+        if (!duration && ogDur && Number(ogDur) > 0) duration = Math.round(Number(ogDur));
+        if (!artist && ogDesc) {
+          const cleanDesc = ogDesc.replace(/^Listen to .+? on Spotify\.\s*/i, '');
+          const parts = cleanDesc.split(/\s*·\s*/).map((s) => s.trim()).filter(Boolean);
+          if (parts.length >= 2) {
+            artist = parts[0];
+            artists = artist.split(/,\s*/).filter(Boolean);
+            if (!album && parts.length >= 3 && !/^(Song|Single|EP|Album|\d{4})$/i.test(parts[1])) {
+              album = parts[1];
+            }
+          }
+        }
+        if (!artist) {
+          const mTitle = html.match(/<title>([^<]+)<\/title>/i);
+          if (mTitle) {
+            const tStr = decodeHtmlEntities(mTitle[1]);
+            const byMatch = tStr.match(/by\s+([^|]+?)\s*\|\s*Spotify/i);
+            if (byMatch) {
+              artist = byMatch[1].trim();
+              artists = artist.split(/,\s*/).filter(Boolean);
+            }
+          }
+        }
+        if (!artist) {
+          const mus = extractMetaTag(html, 'music:musician_description');
+          if (mus) {
+            artist = mus.trim();
+            artists = artist.split(/,\s*/).filter(Boolean);
           }
         }
       }
@@ -304,11 +362,13 @@ export async function resolveSpotifyMetadata(spotifyUrl) {
   return {
     title: title || query,
     artist: artist || 'Spotify',
+    artists: artists.length ? artists : (artist ? [artist] : []),
     album,
     thumb,
-    query: `${query} audio`,
+    duration,
+    query,
     source: 'spotify',
-    url: spotifyUrl,
+    url: canonicalUrl,
   };
 }
 
@@ -373,7 +433,7 @@ export async function resolveAppleMusicMetadata(appleUrl) {
     album,
     thumb,
     duration,
-    query: `${query} audio`,
+    query,
     source: 'apple_music',
     url: appleUrl,
   };
@@ -441,7 +501,7 @@ export async function resolveSpotifyCollection(spotifyUrl) {
         album: kind === 'album' ? colTitle : '',
         duration,
         url: trackUrl,
-        searchQuery: `${artist} - ${title} audio`,
+        searchQuery: `${artist} - ${title}`,
         thumb: coverThumb,
         thumbUrl: coverThumb,
         source: 'spotify',
@@ -492,7 +552,7 @@ export async function resolveAppleMusicCollection(appleUrl) {
         album: colTitle,
         duration: Math.round((Number(it.trackTimeMillis) || 0) / 1000),
         url: it.trackViewUrl || appleUrl,
-        searchQuery: `${artist} - ${title} audio`,
+        searchQuery: `${artist} - ${title}`,
         thumb,
         thumbUrl: thumb,
         source: 'apple_music',
@@ -540,7 +600,7 @@ export async function resolveYandexMusicMetadata(ymUrl) {
       album: String(tr?.albums?.[0]?.title || albumFallback || '').trim(),
       duration: Math.round((Number(tr?.durationMs) || 0) / 1000),
       url,
-      searchQuery: `${artist} - ${title} audio`,
+      searchQuery: `${artist} - ${title}`,
       thumb,
       thumbUrl: thumb,
       source: 'yandex',
@@ -648,7 +708,7 @@ export async function resolveYandexMusicMetadata(ymUrl) {
             album: '',
             duration: 0,
             url: ymUrl,
-            searchQuery: `${artist} - ${title} audio`,
+            searchQuery: `${artist} - ${title}`,
             thumb: ogImg || '',
             thumbUrl: ogImg || '',
             source: 'yandex',
@@ -715,7 +775,7 @@ export async function searchSpotifyPriority(query, limit = 10) {
             album: String(t.album?.name || '').trim(),
             duration: Math.round((Number(t.duration_ms) || 0) / 1000),
             url: t.external_urls?.spotify || `https://open.spotify.com/track/${t.id}`,
-            searchQuery: `${artist} - ${title} audio`,
+            searchQuery: `${artist} - ${title}`,
             source: 'spotify',
             platformLabel: 'Spotify',
             thumb,
@@ -754,7 +814,7 @@ export async function searchSpotifyPriority(query, limit = 10) {
       album: String(album || '').trim(),
       duration: Math.round(Number(duration) || 0),
       url: extUrl,
-      searchQuery: `${cleanA} - ${cleanT} audio`,
+      searchQuery: `${cleanA} - ${cleanT}`,
       source: 'spotify',
       platformLabel: 'Spotify',
       thumb: thumb || '',
@@ -859,9 +919,16 @@ export async function inspectUrl(rawUrl) {
   // Smart resolver for Spotify (single tracks + full playlists/albums up to 100+ tracks!)
   if (platform.id === 'spotify') {
     let spUrl = check.url;
-    if (/spotify\.link/i.test(spUrl)) {
+    if (/spotify\.link|spoti\.fi/i.test(spUrl)) {
       try {
-        const redir = await fetch(spUrl, { redirect: 'follow' });
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 8000);
+        const redir = await fetch(spUrl, {
+          redirect: 'follow',
+          headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36' },
+          signal: ctrl.signal,
+        });
+        clearTimeout(t);
         if (redir?.url && /spotify\.com/i.test(redir.url)) spUrl = redir.url;
       } catch {}
     }
@@ -878,12 +945,13 @@ export async function inspectUrl(rawUrl) {
       kind: 'resolved_stream',
       platform,
       track: {
-        id: normalizeSourceKey(spUrl),
+        id: normalizeSourceKey(resolved.url || spUrl),
         title: resolved.title,
         artist: resolved.artist,
+        artists: resolved.artists || [],
         album: resolved.album || '',
-        duration: 0,
-        url: spUrl,
+        duration: Number(resolved.duration) || 0,
+        url: resolved.url || spUrl,
         searchQuery: resolved.query,
         thumb: resolved.thumb || '',
         thumbUrl: resolved.thumb || '',
@@ -1054,41 +1122,479 @@ async function embedId3AndCover(mp3Path, thumbPath, { title, artist, album }, jo
   return mp3Path;
 }
 
+const NON_MUSIC_GARBAGE_RE =
+  /\b(podcast|interview|reaction|reacts|review|explained|tutorial|how\s+to|sentenced|documentary|unboxing|breaking\s+news|behind\s+the\s+scenes|making\s+of|vlog|gameplay|walkthrough|audiobook|trailer|teaser|short\s+film|comparison|restomod|burnout|off\s+grid|power\s+in|distributor|converters|budget\s+interfaces|rodent|pest|landmines|мультфильм|подкаст|интервью|реакция|обзор|разбор|трейлер|тизер|новости|влог|прикол|разговор)\b/i;
+
+const VARIANT_MODIFIERS = [
+  { key: 'slowed', re: /\b(slowed|super\s+slowed|ultra\s+slowed|замедлен)\b/i },
+  { key: 'sped', re: /\b(sped\s*up|speed\s*up|nightcore|ускорен)\b/i },
+  { key: 'remix', re: /\b(remix|bootleg|flip|mashup|ремикс|мэшап)\b/i },
+  { key: 'cover', re: /\b(cover|кавер|parody|пародия)\b/i },
+  { key: 'karaoke', re: /\b(karaoke|instrumental|караоке|инструментал|минус|минусовка)\b/i },
+  { key: 'live', re: /\b(live\s+at|live\s+from|live\s+performance|concert|концерт|лайв)\b/i },
+  { key: 'acoustic', re: /\b(acoustic|акустик)\b/i },
+  { key: '8d', re: /\b(8d\s+audio|8d|16d|bass\s*boosted|reverb\s+version)\b/i },
+  { key: 'loop', re: /\b(1\s*hour|2\s*hours|10\s*hours|1\s*час|looped?|extended\s+mix|type\s+beat)\b/i },
+];
+
+const MUSIC_VIDEO_RE = /\b(official\s+music\s+video|official\s+video|music\s+video|official\s+mv|видеоклип|клип)\b|\(\s*mv\s*\)|\[\s*mv\s*\]/i;
+const OFFICIAL_AUDIO_RE = /\b(official\s+audio|official\s+lyric|lyric\s+video|audio\s+only|provided\s+to\s+youtube)\b|\(\s*audio\s*\)|\[\s*audio\s*\]/i;
+const STOP_WORDS = new Set(['the', 'and', 'for', 'with', 'feat', 'ft', 'featuring', 'prod', 'by', 'official', 'audio', 'video', 'music', 'song', 'track', 'explicit', 'clean', 'remastered', 'version', 'original', 'mix', 'edit', 'from', 'on', 'in', 'of', 'to', 'a', 'an']);
+
+function normStr(s = '') {
+  return String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[’'`]/g, '')
+    .replace(/[^a-zа-яё0-9]+/gi, ' ')
+    .trim();
+}
+
+function normCompact(s = '') {
+  return normStr(s).replace(/\s+/g, '');
+}
+
+function tokenizeSignificant(s = '') {
+  const words = normStr(s).split(/\s+/).filter(Boolean);
+  const filtered = words.filter((w) => w.length >= 2 && !STOP_WORDS.has(w));
+  return filtered.length ? filtered : words;
+}
+
+function parseClockDuration(str = '') {
+  const clean = String(str || '').trim();
+  if (!clean || !/^\d+(?::\d{1,2}){1,2}$/.test(clean)) return 0;
+  return clean.split(':').map(Number).reduce((acc, v) => acc * 60 + v, 0);
+}
+
+async function fastYoutubeSearch(query, maxItems = 12) {
+  const cleanQ = String(query || '').trim();
+  if (!cleanQ) return [];
+  const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 9000);
+    const res = await fetch(`https://www.youtube.com/results?search_query=${encodeURIComponent(cleanQ)}&hl=en`, {
+      headers: { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9' },
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    if (res.ok) {
+      const html = await res.text();
+      const m = html.match(/var ytInitialData = (\{[\s\S]*?\});<\/script>/);
+      if (m) {
+        const data = JSON.parse(m[1]);
+        const items = [];
+        const seen = new Set();
+        const walk = (o) => {
+          if (!o || typeof o !== 'object' || items.length >= maxItems) return;
+          if (o.videoRenderer && o.videoRenderer.videoId) {
+            const v = o.videoRenderer;
+            if (!seen.has(v.videoId)) {
+              seen.add(v.videoId);
+              const title = (v.title?.runs || []).map((x) => x.text).join('') || v.title?.simpleText || '';
+              const channel = (v.ownerText?.runs || v.longBylineText?.runs || []).map((x) => x.text).join('');
+              const durText = v.lengthText?.simpleText || '';
+              const snippet = (v.detailedMetadataSnippets?.[0]?.snippetText?.runs || []).map((x) => x.text).join('');
+              const badges = (v.ownerBadges || []).map((b) => `${b.metadataBadgeRenderer?.style || ''} ${b.metadataBadgeRenderer?.tooltip || ''}`).join(' ');
+              const isLive = !durText || (v.badges || []).some((b) => /LIVE/i.test(b.metadataBadgeRenderer?.label || ''));
+              items.push({
+                id: v.videoId,
+                url: `https://www.youtube.com/watch?v=${v.videoId}`,
+                title,
+                channel,
+                duration: parseClockDuration(durText),
+                snippet,
+                isLive,
+                isArtistBadge: /ARTIST|MUSIC/i.test(badges),
+                isTopic: /\s-\sTopic$/i.test(channel) || /Provided to YouTube by/i.test(snippet),
+                source: 'youtube',
+              });
+            }
+          }
+          if (Array.isArray(o)) o.forEach(walk);
+          else Object.values(o).forEach(walk);
+        };
+        walk(data);
+        if (items.length) return items;
+      }
+    }
+  } catch {}
+
+  // Fallback via yt-dlp flat-playlist if YouTube HTML parser ever yields 0 hits
+  try {
+    const { stdout } = await runBin(
+      config.ytdlpPath,
+      ['--flat-playlist', '--dump-single-json', '--no-warnings', '--skip-download', '--socket-timeout', '12', `ytsearch${Math.min(8, maxItems)}:${cleanQ}`],
+      { timeoutMs: 25000 }
+    );
+    const parsed = JSON.parse(stdout);
+    return (parsed.entries || [])
+      .filter((e) => e && e.id && Number(e.duration) > 0)
+      .map((e) => {
+        const ch = String(e.channel || e.uploader || '');
+        return {
+          id: String(e.id),
+          url: `https://www.youtube.com/watch?v=${e.id}`,
+          title: String(e.title || ''),
+          channel: ch,
+          duration: Math.round(Number(e.duration) || 0),
+          snippet: '',
+          isLive: Boolean(e.is_live),
+          isArtistBadge: false,
+          isTopic: /\s-\sTopic$/i.test(ch),
+          source: 'youtube',
+        };
+      });
+  } catch {
+    return [];
+  }
+}
+
+async function fastSoundcloudSearch(query, limit = 6) {
+  const cleanQ = String(query || '').trim();
+  if (!cleanQ) return [];
+  try {
+    const { stdout } = await runBin(
+      config.ytdlpPath,
+      ['--flat-playlist', '--dump-single-json', '--no-warnings', '--skip-download', '--socket-timeout', '12', `scsearch${limit}:${cleanQ}`],
+      { timeoutMs: 22000 }
+    );
+    const parsed = JSON.parse(stdout);
+    return (parsed.entries || [])
+      .filter((e) => e && (e.url || e.webpage_url) && Number(e.duration) > 0)
+      .map((e) => ({
+        id: `sc:${e.id || ''}`,
+        url: String(e.webpage_url || e.url),
+        title: String(e.title || ''),
+        channel: String(e.uploader || e.channel || ''),
+        duration: Math.round(Number(e.duration) || 0),
+        snippet: '',
+        isLive: false,
+        isArtistBadge: false,
+        isTopic: false,
+        source: 'soundcloud',
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function scoreAudioCandidate(cand, meta) {
+  if (!cand || !cand.url || cand.isLive || !(cand.duration > 0)) return -9999;
+
+  const targetTitleRaw = String(meta.title || '').trim();
+  const targetArtistRaw = String(meta.artist || '').trim();
+  const artistList = Array.isArray(meta.artists) && meta.artists.length
+    ? meta.artists
+    : targetArtistRaw.split(/,\s*|\s+(?:feat\.?|ft\.?|x|&)\s+/i).map((s) => s.trim()).filter(Boolean);
+  const targetDur = Number(meta.duration) || 0;
+
+  const candTitle = String(cand.title || '');
+  const candChannel = String(cand.channel || '').replace(/\s*-\s*Topic$/i, '').trim();
+  const candTitleNorm = normStr(candTitle);
+  const candChannelNorm = normStr(candChannel);
+  const candCombinedNorm = `${candChannelNorm} ${candTitleNorm}`.trim();
+  const candCombinedCompact = normCompact(`${candChannel} ${candTitle}`);
+
+  // Strip parenthetical featuring tags for core title matching
+  const coreTitle = targetTitleRaw
+    .replace(/\s*[\[(](?:feat\.?|ft\.?|with)\s+[^\])]+[\])]/gi, '')
+    .replace(/\s*-\s*(?:from\s+.+)$/gi, '')
+    .trim();
+  const titleTokens = tokenizeSignificant(coreTitle || targetTitleRaw);
+  const targetTitleNorm = normStr(coreTitle || targetTitleRaw);
+  const targetTitleCompact = normCompact(coreTitle || targetTitleRaw);
+
+  // 1. HARD REJECT non-music talking/podcast/car/news garbage unless requested in original title
+  const reqCombined = `${targetTitleRaw} ${targetArtistRaw}`;
+  if (NON_MUSIC_GARBAGE_RE.test(candTitle) && !NON_MUSIC_GARBAGE_RE.test(reqCombined)) {
+    return -9999;
+  }
+
+  // 2. HARD REJECT extreme duration mismatch (prevents 18-21 min podcasts, 1-hour loops, or 30s Go+ previews)
+  if (targetDur > 0) {
+    const maxAllowed = Math.max(targetDur * 1.65 + 45, targetDur + 95);
+    const minAllowed = Math.max(15, targetDur * 0.42);
+    if (cand.duration > maxAllowed || cand.duration < minAllowed) return -9999;
+    // Reject SoundCloud 30s Go+ preview stubs when real song is > 65s
+    if (cand.source === 'soundcloud' && targetDur > 65 && cand.duration <= 32) return -9999;
+  } else {
+    const wantsLong = /\b(mix|set|hour|live|concert|podcast|symphony)\b/i.test(reqCombined);
+    if (!wantsLong && cand.duration > 720) return -9999;
+    if (cand.duration < 15) return -9999;
+  }
+
+  // 3. Title token coverage (mandatory!)
+  let matchedTitleTokens = 0;
+  for (const tok of titleTokens) {
+    if (candTitleNorm.includes(tok) || candCombinedCompact.includes(tok)) matchedTitleTokens++;
+  }
+  const exactTitleHit =
+    targetTitleCompact.length >= 2 &&
+    (normCompact(candTitle).includes(targetTitleCompact) || candCombinedCompact.includes(targetTitleCompact));
+  const titleRatio = titleTokens.length ? matchedTitleTokens / titleTokens.length : 0;
+
+  if (!exactTitleHit && titleRatio < 0.55) {
+    return -9999;
+  }
+
+  // 4. Artist match across channel OR title (mandatory unless long rare title + Topic + exact duration!)
+  let bestArtistScore = 0;
+  for (const rawArt of artistList) {
+    const artNorm = normStr(rawArt);
+    const artCompact = normCompact(rawArt);
+    if (!artNorm || /^(spotify|apple music|youtube|yandex|яндекс музыка|stevsmedia)$/i.test(artNorm)) continue;
+    if (candChannelNorm === artNorm || normCompact(candChannel) === artCompact) {
+      bestArtistScore = Math.max(bestArtistScore, 75);
+    } else if (artCompact.length >= 3 && (normCompact(candChannel).includes(artCompact) || candCombinedCompact.includes(artCompact))) {
+      bestArtistScore = Math.max(bestArtistScore, 60);
+    } else {
+      const aTokens = tokenizeSignificant(rawArt);
+      const aHits = aTokens.filter((t) => t.length >= 2 && (candCombinedNorm.includes(t) || candCombinedCompact.includes(t))).length;
+      if (aTokens.length && aHits === aTokens.length) {
+        bestArtistScore = Math.max(bestArtistScore, 52);
+      } else if (aTokens.length >= 2 && aHits / aTokens.length >= 0.5) {
+        bestArtistScore = Math.max(bestArtistScore, 30);
+      }
+    }
+  }
+
+  const hasValidArtistExpectation = artistList.some(
+    (a) => a && !/^(spotify|apple music|youtube|yandex|яндекс музыка|stevsmedia)$/i.test(normStr(a))
+  );
+  if (hasValidArtistExpectation && bestArtistScore === 0) {
+    // Allow only ultra-confident Topic + exact duration + full multi-word title match
+    const superExactFallback = cand.isTopic && exactTitleHit && titleTokens.length >= 3 && targetDur > 0 && Math.abs(cand.duration - targetDur) <= 4;
+    if (!superExactFallback) return -9999;
+  }
+
+  let score = 0;
+  score += exactTitleHit ? 65 : Math.round(titleRatio * 50);
+  score += bestArtistScore;
+
+  // 5. Studio Master & Official Audio Priority (beats Music Videos with talking intros!)
+  if (cand.isTopic) score += 95;
+  if (cand.isArtistBadge) score += 32;
+  if (OFFICIAL_AUDIO_RE.test(candTitle) || /Provided to YouTube by/i.test(cand.snippet || '')) {
+    score += 42;
+  }
+  if (MUSIC_VIDEO_RE.test(candTitle) && !MUSIC_VIDEO_RE.test(targetTitleRaw)) {
+    score -= 58; // Strongly prefer Official Audio / Topic over Music Videos that have dialogue/skits!
+  }
+
+  // 6. Duration precision bonus/penalty
+  if (targetDur > 0) {
+    const diff = Math.abs(cand.duration - targetDur);
+    if (diff <= 3) score += 60;
+    else if (diff <= 8) score += 42;
+    else if (diff <= 15) score += 22;
+    else if (diff <= 28) score += 0;
+    else if (diff <= 45) score -= 35;
+    else score -= 75;
+  }
+
+  // 7. Variant modifiers (Slowed / Sped Up / Remix / Cover / Karaoke / Live / 1 Hour)
+  for (const mod of VARIANT_MODIFIERS) {
+    const candHas = mod.re.test(candTitle);
+    const targetHas = mod.re.test(targetTitleRaw);
+    if (candHas && !targetHas) score -= 85;
+    else if (candHas && targetHas) score += 35;
+    else if (!candHas && targetHas) score -= 30;
+  }
+
+  // Slight preference for YouTube studio audio over SoundCloud (fewer DRM/tag issues) when scores tie
+  if (cand.source === 'youtube') score += 10;
+
+  return score;
+}
+
+export async function resolveVerifiedAudioCandidates(meta = {}, excludeIds = new Set()) {
+  const title = String(meta.overrideTitle || meta.title || '').trim();
+  const artist = String(meta.overrideArtist || meta.artist || '').trim();
+  const artists = Array.isArray(meta.artists) && meta.artists.length
+    ? meta.artists
+    : artist.split(/,\s*/).map((s) => s.trim()).filter(Boolean);
+  const primaryArtist = artists[0] || artist;
+  const duration = Number(meta.duration) || 0;
+
+  // Fallback parse from raw searchQuery if title/artist wasn't separated
+  let effTitle = title;
+  let effArtist = artist;
+  if (!effTitle && meta.searchQuery) {
+    const cleanedQ = String(meta.searchQuery).replace(/^ytsearch\d*:/i, '').replace(/\s+audio$/i, '').trim();
+    const parts = cleanedQ.split(/\s+[—–-]\s+/);
+    if (parts.length >= 2) {
+      effArtist = effArtist || parts[0].trim();
+      effTitle = parts.slice(1).join(' - ').trim();
+    } else {
+      effTitle = cleanedQ;
+    }
+  }
+
+  if (!effTitle) return [];
+
+  const cleanTitle = effTitle.replace(/\s*[\[(](?:official\s*(?:music\s*)?(?:video|audio)|lyric\s*video|hd|4k)[\])]/gi, '').trim();
+  const cleanPrimary = String(primaryArtist || effArtist || '').replace(/^(spotify|apple music|yandex|яндекс музыка)$/i, '').trim();
+  const allArtistsShort = artists.slice(0, 2).join(' ').trim();
+
+  const scoreCtx = {
+    title: cleanTitle,
+    artist: cleanPrimary || effArtist,
+    artists: artists.length ? artists : (cleanPrimary ? [cleanPrimary] : []),
+    duration,
+  };
+
+  const candidatesById = new Map();
+  const ingest = (list) => {
+    for (const c of list || []) {
+      if (!c || !c.url || excludeIds.has(c.id)) continue;
+      if (!candidatesById.has(c.url)) {
+        candidatesById.set(c.url, { ...c, _score: scoreAudioCandidate(c, scoreCtx) });
+      }
+    }
+  };
+  const ranked = () =>
+    [...candidatesById.values()]
+      .filter((c) => c._score >= 55)
+      .sort((a, b) => b._score - a._score);
+
+  // Pass 1: Clean primary query on YouTube WITHOUT polluting "audio" word!
+  const q1 = [allArtistsShort || cleanPrimary, cleanTitle].filter(Boolean).join(' ').trim();
+  ingest(await fastYoutubeSearch(q1, 12));
+
+  // If Pass 1 already found a studio Topic / exact duration master, return immediately (~0.9s total!)
+  let top = ranked();
+  if (top.length && (top[0].isTopic || top[0]._score >= 165)) {
+    return top.slice(0, 3);
+  }
+
+  // Pass 2: Try primary artist + title + "Topic" (surfaces hidden auto-generated studio tracks) & exact quoted query
+  const pass2Queries = [];
+  if (cleanPrimary && cleanTitle) {
+    pass2Queries.push(`${cleanPrimary} ${cleanTitle} Topic`);
+    if (allArtistsShort && allArtistsShort !== cleanPrimary) {
+      pass2Queries.push(`${cleanPrimary} ${cleanTitle}`);
+    }
+  }
+  if (pass2Queries.length) {
+    const pass2Results = await Promise.all(pass2Queries.map((q) => fastYoutubeSearch(q, 8)));
+    for (const r of pass2Results) ingest(r);
+  }
+
+  top = ranked();
+  if (top.length && top[0]._score >= 120) {
+    return top.slice(0, 3);
+  }
+
+  // Pass 3: SoundCloud verified search (catches underground/phonk/electronic tracks missing on YouTube!)
+  const scQuery = [cleanPrimary, cleanTitle].filter(Boolean).join(' ').trim();
+  if (scQuery) {
+    ingest(await fastSoundcloudSearch(scQuery, 6));
+  }
+
+  return ranked().slice(0, 3);
+}
+
+function friendlyDownloadError(err) {
+  const raw = String(err?.message || err || '').trim();
+  if (/DRM protected/i.test(raw)) {
+    return 'Трек защищён DRM на этой площадке (требуется подписка SoundCloud Go+). Попробуй другую ссылку или напиши название трека в чат.';
+  }
+  if (/Sign in to confirm|confirm you.?re not a bot/i.test(raw)) {
+    return 'YouTube временно ограничил скачивание этого видео. Попробуй через минуту или напиши название трека в чат.';
+  }
+  if (/Private video|This video is private/i.test(raw)) {
+    return 'Это приватное видео — к нему нет публичного доступа.';
+  }
+  if (/Video unavailable|not available|removed|copyright|blocked it in your country/i.test(raw)) {
+    return 'Трек или видео недоступны в этом регионе либо удалены автором.';
+  }
+  if (/Unsupported URL/i.test(raw)) {
+    return 'Эта ссылка не поддерживается для скачивания аудио. Скинь ссылку Spotify, YouTube, SoundCloud, Apple Music или просто напиши название трека.';
+  }
+  if (/HTTP Error 403|403: Forbidden/i.test(raw)) {
+    return 'Площадка отклонила запрос (HTTP 403). Попробуй ещё раз через пару секунд.';
+  }
+  if (/Превышено время ожидания|timed?\s*out/i.test(raw)) {
+    return 'Превышено время ожидания загрузки. Попробуй ещё раз.';
+  }
+  return raw;
+}
+
 export function downloadAudioMp3(rawUrlOrSearch, fallbackMeta = {}) {
   return enqueueDownloadTask(async () => {
     const rawStr = String(rawUrlOrSearch || '').trim();
-    const isDirectSearch = rawStr.startsWith('ytsearch') || rawStr.startsWith('scsearch');
-    const needsStreamResolve =
+    const isDirectYtSearch = /^ytsearch\d*:/i.test(rawStr);
+    const isDirectScSearch = /^scsearch\d*:/i.test(rawStr);
+    const isDirectSearch = isDirectYtSearch || isDirectScSearch;
+    const isMetadataPlatformUrl =
       !isDirectSearch &&
-      (/(?:open\.spotify\.com|spotify\.link|music\.apple\.com|itunes\.apple\.com|music\.yandex\.|deezer\.com)/i.test(rawStr) ||
-        Boolean(fallbackMeta.searchQuery && ['spotify', 'apple_music', 'yandex'].includes(fallbackMeta.source)));
+      /(?:open\.spotify\.com|spotify\.link|spoti\.fi|music\.apple\.com|itunes\.apple\.com|music\.yandex\.|deezer\.com)/i.test(rawStr);
 
-    let target = rawStr;
-    if (needsStreamResolve) {
-      if (!fallbackMeta.originalUrl && /^https?:\/\//i.test(rawStr)) {
-        fallbackMeta = { ...fallbackMeta, originalUrl: rawStr };
+    const needsStudioResolve =
+      isDirectYtSearch ||
+      isMetadataPlatformUrl ||
+      Boolean(fallbackMeta.searchQuery && ['spotify', 'apple_music', 'yandex', 'shazam'].includes(fallbackMeta.source));
+
+    let meta = { ...fallbackMeta };
+
+    // If caller passed a raw Spotify/Apple/Yandex URL without prior metadata, resolve it cleanly first!
+    if (isMetadataPlatformUrl && (!meta.overrideTitle && !meta.title)) {
+      try {
+        const inspected = await inspectUrl(rawStr);
+        if (inspected?.track) {
+          meta = {
+            ...meta,
+            overrideTitle: inspected.track.title,
+            overrideArtist: inspected.track.artist,
+            artists: inspected.track.artists || [],
+            album: inspected.track.album || '',
+            duration: Number(inspected.track.duration) || 0,
+            thumb: inspected.track.thumb || meta.thumb || '',
+            preferOriginalThumb: Boolean(inspected.track.thumb || meta.thumb),
+            originalUrl: inspected.track.url || rawStr,
+            source: inspected.track.source || inspected.platform?.id || meta.source,
+            platformLabel: inspected.platform?.label || meta.platformLabel,
+          };
+        }
+      } catch {}
+    }
+
+    let candidateTargets = [];
+
+    if (needsStudioResolve) {
+      if (!meta.originalUrl && /^https?:\/\//i.test(rawStr)) {
+        meta.originalUrl = rawStr;
       }
-      if (!fallbackMeta.overrideTitle && fallbackMeta.title) fallbackMeta.overrideTitle = fallbackMeta.title;
-      if (!fallbackMeta.overrideArtist && fallbackMeta.artist) fallbackMeta.overrideArtist = fallbackMeta.artist;
-      if ((fallbackMeta.thumb || fallbackMeta.thumbUrl) && !fallbackMeta.preferOriginalThumb) {
-        fallbackMeta.thumb = fallbackMeta.thumb || fallbackMeta.thumbUrl;
-        fallbackMeta.preferOriginalThumb = true;
+      if (!meta.overrideTitle && meta.title) meta.overrideTitle = meta.title;
+      if (!meta.overrideArtist && meta.artist) meta.overrideArtist = meta.artist;
+      if ((meta.thumb || meta.thumbUrl) && !meta.preferOriginalThumb) {
+        meta.thumb = meta.thumb || meta.thumbUrl;
+        meta.preferOriginalThumb = true;
       }
-      if (!fallbackMeta.platformLabel && fallbackMeta.source === 'spotify') {
-        fallbackMeta.platformLabel = 'Spotify';
-      } else if (!fallbackMeta.platformLabel && fallbackMeta.source === 'yandex') {
-        fallbackMeta.platformLabel = 'Яндекс Музыка';
-      } else if (!fallbackMeta.platformLabel && fallbackMeta.source === 'apple_music') {
-        fallbackMeta.platformLabel = 'Apple Music';
+      if (!meta.platformLabel && meta.source === 'spotify') meta.platformLabel = 'Spotify';
+      else if (!meta.platformLabel && meta.source === 'yandex') meta.platformLabel = 'Яндекс Музыка';
+      else if (!meta.platformLabel && meta.source === 'apple_music') meta.platformLabel = 'Apple Music';
+
+      if (isDirectYtSearch && !meta.searchQuery) {
+        meta.searchQuery = rawStr.replace(/^ytsearch\d*:/i, '').replace(/\s+audio$/i, '').trim();
       }
-      const q =
-        fallbackMeta.searchQuery ||
-        `${fallbackMeta.overrideArtist || fallbackMeta.artist || ''} - ${fallbackMeta.overrideTitle || fallbackMeta.title || ''} audio`.trim();
-      target = `ytsearch1:${q}`;
+
+      const verified = await resolveVerifiedAudioCandidates(meta);
+      if (!verified.length) {
+        const label = [meta.overrideArtist || meta.artist, meta.overrideTitle || meta.title].filter(Boolean).join(' — ') || meta.searchQuery || 'этот трек';
+        throw new Error(
+          `Не удалось найти точную студийную запись «${label}» на YouTube и SoundCloud (чтобы не прислать чужое видео или подкаст). Если трек есть на YouTube или SoundCloud — скинь прямую ссылку.`
+        );
+      }
+      candidateTargets = verified.map((c) => c.url);
     } else if (!isDirectSearch) {
-      const check = validateMediaUrl(target);
+      const check = validateMediaUrl(rawStr);
       if (!check.ok) throw new Error(check.error);
-      target = check.url;
+      candidateTargets = [check.url];
+    } else {
+      candidateTargets = [rawStr];
     }
 
     const jobId = `job-${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}`;
@@ -1101,19 +1607,29 @@ export function downloadAudioMp3(rawUrlOrSearch, fallbackMeta = {}) {
       } catch {}
     };
 
+    const clearJobDir = () => {
+      try {
+        for (const f of fs.readdirSync(jobDir)) {
+          fs.rmSync(path.join(jobDir, f), { recursive: true, force: true });
+        }
+      } catch {}
+    };
+
     try {
       const outTemplate = path.join(jobDir, 'audio.%(ext)s');
-      const buildArgs = (extra = []) => [
+      const buildArgs = (targetUrl, extra = []) => [
         '--no-playlist',
         '--no-warnings',
         '--socket-timeout',
         '20',
         '--retries',
-        '2',
+        '3',
+        '--fragment-retries',
+        '3',
         '--ffmpeg-location',
         path.dirname(config.ffmpegPath),
         '-f',
-        'bestaudio[ext=m4a]/bestaudio/best',
+        'bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best',
         '-x',
         '--audio-format',
         'mp3',
@@ -1129,41 +1645,79 @@ export function downloadAudioMp3(rawUrlOrSearch, fallbackMeta = {}) {
         ...extra,
         '-o',
         outTemplate,
-        target,
+        targetUrl,
       ];
 
-      try {
-        await runBin(config.ytdlpPath, buildArgs(), { timeoutMs: 180000 });
-      } catch (firstErr) {
-        const isYt = /youtube\.com|youtu\.be|^ytsearch/i.test(target);
-        if (isYt) {
-          try {
-            await runBin(
-              config.ytdlpPath,
-              buildArgs(['--extractor-args', 'youtube:player_client=android,tv_embedded,ios']),
-              { timeoutMs: 180000 }
-            );
-          } catch (secondErr) {
-            // Fallback via public YouTube oEmbed metadata -> SoundCloud search if YouTube blocks direct download
-            const ytMeta = /^https?:\/\//i.test(target) ? await fetchYoutubeOembedMeta(target).catch(() => null) : null;
-            const qTitle = ytMeta?.title || fallbackMeta.overrideTitle || fallbackMeta.title || '';
-            const qArtist = ytMeta?.artist || fallbackMeta.overrideArtist || fallbackMeta.artist || '';
-            const q = `${qArtist} ${qTitle}`.trim();
-            if (!q) throw secondErr;
-            if (ytMeta?.title && !fallbackMeta.overrideTitle) fallbackMeta.overrideTitle = ytMeta.title;
-            if (ytMeta?.artist && !fallbackMeta.overrideArtist) fallbackMeta.overrideArtist = ytMeta.artist;
-            if (ytMeta?.thumbUrl && !fallbackMeta.thumb) {
-              fallbackMeta.thumb = ytMeta.thumbUrl;
-              fallbackMeta.preferOriginalThumb = true;
+      let usedTarget = candidateTargets[0];
+      let lastErr = null;
+      let downloaded = false;
+
+      const tryDownloadTarget = async (targetUrl) => {
+        clearJobDir();
+        const isYt = /youtube\.com|youtu\.be/i.test(targetUrl);
+        try {
+          await runBin(config.ytdlpPath, buildArgs(targetUrl), { timeoutMs: 180000 });
+          return true;
+        } catch (err1) {
+          lastErr = err1;
+          if (isYt) {
+            clearJobDir();
+            try {
+              await runBin(
+                config.ytdlpPath,
+                buildArgs(targetUrl, ['--extractor-args', 'youtube:player_client=web,mweb,android']),
+                { timeoutMs: 180000 }
+              );
+              return true;
+            } catch (err2) {
+              lastErr = err2;
+              return false;
             }
-            const scTarget = `scsearch1:${q}`;
-            const scArgs = buildArgs();
-            scArgs[scArgs.length - 1] = scTarget;
-            await runBin(config.ytdlpPath, scArgs, { timeoutMs: 180000 });
           }
-        } else {
-          throw firstErr;
+          return false;
         }
+      };
+
+      for (const candUrl of candidateTargets) {
+        usedTarget = candUrl;
+        if (await tryDownloadTarget(candUrl)) {
+          downloaded = true;
+          break;
+        }
+      }
+
+      // If a direct YouTube/SoundCloud URL was region-locked or DRM-locked, try verified studio mirror (NEVER blind scsearch1!)
+      if (!downloaded && !needsStudioResolve && /^https?:\/\//i.test(rawStr)) {
+        const isYtOrSc = /youtube\.com|youtu\.be|soundcloud\.com/i.test(rawStr);
+        if (isYtOrSc) {
+          const ytMeta = /youtube\.com|youtu\.be/i.test(rawStr) ? await fetchYoutubeOembedMeta(rawStr).catch(() => null) : null;
+          const mirrorTitle = ytMeta?.title || meta.overrideTitle || meta.title || '';
+          const mirrorArtist = ytMeta?.artist || meta.overrideArtist || meta.artist || '';
+          if (mirrorTitle && mirrorArtist) {
+            const failedVid = extractYoutubeVideoId(rawStr);
+            const mirrors = await resolveVerifiedAudioCandidates(
+              { title: mirrorTitle, artist: mirrorArtist, duration: Number(meta.duration) || 0 },
+              new Set(failedVid ? [failedVid] : [])
+            );
+            for (const mCand of mirrors) {
+              usedTarget = mCand.url;
+              if (await tryDownloadTarget(mCand.url)) {
+                if (ytMeta?.title && !meta.overrideTitle) meta.overrideTitle = ytMeta.title;
+                if (ytMeta?.artist && !meta.overrideArtist) meta.overrideArtist = ytMeta.artist;
+                if (ytMeta?.thumbUrl && !meta.thumb) {
+                  meta.thumb = ytMeta.thumbUrl;
+                  meta.preferOriginalThumb = true;
+                }
+                downloaded = true;
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      if (!downloaded) {
+        throw new Error(friendlyDownloadError(lastErr || new Error('Не удалось скачать аудио.')));
       }
 
       const files = fs.readdirSync(jobDir);
@@ -1206,8 +1760,8 @@ export function downloadAudioMp3(rawUrlOrSearch, fallbackMeta = {}) {
 
       // Prefer original Spotify/Apple Music cover artwork if provided, else yt-dlp thumbnail
       let rawThumbPath = '';
-      if (fallbackMeta.preferOriginalThumb && fallbackMeta.thumb) {
-        rawThumbPath = await downloadRemoteImage(fallbackMeta.thumb, path.join(jobDir, 'orig_cover.jpg'));
+      if (meta.preferOriginalThumb && meta.thumb) {
+        rawThumbPath = await downloadRemoteImage(meta.thumb, path.join(jobDir, 'orig_cover.jpg'));
       }
       if (!rawThumbPath) {
         const rawThumbFile = files.find((f) => /\.(jpe?g|png|webp)$/i.test(f));
@@ -1216,20 +1770,20 @@ export function downloadAudioMp3(rawUrlOrSearch, fallbackMeta = {}) {
       const thumbPath = rawThumbPath ? await prepareTelegramThumb(rawThumbPath, jobDir) : '';
 
       const cleaned = cleanTrackMeta(
-        fallbackMeta.overrideTitle || info.track || info.title || fallbackMeta.title,
-        fallbackMeta.overrideArtist || info.artist || info.creator || info.uploader || info.channel || fallbackMeta.artist
+        meta.overrideTitle || info.track || info.title || meta.title,
+        meta.overrideArtist || info.artist || info.creator || info.uploader || info.channel || meta.artist
       );
-      const title = fallbackMeta.overrideTitle || cleaned.title;
-      const artist = fallbackMeta.overrideArtist || cleaned.artist;
-      const album = fallbackMeta.album || info.album || '';
-      const duration = Math.round(Number(info.duration) || Number(fallbackMeta.duration) || 0);
+      const title = meta.overrideTitle || cleaned.title;
+      const artist = meta.overrideArtist || cleaned.artist;
+      const album = meta.album || info.album || '';
+      const duration = Math.round(Number(info.duration) || Number(meta.duration) || 0);
 
       // Embed crisp ID3 tags & cover artwork into the MP3 file
       mp3Path = await embedId3AndCover(mp3Path, thumbPath, { title, artist, album }, jobDir);
 
-      const platform = fallbackMeta.platformLabel
-        ? { id: fallbackMeta.source || 'web', label: fallbackMeta.platformLabel }
-        : detectPlatform(fallbackMeta.originalUrl || target);
+      const platform = meta.platformLabel
+        ? { id: meta.source || 'web', label: meta.platformLabel }
+        : detectPlatform(meta.originalUrl || usedTarget);
 
       return {
         mp3Path,
@@ -1238,11 +1792,11 @@ export function downloadAudioMp3(rawUrlOrSearch, fallbackMeta = {}) {
         artist,
         album,
         duration,
-        thumbUrl: (fallbackMeta.preferOriginalThumb ? fallbackMeta.thumb : '') || info.thumbnail || fallbackMeta.thumb || '',
+        thumbUrl: (meta.preferOriginalThumb ? meta.thumb : '') || info.thumbnail || meta.thumb || '',
         source: platform.id,
         platformLabel: platform.label,
-        url: fallbackMeta.originalUrl || info.webpage_url || target,
-        sourceKey: normalizeSourceKey(fallbackMeta.originalUrl || info.webpage_url || target),
+        url: meta.originalUrl || info.webpage_url || usedTarget,
+        sourceKey: normalizeSourceKey(meta.originalUrl || info.webpage_url || usedTarget),
         cleanup,
       };
     } catch (err) {
