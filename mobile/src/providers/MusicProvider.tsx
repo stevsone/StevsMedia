@@ -26,6 +26,7 @@ import {
   wipeSecureAuthStorage,
 } from '../lib/supabase';
 import { theme } from '../theme';
+import { prefetchGlobalTrackStream } from '../services/globalMusic';
 
 export type Playlist = {
   id: string;
@@ -163,6 +164,7 @@ type PersistedState = {
   hiddenTracks: Record<string, string[]>;
   recentIds: string[];
   localTracks: MusicTrack[];
+  globalTracks?: MusicTrack[];
   artistListenerDeltas: Record<string, number>;
   trackPlayDeltas: Record<string, number>;
   crossfadeEnabled: boolean;
@@ -239,6 +241,7 @@ type MusicContextValue = {
   cloudReady: boolean;
   allTracks: MusicTrack[];
   allSearchableTracks: MusicTrack[];
+  registerGlobalTracks: (list: MusicTrack[]) => void;
   totalListeningPlays: number;
   playerSheetOpen: boolean;
   queueSheetOpen: boolean;
@@ -470,6 +473,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
   const [hiddenTracks, setHiddenTracks] = useState<Record<string, string[]>>({});
   const [recentIds, setRecentIds] = useState<string[]>([]);
   const [localTracks, setLocalTracks] = useState<MusicTrack[]>([]);
+  const [globalTracks, setGlobalTracks] = useState<MusicTrack[]>([]);
   const [offlineTrackMap, setOfflineTrackMap] = useState<Record<string, string>>({});
   const [offlineDownloadingIds, setOfflineDownloadingIds] = useState<string[]>([]);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
@@ -619,8 +623,39 @@ export function MusicProvider({ children }: PropsWithChildren) {
     return out;
   }, [playlists, ecoApiUrl]);
 
-  const allTracks = useMemo(() => [...tracks, ...localTracks, ...customPlaylistTracks], [localTracks, customPlaylistTracks]);
-  const allSearchableTracks = useMemo(() => [...allCatalogWithVersions, ...localTracks, ...customPlaylistTracks], [localTracks, customPlaylistTracks]);
+  const registerGlobalTracks = useCallback((list: MusicTrack[]) => {
+    if (!Array.isArray(list) || !list.length) return;
+    setGlobalTracks((prev) => {
+      const map = new Map<string, MusicTrack>();
+      for (const t of prev) if (t?.id) map.set(t.id, t);
+      let changed = false;
+      for (const t of list) {
+        if (!t?.id) continue;
+        const old = map.get(t.id);
+        if (!old || old.source !== t.source || old.title !== t.title) {
+          map.set(t.id, t);
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      return [...map.values()].slice(-160);
+    });
+  }, []);
+
+  const allTracks = useMemo(() => {
+    const map = new Map<string, MusicTrack>();
+    for (const t of [...tracks, ...localTracks, ...customPlaylistTracks, ...globalTracks]) {
+      if (t?.id && !map.has(t.id)) map.set(t.id, t);
+    }
+    return [...map.values()];
+  }, [localTracks, customPlaylistTracks, globalTracks]);
+  const allSearchableTracks = useMemo(() => {
+    const map = new Map<string, MusicTrack>();
+    for (const t of [...allCatalogWithVersions, ...localTracks, ...customPlaylistTracks, ...globalTracks]) {
+      if (t?.id && !map.has(t.id)) map.set(t.id, t);
+    }
+    return [...map.values()];
+  }, [localTracks, customPlaylistTracks, globalTracks]);
   const trackMap = useMemo(() => new Map(allSearchableTracks.map((t) => [t.id, t])), [allSearchableTracks]);
 
   const effectiveActiveDeviceId = activeDeviceId || localDeviceId;
@@ -1128,6 +1163,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
           setHiddenTracks(saved.hiddenTracks && typeof saved.hiddenTracks === 'object' ? saved.hiddenTracks : {});
           setRecentIds(Array.isArray(saved.recentIds) ? saved.recentIds.filter((id) => !isRemovedBuiltinId(id)) : []);
           setLocalTracks(Array.isArray(saved.localTracks) ? saved.localTracks : []);
+          setGlobalTracks(Array.isArray(saved.globalTracks) ? saved.globalTracks.slice(-160) : []);
           if (saved.offlineTrackMap && typeof saved.offlineTrackMap === 'object') {
             setOfflineTrackMap(saved.offlineTrackMap);
           }
@@ -1245,6 +1281,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
       hiddenTracks,
       recentIds,
       localTracks,
+      globalTracks: globalTracks.slice(-160),
       artistListenerDeltas,
       trackPlayDeltas,
       crossfadeEnabled,
@@ -1280,6 +1317,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
     hiddenTracks,
     recentIds,
     localTracks,
+    globalTracks,
     artistListenerDeltas,
     trackPlayDeltas,
     crossfadeEnabled,
@@ -2445,10 +2483,18 @@ export function MusicProvider({ children }: PropsWithChildren) {
         setQueue(list);
         setQueueIndex(activeIdx);
       }
+      if (track.style === 'Global Catalog') {
+        registerGlobalTracks([track]);
+      }
       loadAndPlay(track, options?.startAt, options?.autoplay ?? true, Boolean(options?._fromConnect));
-      preloadTracks([list[activeIdx + 1], list[activeIdx + 2]]);
+      const nextTrack = list[activeIdx + 1];
+      if (nextTrack?.style === 'Global Catalog') {
+        prefetchGlobalTrackStream(nextTrack, ecoApiUrlRef.current);
+      } else {
+        preloadTracks([list[activeIdx + 1], list[activeIdx + 2]]);
+      }
     },
-    [allTracks, shuffleMode, pickSmartTasteTracks, loadAndPlay, preloadTracks, requireAuth, isTrackOffline, showToast]
+    [allTracks, shuffleMode, pickSmartTasteTracks, loadAndPlay, preloadTracks, requireAuth, isTrackOffline, showToast, registerGlobalTracks]
   );
 
   const next = useCallback(
@@ -4034,6 +4080,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
       cloudReady,
       allTracks,
       allSearchableTracks,
+      registerGlobalTracks,
       totalListeningPlays,
       playerSheetOpen,
       queueSheetOpen,
@@ -4181,6 +4228,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
       cloudReady,
       allTracks,
       allSearchableTracks,
+      registerGlobalTracks,
       totalListeningPlays,
       playerSheetOpen,
       queueSheetOpen,

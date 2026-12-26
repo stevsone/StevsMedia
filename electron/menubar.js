@@ -71,18 +71,13 @@
     }
 
     const coverEl = $('mbCover');
-    const glowEl = $('mbGlow');
     const safeCover = safeCoverUrl(st.cover);
     if (safeCover) {
       coverEl.textContent = '';
       coverEl.style.backgroundImage = `url("${safeCover}")`;
-      glowEl.style.backgroundImage = `url("${safeCover}")`;
-      glowEl.style.opacity = '0.28';
     } else {
       coverEl.textContent = '∿';
       coverEl.style.backgroundImage = '';
-      glowEl.style.backgroundImage = '';
-      glowEl.style.opacity = '0';
     }
 
     const dur = Number(st.duration) || 0;
@@ -104,7 +99,15 @@
       : '<path d="M11 5 6 9H3v6h3l5 4V5Z"></path><path d="M15.5 8.5a5 5 0 0 1 0 7"></path>';
   }
 
-  // Crisp monochrome symmetric waveform (pure white played + translucent silver remaining)
+  const lightMq = window.matchMedia?.('(prefers-color-scheme: light)');
+  function syncBrandLogo() {
+    const img = $('mbBrandLogo');
+    if (img) img.src = lightMq?.matches ? '../assets/app-icon-light.png' : '../assets/app-icon-dark.png';
+  }
+  syncBrandLogo();
+  lightMq?.addEventListener?.('change', syncBrandLogo);
+
+  // Crisp adaptive monochrome waveform (white on dark glass, obsidian on light glass)
   const canvas = $('mbWave');
   const ctx = canvas.getContext('2d');
   const barCount = 42;
@@ -119,6 +122,7 @@
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cw, ch);
+    const isLight = Boolean(lightMq?.matches);
     const step = cw / barCount;
     const midY = ch / 2;
     for (let i = 0; i < barCount; i++) {
@@ -131,7 +135,9 @@
       const x = i * step + 0.8;
       const bw = Math.max(1.8, step - 2.6);
       const played = currentProgress > 0 && norm <= currentProgress;
-      ctx.fillStyle = played ? 'rgba(255, 255, 255, 0.96)' : 'rgba(255, 255, 255, 0.32)';
+      ctx.fillStyle = isLight
+        ? (played ? 'rgba(15, 19, 28, 0.9)' : 'rgba(15, 19, 28, 0.26)')
+        : (played ? 'rgba(255, 255, 255, 0.96)' : 'rgba(255, 255, 255, 0.34)');
       ctx.beginPath();
       ctx.roundRect(x, midY - amp, bw, amp * 2, 1.5);
       ctx.fill();

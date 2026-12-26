@@ -1,0 +1,384 @@
+import { Platform } from 'react-native';
+import { MusicTrack } from '../data/tracks';
+import { discoverLiveBotApiUrl } from '../lib/supabase';
+import { formatSec } from '../theme';
+
+export type GlobalArtistSummary = {
+  id: string;
+  name: string;
+  avatar: string;
+  banner: string;
+  fans: number;
+  monthlyListeners: number;
+  albumsCount?: number;
+  verified: boolean;
+  isGlobal: true;
+};
+
+export type GlobalAlbumSummary = {
+  id: string;
+  releaseKey: string;
+  title: string;
+  artist: string;
+  artistId: string;
+  cover: string;
+  year?: number;
+  recordType: 'album' | 'ep' | 'single';
+  nbTracks?: number;
+  explicit?: boolean;
+  isGlobal: true;
+  isItunesOnly?: boolean;
+  seedTrack?: MusicTrack;
+};
+
+export type GlobalSearchResult = {
+  query: string;
+  source: string;
+  artists: GlobalArtistSummary[];
+  tracks: MusicTrack[];
+  albums: GlobalAlbumSummary[];
+};
+
+export type GlobalChartsResult = {
+  tracks: MusicTrack[];
+  artists: GlobalArtistSummary[];
+  albums: GlobalAlbumSummary[];
+  updatedAt: number;
+};
+
+export type GlobalArtistDetail = {
+  artist: GlobalArtistSummary;
+  topTracks: MusicTrack[];
+  albums: GlobalAlbumSummary[];
+  related: GlobalArtistSummary[];
+};
+
+export type GlobalAlbumDetail = {
+  album: GlobalAlbumSummary & { label?: string; duration?: number; fans?: number };
+  tracks: MusicTrack[];
+};
+
+const PALETTE_COLORS = ['#1e2230', '#231c2e', '#192629', '#2a1d1f', '#1c2430', '#242228'];
+function pickTrackColor(id: string): string {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = ((h << 5) - h + id.charCodeAt(i)) | 0;
+  return PALETTE_COLORS[Math.abs(h) % PALETTE_COLORS.length];
+}
+
+let cachedApiBase = '';
+let inFlightApiResolve: Promise<string> | null = null;
+let cachedCharts: GlobalChartsResult | null = null;
+const artistDetailCache = new Map<string, GlobalArtistDetail>();
+const albumDetailCache = new Map<string, GlobalAlbumDetail>();
+
+export function getCachedGlobalApiBase(): string {
+  return cachedApiBase;
+}
+
+export async function resolveGlobalApiBase(preferred?: string): Promise<string> {
+  if (cachedApiBase) return cachedApiBase;
+  if (inFlightApiResolve) return inFlightApiResolve;
+  inFlightApiResolve = (async () => {
+    // On local web QA/dev, prefer direct localhost daemon for instant zero-tunnel streaming
+    if (
+      Platform.OS === 'web' &&
+      typeof window !== 'undefined' &&
+      /^(127\.0\.0\.1|localhost)$/i.test(window.location?.hostname || '')
+    ) {
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 1400);
+        const r = await fetch('http://127.0.0.1:4380/api/health', { signal: ctrl.signal });
+        clearTimeout(t);
+        if (r.ok) {
+          const d = await r.json().catch(() => null);
+          if (d?.ok) {
+            cachedApiBase = 'http://127.0.0.1:4380';
+            return cachedApiBase;
+          }
+        }
+      } catch {}
+    }
+    const found = await discoverLiveBotApiUrl(preferred).catch(() => '');
+    if (found) cachedApiBase = found.replace(/\/+$/, '');
+    return cachedApiBase;
+  })();
+  try {
+    return await inFlightApiResolve;
+  } finally {
+    inFlightApiResolve = null;
+  }
+}
+
+export function buildGlobalStreamUrl(
+  raw: { id?: string; title?: string; artist?: string; duration?: number; previewUrl?: string },
+  apiBase: string
+): string {
+  const cleanBase = String(apiBase || cachedApiBase || '').replace(/\/+$/, '');
+  if (cleanBase && /^https?:\/\//i.test(cleanBase)) {
+    const qs = new URLSearchParams();
+    if (raw.id) qs.set('id', String(raw.id));
+    if (raw.title) qs.set('title', String(raw.title));
+    if (raw.artist) qs.set('artist', String(raw.artist));
+    if (raw.duration) qs.set('duration', String(Math.round(Number(raw.duration) || 0)));
+    if (raw.previewUrl) qs.set('preview', String(raw.previewUrl));
+    return `${cleanBase}/api/music/stream?${qs.toString()}`;
+  }
+  return String(raw.previewUrl || '');
+}
+
+export function rawToGlobalMusicTrack(raw: any, apiBase: string): MusicTrack | null {
+  if (!raw || !raw.id || !raw.title) return null;
+  const id = String(raw.id);
+  const dur = Math.max(0, Math.round(Number(raw.duration) || 0));
+  const coverUrl = String(raw.cover || raw.coverSmall || '').trim();
+  const albumTitle = String(raw.album || raw.releaseTitle || raw.title).trim();
+  const albumId = String(raw.albumId || '').trim();
+  const releaseKey = String(raw.releaseKey || (albumId ? `dz-album:${albumId}` : `dz-track:${id}`));
+  const src = buildGlobalStreamUrl(
+    {
+      id,
+      title: String(raw.title).trim(),
+      artist: String(raw.artist || 'Unknown Artist').trim(),
+      duration: dur,
+      previewUrl: String(raw.previewUrl || ''),
+    },
+    apiBase
+  );
+  return {
+    id,
+    title: String(raw.title).trim(),
+    artist: String(raw.artist || 'Unknown Artist').trim(),
+    album: albumTitle,
+    releaseTitle: albumTitle,
+    releaseKey,
+    versionLabel: 'Original',
+    playbackRate: 1,
+    source: src,
+    cover: coverUrl ? { uri: coverUrl } : undefined,
+    durationSec: dur,
+    duration: dur ? formatSec(dur) : '--:--',
+    rights: 'Статус прав не указан',
+    style: 'Global Catalog',
+    color: pickTrackColor(id),
+    year: Number(raw.year) || undefined,
+    plays: Number(raw.plays) || undefined,
+    explicit: Boolean(raw.explicit),
+    skipAutoVersions: true,
+  };
+}
+
+async function searchItunesFallback(query: string, limit = 12): Promise<GlobalSearchResult> {
+  try {
+    const r = await fetch(
+      `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=${Math.min(20, limit)}`
+    );
+    if (!r.ok) return { query, source: 'itunes', artists: [], tracks: [], albums: [] };
+    const d = await r.json();
+    const tracks: MusicTrack[] = [];
+    const artistMap = new Map<string, GlobalArtistSummary>();
+    const albumMap = new Map<string, GlobalAlbumSummary>();
+    for (const row of d?.results || []) {
+      if (!row.trackId || !row.trackName || !row.artistName) continue;
+      const cover = String(row.artworkUrl100 || '').replace(/100x100bb/i, '600x600bb');
+      const year = Number(String(row.releaseDate || '').slice(0, 4)) || undefined;
+      const tr = rawToGlobalMusicTrack(
+        {
+          id: `it:${row.trackId}`,
+          title: row.trackName,
+          artist: row.artistName,
+          album: row.collectionName || row.trackName,
+          albumId: String(row.collectionId || ''),
+          releaseKey: row.collectionId ? `it-album:${row.collectionId}` : `it-track:${row.trackId}`,
+          duration: Math.round((Number(row.trackTimeMillis) || 0) / 1000),
+          explicit: String(row.trackExplicitness || '').toLowerCase() === 'explicit',
+          cover,
+          previewUrl: row.previewUrl || '',
+          year,
+        },
+        ''
+      );
+      if (tr) tracks.push(tr);
+      const aKey = String(row.artistName).toLowerCase();
+      if (!artistMap.has(aKey)) {
+        artistMap.set(aKey, {
+          id: String(row.artistId || row.artistName),
+          name: String(row.artistName),
+          avatar: cover,
+          banner: cover,
+          fans: 0,
+          monthlyListeners: 0,
+          verified: true,
+          isGlobal: true,
+        });
+      }
+      if (row.collectionId && !albumMap.has(String(row.collectionId))) {
+        albumMap.set(String(row.collectionId), {
+          id: String(row.collectionId),
+          releaseKey: `it-album:${row.collectionId}`,
+          title: String(row.collectionName || row.trackName),
+          artist: String(row.artistName),
+          artistId: String(row.artistId || ''),
+          cover,
+          year,
+          recordType: 'album',
+          isGlobal: true,
+          isItunesOnly: true,
+          seedTrack: tr || undefined,
+        });
+      }
+    }
+    return {
+      query,
+      source: 'itunes',
+      artists: [...artistMap.values()].slice(0, 5),
+      tracks: tracks.slice(0, limit),
+      albums: [...albumMap.values()].slice(0, 5),
+    };
+  } catch {
+    return { query, source: 'offline', artists: [], tracks: [], albums: [] };
+  }
+}
+
+export async function searchGlobalMusic(
+  query: string,
+  limit = 12,
+  preferredApi?: string
+): Promise<GlobalSearchResult> {
+  const cleanQ = query.trim();
+  if (!cleanQ) return { query: '', source: 'none', artists: [], tracks: [], albums: [] };
+  const apiBase = await resolveGlobalApiBase(preferredApi);
+  if (apiBase) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 9000);
+      const r = await fetch(
+        `${apiBase}/api/music/search?q=${encodeURIComponent(cleanQ)}&limit=${limit}`,
+        { signal: ctrl.signal }
+      );
+      clearTimeout(timer);
+      if (r.ok) {
+        const d = await r.json();
+        if (d?.ok) {
+          const tracks = (d.tracks || [])
+            .map((t: any) => rawToGlobalMusicTrack(t, apiBase))
+            .filter(Boolean) as MusicTrack[];
+          return {
+            query: cleanQ,
+            source: d.source || 'deezer',
+            artists: (d.artists || []) as GlobalArtistSummary[],
+            tracks,
+            albums: (d.albums || []) as GlobalAlbumSummary[],
+          };
+        }
+      }
+    } catch {}
+  }
+  return searchItunesFallback(cleanQ, limit);
+}
+
+export async function fetchGlobalCharts(
+  limit = 16,
+  preferredApi?: string
+): Promise<GlobalChartsResult | null> {
+  if (cachedCharts && Date.now() - cachedCharts.updatedAt < 10 * 60 * 1000) {
+    return cachedCharts;
+  }
+  const apiBase = await resolveGlobalApiBase(preferredApi);
+  if (!apiBase) return null;
+  try {
+    const r = await fetch(`${apiBase}/api/music/charts?limit=${limit}`);
+    if (!r.ok) return null;
+    const d = await r.json();
+    if (!d?.ok || !Array.isArray(d.tracks)) return null;
+    const tracks = d.tracks
+      .map((t: any) => rawToGlobalMusicTrack(t, apiBase))
+      .filter(Boolean) as MusicTrack[];
+    cachedCharts = {
+      tracks,
+      artists: (d.artists || []) as GlobalArtistSummary[],
+      albums: (d.albums || []) as GlobalAlbumSummary[],
+      updatedAt: Date.now(),
+    };
+    return cachedCharts;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchGlobalArtist(
+  params: { id?: string; name?: string },
+  preferredApi?: string
+): Promise<GlobalArtistDetail | null> {
+  const key = params.id ? `id:${params.id}` : `name:${String(params.name || '').trim().toLowerCase()}`;
+  const cached = artistDetailCache.get(key);
+  if (cached) return cached;
+
+  const apiBase = await resolveGlobalApiBase(preferredApi);
+  if (!apiBase) return null;
+  try {
+    const qs = new URLSearchParams();
+    if (params.id) qs.set('id', params.id);
+    if (params.name) qs.set('name', params.name);
+    const r = await fetch(`${apiBase}/api/music/artist?${qs.toString()}`);
+    if (!r.ok) return null;
+    const d = await r.json();
+    if (!d?.ok || !d.artist) return null;
+    const topTracks = (d.topTracks || [])
+      .map((t: any) => rawToGlobalMusicTrack(t, apiBase))
+      .filter(Boolean) as MusicTrack[];
+    const detail: GlobalArtistDetail = {
+      artist: d.artist,
+      topTracks,
+      albums: d.albums || [],
+      related: d.related || [],
+    };
+    if (d.artist.id) artistDetailCache.set(`id:${d.artist.id}`, detail);
+    if (d.artist.name) artistDetailCache.set(`name:${String(d.artist.name).toLowerCase()}`, detail);
+    return detail;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchGlobalAlbum(
+  rawId: string,
+  preferredApi?: string
+): Promise<GlobalAlbumDetail | null> {
+  const cleanId = String(rawId || '').replace(/^dz-album:/, '').trim();
+  if (!cleanId) return null;
+  const cached = albumDetailCache.get(cleanId);
+  if (cached) return cached;
+
+  const apiBase = await resolveGlobalApiBase(preferredApi);
+  if (!apiBase) return null;
+  try {
+    const r = await fetch(`${apiBase}/api/music/album?id=${encodeURIComponent(cleanId)}`);
+    if (!r.ok) return null;
+    const d = await r.json();
+    if (!d?.ok || !d.album) return null;
+    const tracks = (d.tracks || [])
+      .map((t: any) => rawToGlobalMusicTrack(t, apiBase))
+      .filter(Boolean) as MusicTrack[];
+    const detail: GlobalAlbumDetail = { album: d.album, tracks };
+    albumDetailCache.set(cleanId, detail);
+    return detail;
+  } catch {
+    return null;
+  }
+}
+
+export function prefetchGlobalTrackStream(track: MusicTrack | undefined, preferredApi?: string): void {
+  if (!track || track.style !== 'Global Catalog') return;
+  const base = String(preferredApi || cachedApiBase || '').replace(/\/+$/, '');
+  if (!base) return;
+  try {
+    const qs = new URLSearchParams({
+      id: track.id,
+      title: track.title,
+      artist: track.artist,
+      duration: String(Math.round(track.durationSec || 0)),
+    });
+    void fetch(`${base}/api/music/prefetch?${qs.toString()}`).catch(() => {});
+  } catch {}
+}

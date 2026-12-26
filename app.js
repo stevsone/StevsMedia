@@ -105,7 +105,7 @@ if(Array.isArray(state.recent))state.recent=state.recent.filter(id=>!isRemovedBu
 for(const key of ['stevsmedia-recent-v1','stevsmedia-recently-played-v1']){try{const ids=JSON.parse(localStorage.getItem(key)||'[]');if(Array.isArray(ids))localStorage.setItem(key,JSON.stringify(ids.filter(id=>!isRemovedBuiltinId(id))));}catch{}}
 try{const savedCur=localStorage.getItem('stevsmedia-current-track-v1');if(savedCur&&isRemovedBuiltinId(savedCur))localStorage.removeItem('stevsmedia-current-track-v1');}catch{}
 if(oldMusicState!==JSON.stringify({tracks:state.tracks,favorites:state.favorites,playlists:state.playlists}))save();
-let openPlaylistId=null, openPlaylistSnapshot=null, openAlbumTrackId=null, openArtistName=null, activeTrackId=null, activeContextKey='', queue=[], queueBase=[], queueIndex=-1, queuePlaylistId=null, queueSourceLabel='', manualQueueIds=[], toastTimer, repeatMode=Math.max(0,Math.min(2,Number(localStorage.getItem('stevsmedia-repeat-mode-v1')||0)||0)), audioContext=null, analyser=null, mediaSourceNode=null, visualizerFrame=0, shuffleMode=Math.max(0,Math.min(2,localStorage.getItem('stevsmedia-shuffle-mode-v1')!==null?Number(localStorage.getItem('stevsmedia-shuffle-mode-v1')):(localStorage.getItem('stevsmedia-shuffle-v1')==='true'?1:0)))||0, shuffled=shuffleMode>0, pageStack=['home'], pagePosition=0, trackToAdd=null, rightsTrackId=null, activeLibraryStyle='all', libraryTab='all', librarySort='recent', libraryView=localStorage.getItem('stevsmedia-library-view-v1')||'list', libraryQuery='', favoriteSort='added', favoriteView='list', homeFilter='all', snippetSession=null, snippetIndex=0, snippetStart=0, snippetEnd=0, snippetLastWheel=0;
+let openPlaylistId=null, openPlaylistSnapshot=null, openAlbumTrackId=null, openArtistName=null, openArtistGlobalId=null, activeTrackId=null, activeContextKey='', queue=[], queueBase=[], queueIndex=-1, queuePlaylistId=null, queueSourceLabel='', manualQueueIds=[], toastTimer, repeatMode=Math.max(0,Math.min(2,Number(localStorage.getItem('stevsmedia-repeat-mode-v1')||0)||0)), audioContext=null, analyser=null, mediaSourceNode=null, visualizerFrame=0, shuffleMode=Math.max(0,Math.min(2,localStorage.getItem('stevsmedia-shuffle-mode-v1')!==null?Number(localStorage.getItem('stevsmedia-shuffle-mode-v1')):(localStorage.getItem('stevsmedia-shuffle-v1')==='true'?1:0)))||0, shuffled=shuffleMode>0, pageStack=['home'], pagePosition=0, trackToAdd=null, rightsTrackId=null, activeLibraryStyle='all', libraryTab='all', librarySort='recent', libraryView=localStorage.getItem('stevsmedia-library-view-v1')||'list', libraryQuery='', favoriteSort='added', favoriteView='list', homeFilter='all', snippetSession=null, snippetIndex=0, snippetStart=0, snippetEnd=0, snippetLastWheel=0;
 function getReleaseContextKey(track){
   if(!track)return '';
   return `release:${String(track.releaseKey||track.releaseTitle||track.album||track.id).toLowerCase()}`;
@@ -302,9 +302,9 @@ function setPage(name,push=true){
   if(typeof window.closeTheaterView==='function')window.closeTheaterView(false);
   if(name==='search'){openSearchPopover();$('#globalSearch')?.focus();return;}
   closeSearchPopover();
-  const entry={page:name,sectionKey:name==='section'?openSectionKey:'',playlistId:name==='playlist'?openPlaylistId:'',albumId:name==='album'?openAlbumTrackId:'',artistName:name==='artist'?openArtistName:''};
+  const entry={page:name,sectionKey:name==='section'?openSectionKey:'',playlistId:name==='playlist'?openPlaylistId:'',albumId:name==='album'?openAlbumTrackId:'',artistName:name==='artist'?openArtistName:'',artistGlobalId:name==='artist'?openArtistGlobalId:null};
   const curEntry=pageStack[pagePosition];
-  const sameAsCur=curEntry&&((typeof curEntry==='string'?curEntry:curEntry.page)===name)&&(typeof curEntry==='string'||(curEntry.sectionKey===entry.sectionKey&&curEntry.playlistId===entry.playlistId&&curEntry.albumId===entry.albumId&&curEntry.artistName===entry.artistName));
+  const sameAsCur=curEntry&&((typeof curEntry==='string'?curEntry:curEntry.page)===name)&&(typeof curEntry==='string'||(curEntry.sectionKey===entry.sectionKey&&curEntry.playlistId===entry.playlistId&&curEntry.albumId===entry.albumId&&curEntry.artistName===entry.artistName&&curEntry.artistGlobalId===entry.artistGlobalId));
   if(push&&!sameAsCur){pageStack=pageStack.slice(0,pagePosition+1);pageStack.push(entry);pagePosition=pageStack.length-1;}
   $$('.page').forEach(x=>x.classList.toggle('active',x.id===`page-${name}`));
   $$('[data-page]').forEach(x=>x.classList.toggle('active',x.dataset.page===name));
@@ -332,6 +332,7 @@ function movePage(delta){
     if(entry.playlistId)openPlaylistId=entry.playlistId;
     if(entry.albumId)openAlbumTrackId=entry.albumId;
     if(entry.artistName)openArtistName=entry.artistName;
+    openArtistGlobalId=entry.artistGlobalId||null;
     setPage(entry.page,false);
   }else{
     setPage(entry,false);
@@ -345,7 +346,12 @@ const savedReleasesKey='stevsmedia-saved-releases-v1';
 function getSavedReleases(){try{const v=JSON.parse(localStorage.getItem(savedReleasesKey)||'[]');return Array.isArray(v)?v:[];}catch{return [];}}
 function toggleSavedRelease(trackId){const t=trackById(trackId);if(!t)return;if(typeof window.requireStevsAuth==='function'&&!window.requireStevsAuth({track:t,action:'favorite'}))return;const list=getSavedReleases(),exists=list.includes(t.id),next=exists?list.filter(x=>x!==t.id):[t.id,...list];localStorage.setItem(savedReleasesKey,JSON.stringify(next));if(exists){markSyncDeleted('releases',t.id);if(t.releaseKey)markSyncDeleted('releases',t.releaseKey);}else{clearSyncDeleted('releases',t.id);if(t.releaseKey)clearSyncDeleted('releases',t.releaseKey);}scheduleCloudSave();renderPlaylistNav();renderQuickAccess();if($('#page-album').classList.contains('active'))renderAlbumDetail();toast(exists?`Релиз «${t.releaseTitle||t.album}» удалён из медиатеки`:`Релиз «${t.releaseTitle||t.album}» добавлен в медиатеку`);}
 function renderAlbumDetail(){
-  const t=trackById(openAlbumTrackId),box=$('#albumDetail');if(!box)return;
+  const box=$('#albumDetail');if(!box)return;
+  if(String(openAlbumTrackId||'').startsWith('dz-album:')){
+    renderGlobalAlbumDetail(String(openAlbumTrackId).slice('dz-album:'.length));
+    return;
+  }
+  const t=trackById(openAlbumTrackId);
   if(!t){box.innerHTML='<div class="empty-note">Релиз не найден.</div>';return;}
   const tracks=allReleaseTracks(t),artist=t.artist||'Локальный файл',primaryArtist=String(artist).split(/,\s*/)[0]||artist;
   const following=followedArtists().has(primaryArtist),idx=(t.art||0)%art.length;
@@ -371,7 +377,15 @@ function renderAlbumDetail(){
   $$('#albumDetail [data-rights-track]').forEach(b=>b.onclick=()=>openRightsForTrack(b.dataset.rightsTrack));
 }
 function renderWeeklyDiscoveriesCard(){const box=$('#weeklyDiscoveriesCard');if(!box)return;const playlist=buildWeeklyDiscoveriesPlaylist(),tracks=playlist.trackIds.map(trackById).filter(Boolean),cover=playlist.cover||tracks[0]?.cover||'';box.innerHTML=`<article class="weekly-discovery-card"><div class="weekly-card-art" style="background-image:${cover?`url('${esc(cover)}')`:'none'}">${cover?'':'✳'}</div><div class="weekly-card-copy"><span class="eyebrow">STEVSMEDIA · ПЕРСОНАЛЬНО</span><h2>Открытия недели</h2><p>${esc(playlist.subtitle)} · ${esc(playlist.durationLabel||'')}</p><div class="weekly-card-actions"><button class="play-cta" id="weeklyCardPlay">▶ Слушать</button><button class="soft-button" id="weeklyCardOpen">Открыть плейлист</button><button class="soft-button" id="weeklyCardSave">${isWeeklySaved()?'✓ В медиатеке':'＋ Добавить в медиатеку'}</button></div></div></article>`;$('#weeklyCardOpen').onclick=()=>{openPlaylistId=weeklyDiscoveriesId;setPage('playlist');};$('#weeklyCardPlay').onclick=()=>{if(tracks.length)toggleContextPlayback(tracks,{playlistId:weeklyDiscoveriesId,contextKey:`playlist:${weeklyDiscoveriesId}`,sourceLabel:'Открытия недели'});else toast('В папке пока нет треков для подборки.');};$('#weeklyCardSave').onclick=toggleWeeklySaved;$('#openWeeklyDiscoveries').onclick=()=>{openPlaylistId=weeklyDiscoveriesId;setPage('playlist');};}
-function openArtist(name){openArtistName=String(name||'').trim();if(openArtistName){const box=$('#artistDetail');if(box){box.dataset.expanded='0';box.dataset.discogTab='popular';box.dataset.discogAll='false';}setPage('artist');}}
+function openArtist(name,opts={}){
+  openArtistName=String(name||'').trim();
+  openArtistGlobalId=opts&&opts.globalArtistId?String(opts.globalArtistId).trim():null;
+  if(openArtistName){
+    const box=$('#artistDetail');
+    if(box){box.dataset.expanded='0';box.dataset.discogTab='popular';box.dataset.discogAll='false';}
+    setPage('artist');
+  }
+}
 function formatShortListeners(n){
   const num=Number(n)||0;
   if(num>=1000000)return `${(num/1000000).toFixed(1).replace('.',',')} млн слушателей за месяц`;
@@ -511,7 +525,13 @@ function renderArtistPage(){
   const box=$('#artistDetail');if(!box)return;
   const name=openArtistName||'Исполнитель';
   const matchArtist=t=>String(t.artist||'').split(/,\s*/).some(a=>a.trim().toLowerCase()===name.toLowerCase());
-  const tracks=allTracks().filter(matchArtist).sort((a,b)=>(Number(b.plays)||artistMetric(`${b.id}:${name}`)*17)-(Number(a.plays)||artistMetric(`${a.id}:${name}`)*17));
+  const localTracks=allTracks().filter(matchArtist).sort((a,b)=>(Number(b.plays)||artistMetric(`${b.id}:${name}`)*17)-(Number(a.plays)||artistMetric(`${a.id}:${name}`)*17));
+  const hasLocalCurated=Boolean(findArtistProfile(name))&&localTracks.length>0&&!openArtistGlobalId;
+  if(!hasLocalCurated&&(localTracks.length===0||openArtistGlobalId)){
+    renderGlobalArtistPage(name,openArtistGlobalId);
+    return;
+  }
+  const tracks=localTracks;
   const prof=getArtistProfileData(name,tracks);
   const expandLevel=Number(box.dataset.expanded||'0');
   const visibleLimit=expandLevel===0?5:expandLevel===1?15:tracks.length;
@@ -1847,6 +1867,46 @@ function renderSectionGridPage(){
     return;
   }
 
+  if(key==='global-charts'){
+    const charts=globalChartsCache;
+    const gTracks=(charts?.tracks||[]).map(t=>registerGlobalTrack(t,_globalApiBase)).filter(Boolean);
+    const gArtists=charts?.artists||[];
+    root.innerHTML=`
+      <section class="section-grid-page">
+        <header class="section-grid-head">
+          <h1>Мировые чарты</h1>
+          <p class="subtitle">Глобальный каталог StevsMedia · Топ треки и исполнители мира</p>
+        </header>
+        ${gTracks.length?`
+          <div class="section-heading" style="margin-top:8px"><div><h2>Топ треки мира</h2></div><button type="button" class="play-cta" id="globalChartsPlayAll">▶ Слушать чарт</button></div>
+          <div class="artist-track-list spotify-artist-rows" id="globalChartsTrackRows">${gTracks.map((t,i)=>row(t,i,{favoriteButton:true,plays:t.plays})).join('')}</div>
+        `:'<div class="global-loading-box"><span class="search-pop-spinner"></span><span>Загружаем мировые чарты…</span></div>'}
+        ${gArtists.length?`
+          <div class="section-heading" style="margin-top:28px"><div><h2>Популярные исполнители мира</h2></div></div>
+          <div class="section-grid-artists" id="globalChartsArtistsGrid">${gArtists.map(a=>`
+            <article class="home-artist-card">
+              <button type="button" class="home-artist-main" data-open-global-artist="${esc(a.name)}" data-global-artist-id="${esc(a.id)}">
+                <span class="home-artist-avatar" style="${a.avatar?`background-image:url('${esc(a.avatar)}')`:''}">${a.avatar?'':esc(a.name.slice(0,1).toUpperCase())}</span>
+                <b>${esc(a.name)}</b>
+              </button>
+              <small class="home-artist-role">Исполнитель</small>
+            </article>
+          `).join('')}</div>
+        `:''}
+      </section>`;
+    if(!gTracks.length){
+      void fetchGlobalCharts(30).then(res=>{if(res?.tracks?.length&&openSectionKey==='global-charts'&&$('#page-section')?.classList.contains('active'))renderSectionGridPage();});
+      return;
+    }
+    $('#globalChartsPlayAll')?.addEventListener('click',()=>toggleContextPlayback(gTracks,{contextKey:'global-charts',sourceLabel:'Мировые чарты'}));
+    $$('#globalChartsTrackRows [data-play-track]').forEach(b=>b.onclick=()=>playOrToggle(b.dataset.playTrack,gTracks));
+    $$('#globalChartsTrackRows [data-toggle-favorite]').forEach(b=>b.onclick=()=>{toggleFavoriteTrack(b.dataset.toggleFavorite);renderSectionGridPage();});
+    $$('#globalChartsTrackRows [data-add-track]').forEach(b=>b.onclick=()=>openAddTrackDialog(b.dataset.addTrack));
+    root.querySelectorAll('[data-open-global-artist]').forEach(b=>b.onclick=()=>openArtist(b.dataset.openGlobalArtist,{globalArtistId:b.dataset.globalArtistId}));
+    syncAllContextPlayButtons();
+    return;
+  }
+
   if(key==='recent'){
     const recentIds=(()=>{try{return JSON.parse(localStorage.getItem('stevsmedia-recently-played-v1')||'[]');}catch{return [];}})();
     const recent=recentIds.map(trackById).filter(Boolean);
@@ -1933,6 +1993,7 @@ function renderHomeRails(){
  renderQuick();
  renderHomeArtists();
  renderHomeStations();
+ void loadHomeGlobalCharts();
 }
 function isUserAuthedForViews(){
   if(typeof window.isStevsAuthenticated==='function'&&window.isStevsAuthenticated())return true;
@@ -2217,7 +2278,514 @@ function playlistCustomTrackById(id){
   }
   return null;
 }
-function trackById(id){return state.tracks.find(t=>t.id===id)||importedTracks.find(t=>t.id===id)||releaseVersionTracks.find(t=>t.id===id)||getTelegramDownloadTracks().find(t=>t.id===id)||playlistCustomTrackById(id)}
+// ─── Global Music Aggregator Engine (100M+ tracks, artists, albums, charts & full-length studio streaming) ───
+const globalTracksStorageKey='stevsmedia-global-tracks-v1';
+const globalTrackRegistry=new Map();
+const globalArtistCache=new Map();
+const globalAlbumCache=new Map();
+let globalChartsCache=null;
+let globalChartsPromise=null;
+let _globalApiBase='';
+let _globalApiBasePromise=null;
+let _globalSearchDebounce=null;
+let _globalSearchSeq=0;
+let _globalSearchLastResult=null;
+
+function hashGlobalArt(str=''){
+  let h=0;
+  for(let i=0;i<str.length;i++)h=((h<<5)-h+str.charCodeAt(i))|0;
+  return Math.abs(h);
+}
+
+function buildGlobalStreamUrl(raw,apiBase=''){
+  if(!raw)return '';
+  const base=String(apiBase||_globalApiBase||'').replace(/\/+$/,'');
+  if(base&&/^https?:\/\//i.test(base)){
+    const qs=new URLSearchParams();
+    if(raw.id)qs.set('id',String(raw.id));
+    if(raw.title)qs.set('title',String(raw.title));
+    if(raw.artist)qs.set('artist',String(raw.artist));
+    if(raw.duration)qs.set('duration',String(Math.round(Number(raw.duration)||0)));
+    if(raw.previewUrl)qs.set('preview',String(raw.previewUrl));
+    return `${base}/api/music/stream?${qs.toString()}`;
+  }
+  return String(raw.previewUrl||raw.src||'');
+}
+
+function registerGlobalTrack(raw,apiBase=''){
+  if(!raw||!raw.id||!raw.title)return null;
+  const base=apiBase||_globalApiBase;
+  const existing=globalTrackRegistry.get(raw.id);
+  const merged={
+    ...(existing||{}),
+    id:String(raw.id),
+    globalId:String(raw.globalId||raw.id),
+    isGlobal:true,
+    source:raw.source||existing?.source||'deezer',
+    title:String(raw.title).trim(),
+    artist:String(raw.artist||existing?.artist||'Unknown Artist').trim(),
+    artistId:String(raw.artistId||existing?.artistId||''),
+    album:String(raw.album||raw.releaseTitle||existing?.album||raw.title).trim(),
+    albumId:String(raw.albumId||existing?.albumId||''),
+    releaseTitle:String(raw.releaseTitle||raw.album||existing?.releaseTitle||raw.title).trim(),
+    releaseKey:String(raw.releaseKey||(raw.albumId?`dz-album:${raw.albumId}`:`dz-track:${raw.globalId||raw.id}`)),
+    duration:Math.max(0,Math.round(Number(raw.duration??existing?.duration)||0)),
+    explicit:Boolean(raw.explicit??existing?.explicit),
+    cover:String(raw.cover||existing?.cover||''),
+    previewUrl:String(raw.previewUrl||existing?.previewUrl||''),
+    plays:Number(raw.plays||existing?.plays)||undefined,
+    year:Number(raw.year||existing?.year)||undefined,
+    skipAutoVersions:true,
+    playbackRate:1,
+    nativeRate:1,
+    style:'Global Catalog',
+    rightsType:'licensed',
+    art:hashGlobalArt(String(raw.id))%art.length,
+  };
+  merged.src=buildGlobalStreamUrl(merged,base);
+  globalTrackRegistry.set(merged.id,merged);
+  return merged;
+}
+
+function persistGlobalTrack(track){
+  if(!track||!track.isGlobal||!track.id)return;
+  registerGlobalTrack(track,_globalApiBase);
+  try{
+    const cur=JSON.parse(localStorage.getItem(globalTracksStorageKey)||'[]');
+    const list=Array.isArray(cur)?cur.filter(x=>x&&x.id!==track.id):[];
+    const slim={
+      id:track.id,globalId:track.globalId,source:track.source,title:track.title,
+      artist:track.artist,artistId:track.artistId,album:track.album,albumId:track.albumId,
+      releaseTitle:track.releaseTitle,releaseKey:track.releaseKey,duration:track.duration,
+      explicit:track.explicit,cover:track.cover,previewUrl:track.previewUrl,
+      plays:track.plays,year:track.year,isGlobal:true
+    };
+    list.unshift(slim);
+    localStorage.setItem(globalTracksStorageKey,JSON.stringify(list.slice(0,250)));
+  }catch{}
+}
+
+function hydrateStoredGlobalTracks(){
+  try{
+    const arr=JSON.parse(localStorage.getItem(globalTracksStorageKey)||'[]');
+    if(Array.isArray(arr))arr.forEach(item=>registerGlobalTrack(item,_globalApiBase));
+  }catch{}
+}
+hydrateStoredGlobalTracks();
+
+function refreshRegisteredGlobalTrackUrls(apiBase){
+  if(!apiBase)return;
+  for(const [id,tr] of globalTrackRegistry.entries()){
+    tr.src=buildGlobalStreamUrl(tr,apiBase);
+    globalTrackRegistry.set(id,tr);
+  }
+}
+
+async function resolveGlobalMusicApiBase(){
+  if(_globalApiBase)return _globalApiBase;
+  if(_globalApiBasePromise)return _globalApiBasePromise;
+  _globalApiBasePromise=(async()=>{
+    const probe=async(base,ms=1600)=>{
+      const clean=String(base||'').replace(/\/+$/,'');
+      if(!clean)return '';
+      const ctrl=new AbortController();
+      const timer=setTimeout(()=>ctrl.abort(),ms);
+      try{
+        const r=await fetch(`${clean}/api/health`,{signal:ctrl.signal});
+        if(!r.ok)return '';
+        const d=await r.json().catch(()=>null);
+        if(d?.ok){
+          if(d.apiUrl&&/^https:\/\//i.test(d.apiUrl)){
+            try{localStorage.setItem('stevsmedia-tg-api-url-v1',d.apiUrl.replace(/\/+$/,''));}catch{}
+          }
+          return clean;
+        }
+      }catch{}finally{clearTimeout(timer);}
+      return '';
+    };
+    const isLocal=Boolean(window.stevsmediaDesktop)||/^(127\.0\.0\.1|localhost)$/i.test(location.hostname||'');
+    if(isLocal){
+      const localHit=await probe('http://127.0.0.1:4380',1200);
+      if(localHit){_globalApiBase=localHit;refreshRegisteredGlobalTrackUrls(localHit);return localHit;}
+    }
+    const saved=getTelegramBotApiUrl();
+    if(saved){
+      const savedHit=await probe(saved,2000);
+      if(savedHit){_globalApiBase=savedHit;refreshRegisteredGlobalTrackUrls(savedHit);return savedHit;}
+    }
+    if(typeof window.stevsDiscoverLiveApiBase==='function'){
+      const discovered=await window.stevsDiscoverLiveApiBase().catch(()=>'');
+      if(discovered){_globalApiBase=discovered;refreshRegisteredGlobalTrackUrls(discovered);return discovered;}
+    }
+    return '';
+  })();
+  try{return await _globalApiBasePromise;}finally{_globalApiBasePromise=null;}
+}
+
+async function fetchItunesClientFallback(q,limit=10){
+  try{
+    const r=await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=song&limit=${Math.min(20,limit)}`);
+    if(!r.ok)return null;
+    const d=await r.json();
+    const tracks=[];
+    const artistMap=new Map();
+    const albumMap=new Map();
+    for(const row of (d?.results||[])){
+      if(!row.trackId||!row.trackName||!row.artistName)continue;
+      const cover=String(row.artworkUrl100||'').replace(/100x100bb/i,'600x600bb');
+      const year=Number(String(row.releaseDate||'').slice(0,4))||undefined;
+      const tr=registerGlobalTrack({
+        id:`it:${row.trackId}`,globalId:String(row.trackId),source:'itunes',
+        title:row.trackName,artist:row.artistName,artistId:String(row.artistId||''),
+        album:row.collectionName||row.trackName,albumId:String(row.collectionId||''),
+        releaseTitle:row.collectionName||row.trackName,
+        releaseKey:row.collectionId?`it-album:${row.collectionId}`:`it-track:${row.trackId}`,
+        duration:Math.round((Number(row.trackTimeMillis)||0)/1000),
+        explicit:String(row.trackExplicitness||'').toLowerCase()==='explicit',
+        cover,previewUrl:row.previewUrl||'',year,isGlobal:true
+      },'');
+      if(tr)tracks.push(tr);
+      if(!artistMap.has(row.artistName.toLowerCase())){
+        artistMap.set(row.artistName.toLowerCase(),{id:String(row.artistId||row.artistName),name:row.artistName,avatar:cover,fans:0,verified:true,isGlobal:true});
+      }
+      if(row.collectionId&&!albumMap.has(String(row.collectionId))){
+        albumMap.set(String(row.collectionId),{id:String(row.collectionId),title:row.collectionName,artist:row.artistName,cover,year,isGlobal:true,isItunesOnly:true,seedTrackId:tr?.id||''});
+      }
+    }
+    return {query:q,source:'itunes',artists:[...artistMap.values()].slice(0,4),tracks:tracks.slice(0,limit),albums:[...albumMap.values()].slice(0,4)};
+  }catch{return null;}
+}
+
+async function fetchGlobalSearch(query,limit=10){
+  const cleanQ=String(query||'').trim();
+  if(!cleanQ)return null;
+  const apiBase=await resolveGlobalMusicApiBase();
+  if(apiBase){
+    try{
+      const r=await fetch(`${apiBase}/api/music/search?q=${encodeURIComponent(cleanQ)}&limit=${limit}`);
+      if(r.ok){
+        const d=await r.json();
+        if(d?.ok){
+          const tracks=(d.tracks||[]).map(t=>registerGlobalTrack(t,apiBase)).filter(Boolean);
+          return {query:cleanQ,source:d.source||'deezer',artists:d.artists||[],tracks,albums:d.albums||[]};
+        }
+      }
+    }catch{}
+  }
+  return fetchItunesClientFallback(cleanQ,limit);
+}
+
+async function fetchGlobalCharts(limit=20){
+  if(globalChartsCache&&globalChartsCache.tracks?.length)return globalChartsCache;
+  if(globalChartsPromise)return globalChartsPromise;
+  globalChartsPromise=(async()=>{
+    const apiBase=await resolveGlobalMusicApiBase();
+    if(!apiBase)return null;
+    try{
+      const r=await fetch(`${apiBase}/api/music/charts?limit=${limit}`);
+      if(!r.ok)return null;
+      const d=await r.json();
+      if(d?.ok&&Array.isArray(d.tracks)&&d.tracks.length){
+        const tracks=d.tracks.map(t=>registerGlobalTrack(t,apiBase)).filter(Boolean);
+        globalChartsCache={tracks,artists:d.artists||[],albums:d.albums||[],updatedAt:Date.now()};
+        return globalChartsCache;
+      }
+    }catch{}
+    return null;
+  })();
+  try{return await globalChartsPromise;}finally{globalChartsPromise=null;}
+}
+
+async function fetchGlobalArtist(name='',id=''){
+  const cacheKey=id?`id:${id}`:`name:${String(name||'').trim().toLowerCase()}`;
+  if(globalArtistCache.has(cacheKey))return globalArtistCache.get(cacheKey);
+  const apiBase=await resolveGlobalMusicApiBase();
+  if(!apiBase)return null;
+  try{
+    const qs=new URLSearchParams();
+    if(id)qs.set('id',String(id));
+    if(name)qs.set('name',String(name));
+    const r=await fetch(`${apiBase}/api/music/artist?${qs.toString()}`);
+    if(!r.ok)return null;
+    const d=await r.json();
+    if(!d?.ok||!d.artist)return null;
+    const topTracks=(d.topTracks||[]).map(t=>registerGlobalTrack(t,apiBase)).filter(Boolean);
+    const payload={artist:d.artist,topTracks,albums:d.albums||[],related:d.related||[]};
+    if(d.artist.id)globalArtistCache.set(`id:${d.artist.id}`,payload);
+    if(d.artist.name)globalArtistCache.set(`name:${d.artist.name.toLowerCase()}`,payload);
+    return payload;
+  }catch{return null;}
+}
+
+async function fetchGlobalAlbum(albumId){
+  const cleanId=String(albumId||'').replace(/^dz-album:/,'').trim();
+  if(!cleanId)return null;
+  if(globalAlbumCache.has(cleanId))return globalAlbumCache.get(cleanId);
+  const apiBase=await resolveGlobalMusicApiBase();
+  if(!apiBase)return null;
+  try{
+    const r=await fetch(`${apiBase}/api/music/album?id=${encodeURIComponent(cleanId)}`);
+    if(!r.ok)return null;
+    const d=await r.json();
+    if(!d?.ok||!d.album)return null;
+    const tracks=(d.tracks||[]).map(t=>registerGlobalTrack(t,apiBase)).filter(Boolean);
+    const payload={album:d.album,tracks};
+    globalAlbumCache.set(cleanId,payload);
+    return payload;
+  }catch{return null;}
+}
+
+function prefetchGlobalTrack(track){
+  if(!track||!track.isGlobal||!_globalApiBase)return;
+  try{
+    const qs=new URLSearchParams({id:track.id,title:track.title,artist:track.artist,duration:String(Math.round(track.duration||0))});
+    fetch(`${_globalApiBase}/api/music/prefetch?${qs.toString()}`).catch(()=>{});
+  }catch{}
+}
+
+function openGlobalAlbum(albumId){
+  const clean=String(albumId||'').replace(/^dz-album:/,'').trim();
+  if(!clean)return;
+  openAlbumTrackId=`dz-album:${clean}`;
+  setPage('album');
+}
+
+async function loadHomeGlobalCharts(){
+  const sec=$('#homeGlobalChartsSection');
+  const rail=$('#homeGlobalChartsRail');
+  if(!sec||!rail)return;
+  const data=await fetchGlobalCharts(18);
+  if(!data||!data.tracks?.length)return;
+  const tracks=data.tracks.slice(0,16);
+  sec.hidden=false;
+  rail.innerHTML=tracks.map((tr,idx)=>{
+    const palette=art[(tr.art??idx)%art.length]||art[0];
+    const coverStyle=tr.cover?`background-image:url('${esc(tr.cover)}')`:`background:radial-gradient(ellipse at 68% 25%,${palette[1]},transparent 42%),linear-gradient(145deg,${palette[0]},#101114)`;
+    return `<article class="home-media-card">
+      <button class="home-media-main" data-open-global-chart-album="${esc(tr.albumId||'')}" data-play-global-chart-fallback="${esc(tr.id)}" aria-label="${esc(tr.title)}">
+        <span class="home-media-cover" style="${coverStyle}">
+          <span class="global-chart-rank">#${idx+1}</span>
+          ${tr.cover?'':`<span class="cover-glyph">${palette[2]}</span>`}
+        </span>
+        <b>${esc(tr.title)}</b>
+      </button>
+      <button type="button" class="home-media-play-btn" data-home-global-track="${esc(tr.id)}" aria-label="Включить ${esc(tr.title)}">${playIconSvg}</button>
+      <small class="home-media-artist">${artistCardLinksHtml(tr.artist)}</small>
+    </article>`;
+  }).join('');
+  rail.querySelectorAll('[data-home-global-track]').forEach(btn=>btn.onclick=ev=>{
+    ev.stopPropagation();
+    playOrToggle(btn.dataset.homeGlobalTrack,tracks);
+  });
+  rail.querySelectorAll('[data-open-global-chart-album]').forEach(btn=>btn.onclick=()=>{
+    const albId=btn.dataset.openGlobalChartAlbum;
+    if(albId)openGlobalAlbum(albId);
+    else playOrToggle(btn.dataset.playGlobalChartFallback,tracks);
+  });
+  syncAllContextPlayButtons();
+}
+
+async function renderGlobalArtistPage(name,globalId=''){
+  const box=$('#artistDetail');if(!box)return;
+  const cacheKey=globalId?`id:${globalId}`:`name:${String(name||'').trim().toLowerCase()}`;
+  const cached=globalArtistCache.get(cacheKey);
+  if(!cached){
+    box.innerHTML=`
+      <section class="artist-hero artist-hero-spotify">
+        <div class="artist-hero-inner">
+          <div class="artist-hero-avatar-wrap"><span class="artist-hero-avatar-letter">${esc((name||'M').slice(0,1).toUpperCase())}</span></div>
+          <div class="artist-hero-content">
+            <h1>${esc(name)}</h1>
+            <p class="artist-listeners-line">Загружаем профиль из мирового каталога…</p>
+          </div>
+        </div>
+      </section>
+      <div class="global-loading-box"><span class="search-pop-spinner"></span><span>Загружаем треки и дискографию ${esc(name)}…</span></div>`;
+    const fetched=await fetchGlobalArtist(name,globalId);
+    if(!$('#page-artist')?.classList.contains('active')||openArtistName!==name)return;
+    if(!fetched){
+      box.innerHTML=`<div class="empty-note">Не удалось загрузить профиль «${esc(name)}». Проверь соединение с сервером StevsMedia.</div>`;
+      return;
+    }
+  }
+  const data=globalArtistCache.get(cacheKey)||globalArtistCache.get(`name:${String(name||'').trim().toLowerCase()}`);
+  if(!data)return;
+  const artInfo=data.artist;
+  const artistDisplayName=artInfo.name||name;
+  const tracks=data.topTracks||[];
+  const albums=data.albums||[];
+  const related=data.related||[];
+  const expandLevel=Number(box.dataset.expanded||'0');
+  const visibleLimit=expandLevel===0?5:expandLevel===1?15:tracks.length;
+  const top=tracks.slice(0,visibleLimit);
+  const discogTab=box.dataset.discogTab||'popular';
+  const albumsOnly=albums.filter(a=>a.recordType==='album');
+  const singlesOnly=albums.filter(a=>a.recordType!=='album');
+  const activeDiscog=discogTab==='albums'?albumsOnly:discogTab==='singles'?singlesOnly:albums;
+  const visibleDiscog=activeDiscog.slice(0,14);
+  const followed=followedArtists().has(artistDisplayName);
+  const listeners=artInfo.monthlyListeners||artInfo.fans||0;
+  const isPlayingArtist=!audio.paused&&tracks.some(t=>t.id===activeTrackId);
+  const expandLabel=expandLevel===0?'Ещё':(expandLevel===1&&tracks.length>15?`Показать все (${tracks.length})`:'Свернуть');
+
+  box.innerHTML=`
+    <section class="artist-hero artist-hero-spotify ${artInfo.banner?'has-fog-banner':''}" style="--artist-hero-image:${artInfo.banner?`url('${esc(artInfo.banner)}')`:'none'}">
+      <div class="artist-hero-fog artist-hero-fog-a" aria-hidden="true"></div>
+      <div class="artist-hero-fog artist-hero-fog-b" aria-hidden="true"></div>
+      <div class="artist-hero-inner">
+        <div class="artist-hero-avatar-wrap" aria-hidden="true">
+          ${artInfo.avatar?`<img class="artist-hero-avatar" src="${esc(artInfo.avatar)}" alt="${esc(artistDisplayName)}">`:`<span class="artist-hero-avatar-letter">${esc(artistDisplayName.slice(0,1).toUpperCase())}</span>`}
+          <span class="artist-avatar-mist"></span>
+        </div>
+        <div class="artist-hero-content">
+          <h1>${esc(artistDisplayName)}</h1>
+          <div class="artist-verified">
+            ${verifiedSealSvg}
+            <span>Подтверждённый исполнитель · Мировой каталог</span>
+          </div>
+          ${listeners?`<p class="artist-listeners-line">${esc(formatShortListeners(listeners))}</p>`:''}
+        </div>
+      </div>
+    </section>
+
+    <div class="artist-toolbar spotify-toolbar">
+      <button class="large-play spotify-play-btn" id="artistPlay" aria-label="${isPlayingArtist?'Пауза':'Слушать исполнителя'}">${isPlayingArtist?pauseIconSvg:playIconSvg}</button>
+      <button class="control-button spotify-tb-icon ${shuffled?'selected':''}" id="artistShuffle" aria-label="Перемешать треки">${shuffleIconSvg(shuffleMode===2)}</button>
+      <button class="artist-follow-button ${followed?'following':''}" id="artistFollow">${followed?'Уже подписаны':'Подписаться'}</button>
+    </div>
+
+    <section class="artist-popular">
+      <div class="section-heading"><div><h2>Популярные треки</h2></div></div>
+      <div class="artist-track-list spotify-artist-rows">
+        ${top.length?top.map((track,index)=>row(track,index,{favoriteButton:true,plays:track.plays})).join(''):'<p class="empty-note">Популярные треки не найдены.</p>'}
+      </div>
+      ${tracks.length>5?`<button class="artist-expand-button" id="artistExpand">${expandLabel}</button>`:''}
+    </section>
+
+    ${albums.length?`
+      <section class="artist-discography">
+        <div class="section-heading artist-discog-head"><div><h2>Дискография</h2></div></div>
+        <div class="artist-discog-pills" role="tablist">
+          <button type="button" class="${discogTab==='popular'?'selected':''}" data-discog-tab="popular">Все релизы (${albums.length})</button>
+          ${albumsOnly.length?`<button type="button" class="${discogTab==='albums'?'selected':''}" data-discog-tab="albums">Альбомы (${albumsOnly.length})</button>`:''}
+          ${singlesOnly.length?`<button type="button" class="${discogTab==='singles'?'selected':''}" data-discog-tab="singles">Синглы и EP (${singlesOnly.length})</button>`:''}
+        </div>
+        <div class="artist-discog-grid">
+          ${visibleDiscog.map(alb=>{
+            const relBg=alb.cover?`background-image:url('${esc(alb.cover)}')`:`linear-gradient(145deg,#252830,#101114)`;
+            const typeText=alb.recordType==='single'?'Сингл':alb.recordType==='ep'?'EP':'Альбом';
+            const metaLine=`${alb.year?`${alb.year} · `:''}${typeText}`;
+            return `<article class="home-media-card artist-album-card">
+              <button type="button" class="home-media-main" data-open-global-album="${esc(alb.id)}">
+                <span class="home-media-cover" style="${relBg}"></span>
+                <b>${esc(alb.title)}</b>
+              </button>
+              <small class="home-media-artist">${esc(metaLine)}</small>
+            </article>`;
+          }).join('')}
+        </div>
+      </section>`:''}
+
+    ${related.length?`
+      <section class="artist-related-section">
+        <div class="section-heading"><div><h2>Поклонникам также нравится</h2></div></div>
+        <div class="artist-related-grid">
+          ${related.map(r=>`
+            <article class="home-artist-card">
+              <button type="button" class="home-artist-main" data-open-related-artist="${esc(r.name)}" data-related-artist-id="${esc(r.id)}">
+                <span class="home-artist-avatar" style="${r.avatar?`background-image:url('${esc(r.avatar)}')`:''}">${r.avatar?'':esc(r.name.slice(0,1).toUpperCase())}</span>
+                <b>${esc(r.name)}</b>
+              </button>
+              <small class="home-artist-role">Исполнитель</small>
+            </article>
+          `).join('')}
+        </div>
+      </section>`:''}`;
+
+  $('#artistPlay')?.addEventListener('click',()=>{
+    if(!tracks.length)return;
+    toggleContextPlayback(tracks,{artist:artistDisplayName,contextKey:`artist:${artistDisplayName.toLowerCase()}`,sourceLabel:`${artistDisplayName} · Популярное`});
+  });
+  $('#artistShuffle')?.addEventListener('click',()=>tracks.length&&toggleShuffleFor(tracks));
+  $('#artistFollow')?.addEventListener('click',()=>{toggleArtistFollow(artistDisplayName);renderArtistPage();});
+  $('#artistExpand')?.addEventListener('click',()=>{
+    const next=expandLevel===0?1:(expandLevel===1&&tracks.length>15?2:0);
+    box.dataset.expanded=String(next);
+    renderArtistPage();
+  });
+  $$('#artistDetail [data-discog-tab]').forEach(btn=>btn.onclick=()=>{box.dataset.discogTab=btn.dataset.discogTab;renderArtistPage();});
+  $$('#artistDetail [data-play-track]').forEach(b=>b.onclick=()=>playOrToggle(b.dataset.playTrack,tracks));
+  $$('#artistDetail [data-add-track]').forEach(b=>b.onclick=()=>openAddTrackDialog(b.dataset.addTrack));
+  $$('#artistDetail [data-toggle-favorite]').forEach(b=>b.onclick=()=>{toggleFavoriteTrack(b.dataset.toggleFavorite);renderArtistPage();});
+  $$('#artistDetail [data-open-global-album]').forEach(b=>b.onclick=()=>openGlobalAlbum(b.dataset.openGlobalAlbum));
+  $$('#artistDetail [data-open-related-artist]').forEach(b=>b.onclick=()=>openArtist(b.dataset.openRelatedArtist,{globalArtistId:b.dataset.relatedArtistId}));
+  syncAllContextPlayButtons();
+}
+
+async function renderGlobalAlbumDetail(albumId){
+  const box=$('#albumDetail');if(!box)return;
+  const cached=globalAlbumCache.get(albumId);
+  if(!cached){
+    box.innerHTML=`<div class="global-loading-box"><span class="search-pop-spinner"></span><span>Загружаем альбом из мирового каталога…</span></div>`;
+    const fetched=await fetchGlobalAlbum(albumId);
+    if(!$('#page-album')?.classList.contains('active')||openAlbumTrackId!==`dz-album:${albumId}`)return;
+    if(!fetched){
+      box.innerHTML='<div class="empty-note">Альбом не найден или сервер StevsMedia недоступен.</div>';
+      return;
+    }
+  }
+  const data=globalAlbumCache.get(albumId);
+  if(!data)return;
+  const alb=data.album;
+  const tracks=data.tracks||[];
+  const artist=alb.artist||'Исполнитель';
+  const following=followedArtists().has(artist);
+  const coverStyle=alb.cover?`background-image:url('${esc(alb.cover)}')`:`linear-gradient(145deg,#252830,#101114)`;
+  const isPlayingRel=!audio.paused&&tracks.some(x=>x.id===activeTrackId);
+  const eyebrowText=`${alb.recordType==='single'?'СИНГЛ':alb.recordType==='ep'?'EP':'АЛЬБОМ'}${alb.year?` · ${alb.year}`:''}`;
+  const totalSec=tracks.reduce((sum,x)=>sum+(x.duration||0),0);
+
+  box.innerHTML=`
+    <section class="album-hero">
+      <div class="album-cover-large" style="${coverStyle}"></div>
+      <div>
+        <p class="eyebrow">${esc(eyebrowText)}</p>
+        <h1>${esc(alb.title)}</h1>
+        <p class="album-byline">
+          <button type="button" class="artist-link" id="globalAlbumArtistLink">${esc(artist)}</button>
+          · ${trackCountLabel(tracks.length)} · ${formatTime(totalSec)}
+          ${alb.label?` · ${esc(alb.label)}`:''}
+        </p>
+      </div>
+    </section>
+    <div class="album-toolbar spotify-toolbar">
+      <button class="large-play spotify-play-btn" id="albumPlay" aria-label="${isPlayingRel?'Пауза':'Слушать альбом'}">${isPlayingRel?pauseIconSvg:playIconSvg}</button>
+      <button class="control-button spotify-tb-icon ${shuffleMode>0?'selected':''}" id="albumShuffle" title="Перемешать">${shuffleIconSvg(shuffleMode===2)}</button>
+      <button class="artist-follow-button ${following?'following':''}" id="albumFollow">${following?'Уже подписаны':'Подписаться'}</button>
+    </div>
+    <div class="track-table-head release-table-head"><span>#</span><span>Название</span><span>Прослушивания</span><span>Длительность</span><span></span></div>
+    <div class="release-version-rows">${tracks.map((track,i)=>row(track,i,{favoriteButton:true,plays:track.plays})).join('')}</div>`;
+
+  $('#globalAlbumArtistLink')?.addEventListener('click',()=>openArtist(artist,{globalArtistId:alb.artistId||''}));
+  $('#albumPlay')?.addEventListener('click',()=>tracks.length&&toggleContextPlayback(tracks,{contextKey:`release:dz-album:${albumId}`,sourceLabel:alb.title}));
+  $('#albumShuffle')?.addEventListener('click',()=>tracks.length&&toggleShuffleFor(tracks));
+  $('#albumFollow')?.addEventListener('click',()=>{toggleArtistFollow(artist);renderAlbumDetail();});
+  $$('#albumDetail [data-play-track]').forEach(b=>b.onclick=()=>playOrToggle(b.dataset.playTrack,tracks));
+  $$('#albumDetail [data-add-track]').forEach(b=>b.onclick=()=>openAddTrackDialog(b.dataset.addTrack));
+  $$('#albumDetail [data-toggle-favorite]').forEach(b=>b.onclick=()=>{toggleFavoriteTrack(b.dataset.toggleFavorite);renderAlbumDetail();});
+  syncAllContextPlayButtons();
+}
+
+function getGlobalTrackById(id){
+  const t=globalTrackRegistry.get(id);
+  if(!t)return null;
+  if(_globalApiBase&&(!t.src||!t.src.startsWith(_globalApiBase))){
+    t.src=buildGlobalStreamUrl(t,_globalApiBase);
+  }
+  return t;
+}
+
+function trackById(id){return state.tracks.find(t=>t.id===id)||importedTracks.find(t=>t.id===id)||releaseVersionTracks.find(t=>t.id===id)||getTelegramDownloadTracks().find(t=>t.id===id)||playlistCustomTrackById(id)||getGlobalTrackById(id)}
 let offlineDbPromise=null,offlineTrackIds=new Set(),offlineBusyIds=new Set(),trackMenuTrackId=null;
 function isAppOnline(){return typeof navigator==='undefined'||navigator.onLine!==false;}
 function isTrackAvailableOffline(track){return Boolean(track&&(offlineTrackIds.has(track.id)||track.isLocalUpload||String(track.id||'').startsWith('local-')));}
@@ -2872,7 +3440,7 @@ function getLiveArtistListeners(name){const map=getStoredArtistListeners();const
 function incrementArtistListeners(artistString){const map=getStoredArtistListeners();String(artistString||'').split(/,\s*/).map(s=>s.trim()).filter(Boolean).forEach(name=>{map[name]=(Number(map[name])||0)+1;});localStorage.setItem(artistListenersKey,JSON.stringify(map));}
 function pluralizeListeners(n){const abs=Math.abs(Number(n)||0)%100,last=abs%10;if(abs>10&&abs<20)return 'слушателей';if(last===1)return 'слушатель';if(last>=2&&last<=4)return 'слушателя';return 'слушателей';}
 function formattedMetric(value){return new Intl.NumberFormat('ru-RU').format(value);}
-function toggleFavoriteTrack(id){const track=trackById(id);if(!track)return;if(typeof window.requireStevsAuth==='function'&&!window.requireStevsAuth({track,action:'favorite'}))return;const wasSaved=state.favorites.includes(id);state.favorites=wasSaved?state.favorites.filter(x=>x!==id):[...state.favorites,id];if(wasSaved)markSyncDeleted('favorites',id);else clearSyncDeleted('favorites',id);save();renderLibrary();renderPlaylistNav();renderQuickAccess();renderHomeRails();if($('#page-playlist').classList.contains('active'))renderPlaylistDetail();if($('#page-artist').classList.contains('active'))renderArtistPage();if(snippetSession)renderSnippetTrack(false);toast(wasSaved?`«${track.title}» удалён из любимых`:`«${track.title}» добавлен в любимые`);}
+function toggleFavoriteTrack(id){const track=trackById(id);if(!track)return;if(typeof window.requireStevsAuth==='function'&&!window.requireStevsAuth({track,action:'favorite'}))return;if(track.isGlobal)persistGlobalTrack(track);const wasSaved=state.favorites.includes(id);state.favorites=wasSaved?state.favorites.filter(x=>x!==id):[...state.favorites,id];if(wasSaved)markSyncDeleted('favorites',id);else clearSyncDeleted('favorites',id);save();renderLibrary();renderPlaylistNav();renderQuickAccess();renderHomeRails();if($('#page-playlist').classList.contains('active'))renderPlaylistDetail();if($('#page-artist').classList.contains('active'))renderArtistPage();if(snippetSession)renderSnippetTrack(false);toast(wasSaved?`«${track.title}» удалён из любимых`:`«${track.title}» добавлен в любимые`);}
 function setPlaylistTrackHidden(playlistId,trackId,hidden){const map=getHiddenTracks(),list=new Set(map[playlistId]||[]),wasCurrentSnippet=snippetSession?.playlistId===playlistId&&snippetSession.tracks?.[snippetIndex]===trackId;if(hidden)list.add(trackId);else list.delete(trackId);map[playlistId]=[...list];localStorage.setItem(hiddenTracksKey,JSON.stringify(map));scheduleCloudSave();if(queuePlaylistId===playlistId){queue=queue.filter(id=>!isTrackHidden(playlistId,id));if(activeTrackId===trackId&&hidden&&!snippetSession)skip(1);}if($('#page-playlist').classList.contains('active')&&openPlaylistId===playlistId)renderPlaylistDetail();if(hidden&&wasCurrentSnippet){const remaining=(playlistById(playlistId)?.trackIds||[]).map(trackById).filter(t=>t&&!isTrackHidden(playlistId,t.id));snippetIndex=Math.min(snippetIndex,Math.max(0,remaining.length-1));moveSnippet(0);}}
 function toggleArtistFollow(name){if(typeof window.requireStevsAuth==='function'&&!window.requireStevsAuth({artist:name,action:'follow'}))return;const followed=followedArtists(),wasFollowing=followed.has(name);wasFollowing?followed.delete(name):followed.add(name);localStorage.setItem(followedArtistsKey,JSON.stringify([...followed]));if(wasFollowing)markSyncDeleted('artists',name);else clearSyncDeleted('artists',name);scheduleCloudSave();renderPlaylistNav();renderQuick();renderQuickAccess();if($('#page-artist').classList.contains('active'))renderArtistPage();if($('#page-album').classList.contains('active'))renderAlbumDetail();if(snippetSession)renderSnippetTrack(false);toast(wasFollowing?'Удалено из медиатеки':'Добавлено в медиатеку');}
 function rightsLabel(track){if(track.rightsType==='protected')return '© АВТОРСКИЕ ПРАВА';if(track.rightsType==='cc0')return 'CC0 · СВОБОДНАЯ';if(track.rightsType==='ccby')return 'CC BY · УКАЗАТЬ АВТОРА';return 'СТАТУС ПРАВ НЕ УКАЗАН';}
@@ -3096,6 +3664,14 @@ function showUpdates(tab='platform'){
   $$('[data-update-tab]').forEach(b=>b.classList.toggle('selected',b.dataset.updateTab===tab));
   content.innerHTML=tab==='platform'
     ? `<article class="update-card update-card-featured">
+        <span>ВЕРСИЯ 1.8.0 · МИРОВОЙ КАТАЛОГ И LIQUID GLASS</span>
+        <b>StevsMedia v1.8.0 — Глобальный музыкальный агрегатор (100M+ треков) и Liquid Glass Menu Bar</b>
+        <p>• <b>Мировой музыкальный агрегатор</b>: подключён глобальный каталог (100M+ треков, любые исполнители, полные альбомы и мировые чарты) с быстрым студийным потоковым воспроизведением полной длины на macOS, Windows, сайте, iPhone, iPad и Android.<br>
+        • <b>Страницы любых исполнителей и альбомов</b>: нажимай на любого мирового артиста в поиске или чартах — открываются популярные треки, дискография, похожие исполнители и полные треклисты альбомов.<br>
+        • <b>Apple Liquid Glass в Menu Bar macOS</b>: мини-плеер в строке меню стал полностью прозрачным матовым стеклом с адаптацией под тёмную и светлую темы macOS, без лишней картинки на фоне.<br>
+        • <b>Telegram-бот</b>: точный подбор студийного аудио (- Topic / Official Audio) без разговоров и подкастов, поддержка ссылок Spotify / YouTube / SoundCloud / Apple Music.</p>
+      </article>
+      <article class="update-card">
         <span>ВЕРСИЯ 1.7.1 · НОВОЕ ЛОГО SM И ПЛЕЙЛИСТЫ</span>
         <b>StevsMedia v1.7.1 — Адаптивное лого (тёмная/светлая тема) и плейлисты как в Spotify</b>
         <p>• <b>Telegram-медиатека</b>: загрузки, избранное, недавние треки и плейлисты отображаются карточками с названием, артистом и обложкой; плейлисты можно переименовать, удалить и отправить в чат.<br>
@@ -3124,17 +3700,17 @@ function showUpdates(tab='platform'){
         <b>Каталог BONES (150 треков), Эквалайзер и Веб-платформа</b>
         <p>Добавлен полный каталог BONES (150 треков и 63 альбома), 6-полосный Web Audio эквалайзер, универсальные Фрагменты, мини-плеер в Menu Bar macOS и браузерный сайт.</p>
       </article>`
-    : `<article class="update-card"><span>НОВЫЕ РЕЛИЗЫ · v1.7.1</span><b>${trackCountLabel(allTracks().length)} в каталоге</b><p>Полные каталоги BONES (150 треков, 63 альбома) и QMIIR (191 трек, 37 релизов), подтверждённые профили 6 исполнителей (BONES, QMIIR, Xavier Wulf, Chris Travis, Brevin Kim, eliozie), а также «Открытия недели» на 30 треков без повторов.</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;"><button class="soft-button" id="updatesOpenBones">Открыть BONES</button><button class="soft-button" id="updatesOpenQmiir">Открыть QMIIR</button><button class="soft-button" id="updatesOpenTracks">Все треки</button></div></article>`;
+    : `<article class="update-card"><span>НОВЫЕ РЕЛИЗЫ · v1.8.0</span><b>Мировой каталог (100M+ треков) и ${trackCountLabel(allTracks().length)} локально</b><p>Теперь в поиске и мировых чартах доступна любая музыка планеты с полным студийным воспроизведением, страницами артистов и альбомов, а также локальные каталоги BONES, QMIIR и персональные подборки.</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;"><button class="soft-button" id="updatesOpenBones">Открыть BONES</button><button class="soft-button" id="updatesOpenQmiir">Открыть QMIIR</button><button class="soft-button" id="updatesOpenTracks">Все треки</button></div></article>`;
   if(!dialog.open)dialog.showModal();
   if(tab==='releases'){
     $('#updatesOpenTracks')?.addEventListener('click',()=>{dialog.close();setPage('new');});
     $('#updatesOpenBones')?.addEventListener('click',()=>{dialog.close();openArtist('BONES');});
     $('#updatesOpenQmiir')?.addEventListener('click',()=>{dialog.close();openArtist('QMIIR');});
   }
-  localStorage.setItem('stevsmedia-updates-read-v1.7.1','true');
+  localStorage.setItem('stevsmedia-updates-read-v1.8.0','true');
   $('#updatesUnread').hidden=true;
 }
-$('#updatesButton').onclick=()=>showUpdates('platform');$('#friendsButton').onclick=()=>{if(typeof window.openFriendsModal==='function')window.openFriendsModal();else $('#friendsDialog').showModal();};$$('[data-update-tab]').forEach(b=>b.onclick=()=>showUpdates(b.dataset.updateTab));$$('[data-close-dialog]').forEach(b=>b.onclick=()=>$('#'+b.dataset.closeDialog).close());if($('#inviteFriends'))$('#inviteFriends').onclick=async()=>{try{await navigator.clipboard.writeText(location.href);toast('Ссылка на StevsMedia скопирована.');}catch{toast('Скопируй адрес StevsMedia из адресной строки.');}};if(localStorage.getItem('stevsmedia-updates-read-v1.7.1'))$('#updatesUnread').hidden=true;
+$('#updatesButton').onclick=()=>showUpdates('platform');$('#friendsButton').onclick=()=>{if(typeof window.openFriendsModal==='function')window.openFriendsModal();else $('#friendsDialog').showModal();};$$('[data-update-tab]').forEach(b=>b.onclick=()=>showUpdates(b.dataset.updateTab));$$('[data-close-dialog]').forEach(b=>b.onclick=()=>$('#'+b.dataset.closeDialog).close());if($('#inviteFriends'))$('#inviteFriends').onclick=async()=>{try{await navigator.clipboard.writeText(location.href);toast('Ссылка на StevsMedia скопирована.');}catch{toast('Скопируй адрес StevsMedia из адресной строки.');}};if(localStorage.getItem('stevsmedia-updates-read-v1.8.0'))$('#updatesUnread').hidden=true;
 (function syncSystemAppleTouchIcon(){try{const mq=window.matchMedia?.('(prefers-color-scheme: light)');const apply=()=>{const el=document.getElementById('smAppleTouchIcon');if(el)el.setAttribute('href',mq?.matches?'./assets/apple-touch-icon-light.png':'./assets/apple-touch-icon.png');};apply();mq?.addEventListener?.('change',apply);}catch{}})();
 $$('[data-home-filter]').forEach(button=>button.onclick=()=>applyHomeFilter(button.dataset.homeFilter));$$('.carousel-arrow').forEach(button=>button.onclick=()=>{const track=$(`#${button.dataset.carousel}`);if(track)track.scrollBy({left:(button.classList.contains('prev')?-1:1)*Math.max(260,track.clientWidth*.78),behavior:'smooth'});});
 function drawAudioVisualizer(){const canvas=$('#audioVisualizer');if(!canvas)return;cancelAnimationFrame(visualizerFrame);if(document.body.classList.contains('sm-v2')||!canvas.clientWidth||!canvas.clientHeight)return;const ctx=canvas.getContext('2d');if(!ctx)return;const bars=32,gap=3;let values=new Uint8Array(analyser?.frequencyBinCount||bars);const draw=()=>{if(!canvas.isConnected||document.hidden||!canvas.clientWidth||!canvas.clientHeight){visualizerFrame=0;return;}if(analyser&&values.length!==analyser.frequencyBinCount)values=new Uint8Array(analyser.frequencyBinCount);const ratio=Math.min(window.devicePixelRatio||1,2),width=canvas.clientWidth,height=canvas.clientHeight;if(canvas.width!==Math.round(width*ratio)||canvas.height!==Math.round(height*ratio)){canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);}ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,width,height);const barWidth=Math.max(2,(width-gap*(bars-1))/bars);if(analyser&&audioContext?.state==='running'&&!audio.paused)analyser.getByteFrequencyData(values);const color=document.documentElement.style.getPropertyValue('--accent').trim()||'#d7d9de';ctx.fillStyle=color;for(let i=0;i<bars;i++){const level=analyser&&!audio.paused?values[Math.floor(i*values.length/bars)]/255:0.08;const barHeight=Math.max(2,level*(height-2));ctx.globalAlpha=analyser&&!audio.paused?0.9:0.28;ctx.fillRect(i*(barWidth+gap),height-barHeight,barWidth,barHeight);}ctx.globalAlpha=1;if(!audio.paused)visualizerFrame=requestAnimationFrame(draw);else visualizerFrame=0;};draw();}
@@ -3166,7 +3742,7 @@ function recordPlayLogEvent(track){
   try{localStorage.setItem(playLogPrefix+userKey,JSON.stringify(list.slice(-2500)));}catch{}
 }
 window.stevsPlayLogApi={getLog:getPlayLog,getUserKey:getWeeklyUserKey};
-function setCurrentTrack(t){activeTrackId=t.id;localStorage.setItem('stevsmedia-current-track-v1',t.id);if(!window.stevsPrefs?.privateSession){const recent=(()=>{try{return JSON.parse(localStorage.getItem('stevsmedia-recently-played-v1')||'[]');}catch{return [];}})();localStorage.setItem('stevsmedia-recently-played-v1',JSON.stringify([t.id,...recent.filter(id=>id!==t.id)].slice(0,30)));recordPlayLogEvent(t);}updateAmbientBackdrop(t);$$('.track-row').forEach(r=>{const current=r.querySelector('[data-play-track]')?.dataset.playTrack===t.id;r.classList.toggle('is-playing',current);r.classList.remove('is-audio-playing');});renderHomeRails();$('#playerTitle').textContent=t.title;$('#playerArtist').innerHTML=artistLinksHtml(t.artist||'Локальный файл');$('#playerArtist').title=t.artist||'Локальный файл';syncPlayerFavoriteBtn(state.favorites.includes(t.id));$('#playerCover').innerHTML=t.cover?'':`<span>${art[(t.art||0)%art.length][2]}</span>`;$('#playerCover').style.background=t.cover?`center / cover no-repeat url("${t.cover}")`:`linear-gradient(145deg,${art[(t.art||0)%art.length][0]},#16181c)`;renderNowPlaying(t);updateMediaSession(t);window.dispatchEvent(new CustomEvent('stevsmedia:track-changed',{detail:{track:t}}));}
+function setCurrentTrack(t){if(t?.isGlobal)persistGlobalTrack(t);activeTrackId=t.id;localStorage.setItem('stevsmedia-current-track-v1',t.id);if(!window.stevsPrefs?.privateSession){const recent=(()=>{try{return JSON.parse(localStorage.getItem('stevsmedia-recently-played-v1')||'[]');}catch{return [];}})();localStorage.setItem('stevsmedia-recently-played-v1',JSON.stringify([t.id,...recent.filter(id=>id!==t.id)].slice(0,30)));recordPlayLogEvent(t);}updateAmbientBackdrop(t);$$('.track-row').forEach(r=>{const current=r.querySelector('[data-play-track]')?.dataset.playTrack===t.id;r.classList.toggle('is-playing',current);r.classList.remove('is-audio-playing');});renderHomeRails();$('#playerTitle').textContent=t.title;$('#playerArtist').innerHTML=artistLinksHtml(t.artist||'Локальный файл');$('#playerArtist').title=t.artist||'Локальный файл';syncPlayerFavoriteBtn(state.favorites.includes(t.id));$('#playerCover').innerHTML=t.cover?'':`<span>${art[(t.art||0)%art.length][2]}</span>`;$('#playerCover').style.background=t.cover?`center / cover no-repeat url("${t.cover}")`:`linear-gradient(145deg,${art[(t.art||0)%art.length][0]},#16181c)`;renderNowPlaying(t);updateMediaSession(t);window.dispatchEvent(new CustomEvent('stevsmedia:track-changed',{detail:{track:t}}));}
 function inferContextKey(options={}){
   if(options.contextKey)return options.contextKey;
   if(options.playlistId)return `playlist:${options.playlistId}`;
@@ -3191,7 +3767,7 @@ function inferQueueSourceLabel(sourceTracks=[],options={}){
   return 'Медиатека StevsMedia';
 }
 function playOrToggle(id,arr=allTracks()){const t=trackById(id);if(typeof window.requireStevsAuth==='function'&&!window.requireStevsAuth({track:t,action:'play'}))return;if(!isAppOnline()&&!isTrackAvailableOffline(t)){toast(`Нет интернета. Скачай «${t?.title||'трек'}» заранее для офлайн-прослушивания.`);return;}if(window.playbackSyncService?.isRemoteControlling?.()&&activeTrackId===id){window.playbackSyncService.sendRemoteCommand('toggle');return;}if(activeTrackId===id&&audio.src&&!window.playbackSyncService?.isRemoteControlling?.()){if(audio.paused)audio.play().catch(()=>{});else audio.pause();return;}playTrack(id,arr);}
-function playTrack(id,arr=allTracks(),preserveQueue=false,options={}){const source=options.playlistId?arr.filter(track=>!isTrackHidden(options.playlistId,track.id)):arr,t=source.find(x=>x.id===id)||trackById(id);if(!t)return;if(t.explicit){try{const pf=JSON.parse(localStorage.getItem('stevsmedia-app-prefs-v1')||'{}');if(pf.explicit===false){toast('Трек скрыт настройкой «Контент для взрослых (Explicit)»');return;}}catch{}}if(!options._fromConnect&&typeof window.requireStevsAuth==='function'&&!window.requireStevsAuth({track:t,action:'play'}))return;if(!options._fromConnect&&!isAppOnline()&&!isTrackAvailableOffline(t)){audio.pause();syncMainPlayBtn(false);toast(`Нет интернета. Скачай «${t.title}» заранее, чтобы слушать без сети.`);return;}if(!t.objectUrl&&!t.src){toast('Чтобы проиграть файл после перезапуска, добавь его снова с устройства.');return;}if(!options._fromConnect){window.playbackSyncService?.claimLocalPlayback?.();}const myToken=++playbackToken;const chA=$('#audioPlayer'),chB=$('#audioPlayerB');if(chA&&chA!==audio){chA.pause();}if(chB&&chB!==audio){chB.pause();}audio.pause();if(!preserveQueue){queue=source.map(x=>x.id);if(!queue.includes(id))queue.unshift(id);queueBase=[...queue];queuePlaylistId=options.playlistId||null;queueSourceLabel=inferQueueSourceLabel(source,options);activeContextKey=inferContextKey(options);manualQueueIds=[];if(shuffleMode===2){const recs=pickSmartTasteTracks(new Set(queue),t,Math.max(8,Math.min(18,Math.ceil(queue.length*0.6))));queue=[id,...[...queue.filter(trackId=>trackId!==id),...recs].sort(()=>Math.random()-.5)];queueIndex=0;}else if(shuffleMode===1){queue=[id,...queue.filter(trackId=>trackId!==id).sort(()=>Math.random()-.5)];queueIndex=0;}else queueIndex=queue.indexOf(id);}else{queueIndex=queue.indexOf(id);const mIdx=manualQueueIds.indexOf(id);if(mIdx>=0)manualQueueIds.splice(mIdx,1);}incrementArtistListeners(t.artist);setCurrentTrack(t);if($('#page-artist').classList.contains('active')&&openArtistName&&String(t.artist||'').split(/,\s*/).includes(openArtistName))renderArtistPage();const rate=applyTrackRate(audio,t);if(Number.isFinite(options.startAt)){const seekWhenReady=()=>{if(myToken!==playbackToken)return;applyTrackRate(audio,t);try{const rawTarget=options.startAt*rate;audio.currentTime=Math.max(0,Math.min(rawTarget,Math.max(0,(audio.duration||rawTarget)-.15)));}catch{}options.onReady?.();};audio.addEventListener('loadedmetadata',seekWhenReady,{once:true});}audio.src=t.objectUrl||new URL(t.src,document.baseURI).href;audio.load();applyTrackRate(audio,t);if(options.autoplay===false){audio.pause();syncMainPlayBtn(false);if(!options._fromConnect)window.syncPlaybackState?.(true);return;}audio.play().then(()=>{if(myToken!==playbackToken)return;applyTrackRate(audio,t);syncMainPlayBtn(true);if(!options._fromConnect)window.syncPlaybackState?.(true);}).catch(error=>{if(myToken!==playbackToken||error?.name==='AbortError')return;console.error('Audio playback failed:',t.id,audio.currentSrc,error);if(snippetSession&&options.playlistId===snippetSession.playlistId)syncSnippetPlayIcon();toast(error?.name==='NotAllowedError'?'Нажми «Play» ещё раз, чтобы разрешить звук здесь.':!isAppOnline()?'Нет интернета. Скачай трек заранее для прослушивания офлайн.':'Не удалось загрузить аудио «'+t.title+'». Проверь доступ к файлу.');});}
+function playTrack(id,arr=allTracks(),preserveQueue=false,options={}){const source=options.playlistId?arr.filter(track=>!isTrackHidden(options.playlistId,track.id)):arr,t=source.find(x=>x.id===id)||trackById(id);if(!t)return;if(t.explicit){try{const pf=JSON.parse(localStorage.getItem('stevsmedia-app-prefs-v1')||'{}');if(pf.explicit===false){toast('Трек скрыт настройкой «Контент для взрослых (Explicit)»');return;}}catch{}}if(!options._fromConnect&&typeof window.requireStevsAuth==='function'&&!window.requireStevsAuth({track:t,action:'play'}))return;if(!options._fromConnect&&!isAppOnline()&&!isTrackAvailableOffline(t)){audio.pause();syncMainPlayBtn(false);toast(`Нет интернета. Скачай «${t.title}» заранее, чтобы слушать без сети.`);return;}if(!t.objectUrl&&!t.src){toast('Чтобы проиграть файл после перезапуска, добавь его снова с устройства.');return;}if(!options._fromConnect){window.playbackSyncService?.claimLocalPlayback?.();}const myToken=++playbackToken;const chA=$('#audioPlayer'),chB=$('#audioPlayerB');if(chA&&chA!==audio){chA.pause();}if(chB&&chB!==audio){chB.pause();}audio.pause();if(!preserveQueue){queue=source.map(x=>x.id);if(!queue.includes(id))queue.unshift(id);queueBase=[...queue];queuePlaylistId=options.playlistId||null;queueSourceLabel=inferQueueSourceLabel(source,options);activeContextKey=inferContextKey(options);manualQueueIds=[];if(shuffleMode===2){const recs=pickSmartTasteTracks(new Set(queue),t,Math.max(8,Math.min(18,Math.ceil(queue.length*0.6))));queue=[id,...[...queue.filter(trackId=>trackId!==id),...recs].sort(()=>Math.random()-.5)];queueIndex=0;}else if(shuffleMode===1){queue=[id,...queue.filter(trackId=>trackId!==id).sort(()=>Math.random()-.5)];queueIndex=0;}else queueIndex=queue.indexOf(id);}else{queueIndex=queue.indexOf(id);const mIdx=manualQueueIds.indexOf(id);if(mIdx>=0)manualQueueIds.splice(mIdx,1);}incrementArtistListeners(t.artist);setCurrentTrack(t);if($('#page-artist').classList.contains('active')&&openArtistName&&String(t.artist||'').split(/,\s*/).includes(openArtistName))renderArtistPage();const rate=applyTrackRate(audio,t);if(Number.isFinite(options.startAt)){const seekWhenReady=()=>{if(myToken!==playbackToken)return;applyTrackRate(audio,t);try{const rawTarget=options.startAt*rate;audio.currentTime=Math.max(0,Math.min(rawTarget,Math.max(0,(audio.duration||rawTarget)-.15)));}catch{}options.onReady?.();};audio.addEventListener('loadedmetadata',seekWhenReady,{once:true});}audio.src=t.objectUrl||new URL(t.src,document.baseURI).href;audio.load();applyTrackRate(audio,t);if(t.isGlobal){const nextId=queue[queueIndex+1];const nextTr=nextId?trackById(nextId):null;if(nextTr?.isGlobal)prefetchGlobalTrack(nextTr);}let slowLoadHint=null;if(t.isGlobal&&options.autoplay!==false){slowLoadHint=setTimeout(()=>{if(myToken===playbackToken&&audio.readyState<2)toast(`Загружаем студийный трек «${t.title}»…`);},700);const clearHint=()=>{if(slowLoadHint){clearTimeout(slowLoadHint);slowLoadHint=null;}};audio.addEventListener('canplay',clearHint,{once:true});audio.addEventListener('error',clearHint,{once:true});}if(options.autoplay===false){audio.pause();syncMainPlayBtn(false);if(!options._fromConnect)window.syncPlaybackState?.(true);return;}audio.play().then(()=>{if(slowLoadHint){clearTimeout(slowLoadHint);slowLoadHint=null;}if(myToken!==playbackToken)return;applyTrackRate(audio,t);syncMainPlayBtn(true);if(!options._fromConnect)window.syncPlaybackState?.(true);}).catch(error=>{if(slowLoadHint){clearTimeout(slowLoadHint);slowLoadHint=null;}if(myToken!==playbackToken||error?.name==='AbortError')return;console.error('Audio playback failed:',t.id,audio.currentSrc,error);if(snippetSession&&options.playlistId===snippetSession.playlistId)syncSnippetPlayIcon();toast(error?.name==='NotAllowedError'?'Нажми «Play» ещё раз, чтобы разрешить звук здесь.':!isAppOnline()?'Нет интернета. Скачай трек заранее для прослушивания офлайн.':'Не удалось загрузить аудио «'+t.title+'». Проверь доступ к файлу.');});}
 function row(t,i,options={}){
  const saved=state.favorites.includes(t.id),playing=activeTrackId===t.id,live=playing&&!audio.paused,offline=offlineTrackIds.has(t.id),offlineReady=isTrackAvailableOffline(t),busy=offlineBusyIds.has(t.id),playlistId=options.playlistId||'',hidden=playlistId&&isTrackHidden(playlistId,t.id);
  const palette=art[(t.art||0)%art.length]||art[0],thumbStyle=t.cover?`background-image:url('${esc(t.cover)}')`:`background:radial-gradient(circle at 68% 25%,${palette[1]}aa,transparent 45%),linear-gradient(145deg,${palette[0]},#141519)`;
@@ -3346,7 +3922,7 @@ function getVisibleFavoriteTracks(){let tracks=state.favorites.map(trackById).fi
 function syncFavoritesButton(){syncAllContextPlayButtons();}
 function renderLibrary(){renderQuickAccess();const box=$('#libraryContent'),empty=$('#libraryEmpty'),favoriteTracks=state.favorites.map(trackById).filter(Boolean);renderLibraryTags(favoriteTracks);const list=getVisibleFavoriteTracks();$('#favoriteCount').textContent=trackCountLabel(favoriteTracks.length);$('#libraryTrackSortLabel').textContent=({added:'Недавно добавленные',alpha:'По названию',creator:'По исполнителю',duration:'По длительности'})[favoriteSort];box.dataset.view=favoriteView;$$('[data-track-sort]').forEach(b=>b.classList.toggle('selected',b.dataset.trackSort===favoriteSort));$$('[data-track-view]').forEach(b=>b.classList.toggle('selected',b.dataset.trackView===favoriteView));empty.classList.toggle('hidden',list.length>0);if(!list.length){const title=$('#libraryEmpty h2'),copy=$('#libraryEmpty p');title.textContent=activeLibraryStyle==='all'?'Любимые треки появятся здесь':'В этой категории пока нет любимых треков';copy.textContent=activeLibraryStyle==='all'?'Нажми на «＋» рядом с треком, чтобы сохранить его сюда.':'Попробуй другой жанр или настроение — покажем только сохранённые треки.';}box.innerHTML=list.length?list.map((t,i)=>row(t,i,{favoriteButton:true})).join(''):'';$$('#libraryContent [data-play-track]').forEach(b=>b.onclick=()=>playOrToggle(b.dataset.playTrack,list));$$('#libraryContent [data-add-track]').forEach(b=>b.onclick=()=>openAddTrackDialog(b.dataset.addTrack));$$('#libraryContent [data-toggle-favorite]').forEach(b=>b.onclick=()=>toggleFavoriteTrack(b.dataset.toggleFavorite));$$('#libraryContent [data-download-track]').forEach(b=>b.onclick=()=>downloadTrack(b.dataset.downloadTrack));$$('#libraryContent [data-rights-track]').forEach(b=>b.onclick=()=>openRightsForTrack(b.dataset.rightsTrack));syncFavoritesButton();syncCollectionOfflineBtn($('#downloadFavorites'),list);}
 function openAddTrackDialog(id){
- const track=trackById(id);if(!track){toast('Не удалось найти этот трек в медиатеке.');return;}trackToAdd=id;
+ const track=trackById(id);if(!track){toast('Не удалось найти этот трек в медиатеке.');return;}if(track.isGlobal)persistGlobalTrack(track);trackToAdd=id;
  const playlists=state.playlists.filter(playlist=>playlist&&typeof playlist.id==='string');
  if(!playlists.length){toast('Создай плейлист — выбранный трек добавится в него автоматически.');$('#playlistDialog').showModal();$('#playlistName').focus();return;}
  const select=$('#playlistSelect'),confirm=$('#confirmAddTrack'),hint=$('#addTrackHint'),create=$('#addPlaylistFromTrack');
@@ -4324,12 +4900,12 @@ function resolveArtistSearchCover(name){
   return sample?.cover||'';
 }
 function buildSearchRowHtml(item,{removable=false}={}){
-  const isArtist=item.type==='artist';
+  const isArtist=item.type==='artist'||item.type==='global-artist';
   const coverUrl=item.cover||(isArtist?resolveArtistSearchCover(item.title):'');
   const artHtml=coverUrl
     ? `<span class="search-pop-art ${isArtist?'is-circle':''}" style="background-image:url('${esc(coverUrl)}')"></span>`
     : `<span class="search-pop-art ${isArtist?'is-circle':''} is-fallback">${esc((item.title||'♫').slice(0,1).toUpperCase())}</span>`;
-  const verifiedBadge=isArtist&&findArtistProfile(item.title)?.verified?verifiedSealSvg:'';
+  const verifiedBadge=isArtist&&(item.type==='global-artist'||findArtistProfile(item.title)?.verified)?verifiedSealSvg:'';
   const expBadge=item.explicit?'<span class="explicit-pill">E</span>':'';
   const durHtml=item.duration?`<span class="search-pop-dur">${formatTime(item.duration)}</span>`:'';
   const remBtn=removable?`<button type="button" class="search-pop-remove" data-sp-remove="${esc(item.key)}" title="Удалить из истории" aria-label="Удалить из истории">×</button>`:'';
@@ -4345,15 +4921,19 @@ function buildSearchRowHtml(item,{removable=false}={}){
     ${remBtn}
   </div>`;
 }
-function renderSearchPopover(q=''){
+function renderSearchPopover(q='',globalData=null,globalLoading=false){
   const pop=$('#searchPopover');if(!pop)return;
   const clearBtn=$('#globalSearchClear');
   if(clearBtn)clearBtn.hidden=!String(q||'').length;
-  const term=String(q||'').trim().toLocaleLowerCase('ru');
+  const rawQ=String(q||'').trim();
+  const term=rawQ.toLocaleLowerCase('ru');
   const aliases={'бразильский фонк':'brazilian phonk','бразильский фанк':'brazilian funk','монтежем':'montagem','замедленный':'slowed','ускоренный':'sped up','бонес':'bones','боунс':'bones'};
   const needle=aliases[term]||term;
 
   if(!needle){
+    clearTimeout(_globalSearchDebounce);
+    _globalSearchSeq++;
+    _globalSearchLastResult=null;
     const hist=getSearchHistory();
     if(hist.length){
       pop.hidden=false;
@@ -4406,7 +4986,7 @@ function renderSearchPopover(q=''){
       return {key:`playlist:${p.id}`,type:'playlist',id:p.id,title:p.name,subtitle:`Плейлист · ${trackCountLabel((p.trackIds||[]).length)}`,cover:firstCover};
     });
 
-  const topTracks=trackMatches.slice(0,6).map(t=>({
+  const topTracks=trackMatches.slice(0,5).map(t=>({
     key:`track:${t.id}`,
     type:'track',
     id:t.id,
@@ -4417,32 +4997,115 @@ function renderSearchPopover(q=''){
     duration:t.duration
   }));
 
-  if(!matchedArtists.length&&!topTracks.length&&!matchedAlbums.length&&!matchedPlaylists.length){
-    pop.innerHTML=`<div class="search-pop-empty">По запросу «<b>${esc(q)}</b>» ничего не найдено</div>`;
+  // Trigger debounced Global Aggregator search (100M+ tracks) on fresh user queries
+  const activeGlobal=globalData||(_globalSearchLastResult?.query?.toLowerCase()===rawQ.toLowerCase()?_globalSearchLastResult:null);
+  let showLoading=globalLoading;
+  if(!globalData&&!activeGlobal&&rawQ.length>=2&&isAppOnline()){
+    showLoading=true;
+    clearTimeout(_globalSearchDebounce);
+    const seq=++_globalSearchSeq;
+    _globalSearchDebounce=setTimeout(async()=>{
+      const res=await fetchGlobalSearch(rawQ,10);
+      if(seq!==_globalSearchSeq)return;
+      if(String($('#globalSearch')?.value||'').trim().toLowerCase()!==rawQ.toLowerCase())return;
+      _globalSearchLastResult=res||{query:rawQ,artists:[],tracks:[],albums:[]};
+      renderSearchPopover(rawQ,_globalSearchLastResult,false);
+    },260);
+  }
+
+  // Merge deduplicated Global Artists, Tracks & Albums
+  const localArtistSet=new Set(matchedArtists.map(a=>a.title.toLowerCase()));
+  const globalArtists=(activeGlobal?.artists||[])
+    .filter(a=>a?.name&&!localArtistSet.has(a.name.toLowerCase()))
+    .slice(0,4)
+    .map(a=>({
+      key:`gartist:${a.id}`,
+      type:'global-artist',
+      id:`${a.id}::${a.name}`,
+      title:a.name,
+      subtitle:a.fans?`Исполнитель · ${formattedMetric(a.fans)} фанатов`:'Исполнитель · Мировой каталог',
+      cover:a.avatar||''
+    }));
+
+  const localTrackSig=new Set(topTracks.map(t=>`${t.title.toLowerCase()}::${t.subtitle.toLowerCase()}`));
+  const globalTrackObjs=(activeGlobal?.tracks||[])
+    .filter(t=>t&&t.id&&!localTrackSig.has(`${t.title.toLowerCase()}::трек · ${(t.artist||'').toLowerCase()}`))
+    .slice(0,8);
+  const globalTracks=globalTrackObjs.map(t=>({
+    key:`track:${t.id}`,
+    type:'track',
+    id:t.id,
+    title:t.title,
+    subtitle:`Трек · ${t.artist}`,
+    cover:t.cover||'',
+    explicit:Boolean(t.explicit),
+    duration:t.duration
+  }));
+
+  const globalAlbums=(activeGlobal?.albums||[])
+    .slice(0,4)
+    .map(al=>({
+      key:`galbum:${al.id}`,
+      type:al.isItunesOnly?'track':'global-album',
+      id:al.isItunesOnly?(al.seedTrackId||''):al.id,
+      title:al.title,
+      subtitle:`${al.year?`${al.year} · `:''}${al.recordType==='single'?'Сингл':al.recordType==='ep'?'EP':'Альбом'} · ${al.artist}`,
+      cover:al.cover||''
+    }))
+    .filter(x=>x.id);
+
+  const combinedArtists=[...matchedArtists,...globalArtists];
+  const combinedTracks=[...topTracks,...globalTracks];
+  const combinedAlbums=[...matchedPlaylists,...matchedAlbums,...globalAlbums];
+  const combinedTrackPool=[...trackMatches,...globalTrackObjs];
+
+  if(!combinedArtists.length&&!combinedTracks.length&&!combinedAlbums.length){
+    if(showLoading){
+      pop.innerHTML=`<div class="search-pop-loading"><span class="search-pop-spinner"></span><span>Ищем «<b>${esc(rawQ)}</b>» в мировом каталоге…</span></div>`;
+    }else{
+      pop.innerHTML=`<div class="search-pop-empty">По запросу «<b>${esc(rawQ)}</b>» ничего не найдено</div>`;
+    }
     return;
   }
 
   const sections=[];
-  if(matchedArtists.length){
-    sections.push(`<div class="search-pop-section"><div class="search-pop-head"><span>Исполнители</span></div><div class="search-pop-list">${matchedArtists.map(x=>buildSearchRowHtml(x)).join('')}</div></div>`);
+  if(combinedArtists.length){
+    sections.push(`<div class="search-pop-section"><div class="search-pop-head"><span>Исполнители</span>${globalArtists.length?'<span class="search-pop-global-pill">100M+ каталог</span>':''}</div><div class="search-pop-list">${combinedArtists.map(x=>buildSearchRowHtml(x)).join('')}</div></div>`);
   }
-  if(topTracks.length){
-    sections.push(`<div class="search-pop-section"><div class="search-pop-head"><span>Треки</span></div><div class="search-pop-list">${topTracks.map(x=>buildSearchRowHtml(x)).join('')}</div></div>`);
+  if(combinedTracks.length){
+    sections.push(`<div class="search-pop-section"><div class="search-pop-head"><span>Треки</span>${globalTracks.length?'<span class="search-pop-global-pill">Полные треки</span>':''}</div><div class="search-pop-list">${combinedTracks.map(x=>buildSearchRowHtml(x)).join('')}</div></div>`);
   }
-  if(matchedAlbums.length||matchedPlaylists.length){
-    sections.push(`<div class="search-pop-section"><div class="search-pop-head"><span>Альбомы и плейлисты</span></div><div class="search-pop-list">${[...matchedPlaylists,...matchedAlbums].map(x=>buildSearchRowHtml(x)).join('')}</div></div>`);
+  if(combinedAlbums.length){
+    sections.push(`<div class="search-pop-section"><div class="search-pop-head"><span>Альбомы и плейлисты</span></div><div class="search-pop-list">${combinedAlbums.map(x=>buildSearchRowHtml(x)).join('')}</div></div>`);
+  }
+  if(showLoading){
+    sections.push(`<div class="search-pop-loading"><span class="search-pop-spinner"></span><span>Ищем ещё в мировом каталоге…</span></div>`);
   }
   pop.innerHTML=sections.join('');
-  wireSearchPopoverEvents(pop,trackMatches);
+  wireSearchPopoverEvents(pop,combinedTrackPool);
 }
 function activateSearchResult(type,id,trackMatches=[]){
   if(type==='artist'){
     recordSearchHistoryItem({key:`artist:${id}`,type:'artist',id,title:id,subtitle:'Исполнитель',cover:resolveArtistSearchCover(id)});
     closeSearchPopover();
     openArtist(id);
+  }else if(type==='global-artist'){
+    const sep=String(id||'').indexOf('::');
+    const gid=sep>=0?id.slice(0,sep):'';
+    const gname=sep>=0?id.slice(sep+2):id;
+    const hit=_globalSearchLastResult?.artists?.find(a=>String(a.id)===gid);
+    recordSearchHistoryItem({key:`gartist:${gid||gname}`,type:'global-artist',id,title:gname,subtitle:'Исполнитель',cover:hit?.avatar||''});
+    closeSearchPopover();
+    openArtist(gname,{globalArtistId:gid});
+  }else if(type==='global-album'){
+    const hit=_globalSearchLastResult?.albums?.find(a=>String(a.id)===String(id));
+    recordSearchHistoryItem({key:`galbum:${id}`,type:'global-album',id:String(id),title:hit?.title||'Альбом',subtitle:`${hit?.year?`${hit.year} · `:''}Альбом · ${hit?.artist||''}`,cover:hit?.cover||''});
+    closeSearchPopover();
+    openGlobalAlbum(id);
   }else if(type==='track'){
     const t=trackById(id);
     if(t){
+      if(t.isGlobal)persistGlobalTrack(t);
       recordSearchHistoryItem({key:`track:${t.id}`,type:'track',id:t.id,title:t.title,subtitle:`Трек · ${t.artist||'StevsMedia'}`,cover:t.cover||'',explicit:Boolean(t.explicit),duration:t.duration});
       closeSearchPopover();
       playOrToggle(t.id,trackMatches.length?trackMatches:allTracks());

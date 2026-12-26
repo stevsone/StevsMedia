@@ -42,7 +42,7 @@ const DESKTOP_CSP = [
   "img-src 'self' data: blob: http://127.0.0.1:4380 https:",
   "media-src 'self' blob: data: http://127.0.0.1:4380 https:",
   "font-src 'self' data:",
-  "connect-src 'self' http://127.0.0.1:4380 http://127.0.0.1:4389 https://jscitftgeeghztswzbfg.supabase.co wss://jscitftgeeghztswzbfg.supabase.co https://api.github.com https://raw.githubusercontent.com https://*.serveousercontent.com https://*.trycloudflare.com https://*.pinggy-free.link https://*.pinggy.net https://*.pinggy.link https://*.onrender.com https://*.koyeb.app https://*.fly.dev",
+  "connect-src 'self' http://127.0.0.1:4380 http://127.0.0.1:4389 https://jscitftgeeghztswzbfg.supabase.co wss://jscitftgeeghztswzbfg.supabase.co https://itunes.apple.com https://api.github.com https://raw.githubusercontent.com https://*.serveousercontent.com https://*.trycloudflare.com https://*.pinggy-free.link https://*.pinggy.net https://*.pinggy.link https://*.onrender.com https://*.koyeb.app https://*.fly.dev",
   "object-src 'none'",
   "base-uri 'self'",
   "frame-ancestors 'none'",
@@ -446,7 +446,8 @@ function createTrayPopover() {
     transparent: true,
     backgroundColor: '#00000000',
     hasShadow: true,
-    vibrancy: 'hud',
+    roundedCorners: true,
+    vibrancy: 'popover',
     visualEffectState: 'active',
     webPreferences: {
       preload: path.join(__dirname, 'menubar-preload.js'),

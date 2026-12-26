@@ -9190,6 +9190,115 @@ body.search-popover-open .topbar {
   color: #ffffff;
 }
 
+/* Global Music Aggregator UI (Search, Charts, Related Artists) */
+.search-pop-global-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.search-pop-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px 12px;
+  font-size: 12.5px;
+  color: rgba(208, 212, 222, 0.78);
+}
+
+.search-pop-spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  border-top-color: #ffffff;
+  animation: smSpin 0.72s linear infinite;
+}
+
+@keyframes smSpin {
+  to { transform: rotate(360deg); }
+}
+
+.global-chart-rank {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  background: rgba(8, 10, 14, 0.74);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  z-index: 2;
+}
+
+.home-media-cover {
+  position: relative;
+}
+
+.artist-related-section {
+  margin-top: 28px;
+}
+
+.artist-related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(146px, 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.global-loading-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 28px 22px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: rgba(226, 232, 240, 0.85);
+  font-size: 14px;
+}
+
+body.theme-light .search-pop-global-pill {
+  background: rgba(15, 23, 42, 0.06);
+  border-color: rgba(15, 23, 42, 0.12);
+  color: #334155;
+}
+
+body.theme-light .search-pop-loading {
+  color: #475569;
+}
+
+body.theme-light .search-pop-spinner {
+  border-color: rgba(15, 23, 42, 0.18);
+  border-top-color: #111827;
+}
+
+body.theme-light .global-loading-box {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.08);
+  color: #334155;
+}
+
 /* ============================================================================
  * SPOTIFY-STYLE LOGGED-OUT EXPERIENCE (AUTH GATE + GUEST PREVIEW BAR)
  * & REAL STEVSMEDIA CONNECT CROSS-DEVICE UI

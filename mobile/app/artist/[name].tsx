@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Image, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Image, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -21,6 +21,7 @@ function openArtistSocial(url: string) {
   Linking.openURL(url).catch(() => {});
 }
 import { useMusic } from '../../src/providers/MusicProvider';
+import { fetchGlobalArtist, GlobalArtistDetail } from '../../src/services/globalMusic';
 import {
   accentTextColor,
   albumCountLabel,
@@ -33,11 +34,14 @@ import {
 
 export default function ArtistDetailScreen() {
   const insets = useSafeAreaInsets();
-  const { name } = useLocalSearchParams<{ name: string }>();
+  const { name, gid } = useLocalSearchParams<{ name: string; gid?: string }>();
   const artistName = decodeURIComponent(String(name || '')).trim();
+  const globalArtistId = gid ? decodeURIComponent(String(gid)).trim() : '';
 
   const {
     allTracks,
+    registerGlobalTracks,
+    ecoApiUrl,
     current,
     playing,
     favorites,
@@ -63,28 +67,83 @@ export default function ArtistDetailScreen() {
   const [pickTrack, setPickTrack] = useState<MusicTrack | null>(null);
   const [verifiedModalOpen, setVerifiedModalOpen] = useState(false);
   const [aboutModalOpen, setAboutModalOpen] = useState(false);
+  const [globalDetail, setGlobalDetail] = useState<GlobalArtistDetail | null>(null);
+  const [globalLoading, setGlobalLoading] = useState(false);
 
   const profile = useMemo(() => getArtistProfile(artistName), [artistName]);
-  const avatar = useMemo(() => getArtistAvatar(artistName, allTracks), [artistName, allTracks]);
+  const localAvatar = useMemo(() => getArtistAvatar(artistName, allTracks), [artistName, allTracks]);
 
-  const artistTracks = useMemo(() => {
+  const localArtistTracks = useMemo(() => {
     const target = artistName.toLowerCase();
-    return allTracks.filter((t) =>
-      t.artist
-        .split(/,\s*/)
-        .map((a) => a.trim().toLowerCase())
-        .includes(target)
+    return allTracks.filter(
+      (t) =>
+        t.style !== 'Global Catalog' &&
+        t.artist
+          .split(/,\s*/)
+          .map((a) => a.trim().toLowerCase())
+          .includes(target)
     );
   }, [allTracks, artistName]);
 
-  const popularTracks = useMemo(
-    () => [...artistTracks].sort((a, b) => (b.plays ?? 0) - (a.plays ?? 0)),
-    [artistTracks]
+  const shouldLoadGlobal = Boolean(globalArtistId || (!profile && localArtistTracks.length === 0));
+
+  useEffect(() => {
+    if (!shouldLoadGlobal || !artistName) {
+      setGlobalDetail(null);
+      setGlobalLoading(false);
+      return;
+    }
+    let active = true;
+    setGlobalLoading(true);
+    void fetchGlobalArtist({ id: globalArtistId || undefined, name: artistName }, ecoApiUrl)
+      .then((res) => {
+        if (!active) return;
+        setGlobalDetail(res);
+        if (res?.topTracks?.length) registerGlobalTracks(res.topTracks);
+      })
+      .finally(() => {
+        if (active) setGlobalLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [shouldLoadGlobal, globalArtistId, artistName, ecoApiUrl, registerGlobalTracks]);
+
+  const avatar = useMemo(
+    () => (globalDetail?.artist?.avatar ? { uri: globalDetail.artist.avatar } : localAvatar),
+    [globalDetail, localAvatar]
   );
 
-  const albums = useMemo(() => getGroupedAlbums(artistTracks), [artistTracks]);
+  const artistTracks = useMemo(
+    () => (globalDetail?.topTracks?.length ? globalDetail.topTracks : localArtistTracks),
+    [globalDetail, localArtistTracks]
+  );
+
+  const popularTracks = useMemo(
+    () =>
+      globalDetail?.topTracks?.length
+        ? globalDetail.topTracks
+        : [...artistTracks].sort((a, b) => (b.plays ?? 0) - (a.plays ?? 0)),
+    [globalDetail, artistTracks]
+  );
+
+  const albums = useMemo(() => {
+    if (globalDetail?.albums?.length) {
+      return globalDetail.albums.map((al) => ({
+        releaseKey: `dz-album:${al.id}`,
+        title: al.title,
+        artist: al.artist || artistName,
+        year: al.year || 2025,
+        cover: al.cover ? { uri: al.cover } : undefined,
+        color: '#1d2029',
+        tracks: [] as MusicTrack[],
+        isAlbum: al.recordType === 'album',
+      }));
+    }
+    return getGroupedAlbums(artistTracks);
+  }, [globalDetail, artistTracks, artistName]);
   const visibleTracks = showAllTracks ? popularTracks : popularTracks.slice(0, 5);
-  const listeners = getArtistListeners(artistName);
+  const listeners = globalDetail?.artist?.monthlyListeners || getArtistListeners(artistName);
   const isFollowing = followedArtists.includes(artistName);
   const isPlayingArtist = Boolean(current && artistTracks.some((t) => t.id === current.id));
   const allOffline =
@@ -212,6 +271,13 @@ export default function ArtistDetailScreen() {
             )}
           </View>
 
+          {globalLoading && popularTracks.length === 0 && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 18 }}>
+              <ActivityIndicator size="small" color="#ffffff" />
+              <Text style={{ color: theme.muted, fontSize: 13.5 }}>Загружаем треки из мирового каталога…</Text>
+            </View>
+          )}
+
           {visibleTracks.map((track, idx) => (
             <TrackRow
               key={track.id}
@@ -254,12 +320,48 @@ export default function ArtistDetailScreen() {
                   {alb.title}
                 </Text>
                 <Text numberOfLines={1} style={styles.releaseSub}>
-                  {alb.year} · {alb.isAlbum ? `Альбом · ${alb.tracks.length} тр.` : 'Сингл'}
+                  {alb.year} · {alb.isAlbum ? (alb.tracks.length > 0 ? `Альбом · ${alb.tracks.length} тр.` : 'Альбом') : 'Сингл'}
                 </Text>
               </Pressable>
             ))}
           </ScrollView>
         </View>
+
+        {/* Related Artists from Global Aggregator */}
+        {Boolean(globalDetail?.related?.length) && (
+          <View style={styles.section}>
+            <Text style={[styles.sectionTitle, { marginBottom: 12 }]}>Поклонникам также нравится</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.releaseRail}>
+              {globalDetail!.related.map((rel) => (
+                <Pressable
+                  key={rel.id}
+                  onPress={() =>
+                    router.push(
+                      `/artist/${encodeURIComponent(rel.name)}?gid=${encodeURIComponent(rel.id)}` as never
+                    )
+                  }
+                  style={({ pressed }) => [{ width: 112, alignItems: 'center' }, pressed && { opacity: 0.75 }]}
+                >
+                  <View
+                    style={{
+                      width: 104,
+                      height: 104,
+                      borderRadius: 52,
+                      overflow: 'hidden',
+                      backgroundColor: '#1d1f26',
+                      marginBottom: 8,
+                    }}
+                  >
+                    {rel.avatar ? <Image source={{ uri: rel.avatar }} style={styles.coverImg} /> : null}
+                  </View>
+                  <Text numberOfLines={1} style={[styles.releaseTitle, { textAlign: 'center' }]}>
+                    {rel.name}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        )}
 
         {/* «Об исполнителе» Atmospheric Fog Card */}
         {profile && (

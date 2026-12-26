@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -22,7 +22,14 @@ import {
 import { TrackRow } from '../../components/TrackRow';
 import { AppIcon } from '../../components/Icons';
 import { useMusic } from '../../src/providers/MusicProvider';
-import { accentTextColor, theme, trackCountLabel } from '../../src/theme';
+import {
+  fetchGlobalCharts,
+  GlobalAlbumSummary,
+  GlobalArtistSummary,
+  searchGlobalMusic,
+} from '../../src/services/globalMusic';
+import { MusicTrack } from '../../src/data/tracks';
+import { accentTextColor, formattedMetric, theme, trackCountLabel } from '../../src/theme';
 
 type DiscoveryCard = {
   id: string;
@@ -103,6 +110,8 @@ export default function SearchScreen() {
     addToQueue,
     allTracks,
     allSearchableTracks,
+    registerGlobalTracks,
+    ecoApiUrl,
     localProfile,
     accentColor,
     searchHistory,
@@ -115,6 +124,54 @@ export default function SearchScreen() {
 
   const trimmed = query.trim().toLowerCase();
   const albums = useMemo(() => getGroupedAlbums(allTracks), [allTracks]);
+
+  const [globalLoading, setGlobalLoading] = useState(false);
+  const [globalArtists, setGlobalArtists] = useState<GlobalArtistSummary[]>([]);
+  const [globalAlbums, setGlobalAlbums] = useState<GlobalAlbumSummary[]>([]);
+  const [globalTracks, setGlobalTracks] = useState<MusicTrack[]>([]);
+  const [chartTracks, setChartTracks] = useState<MusicTrack[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    void fetchGlobalCharts(14, ecoApiUrl).then((res) => {
+      if (!active || !res?.tracks?.length) return;
+      setChartTracks(res.tracks);
+      registerGlobalTracks(res.tracks);
+    });
+    return () => {
+      active = false;
+    };
+  }, [ecoApiUrl, registerGlobalTracks]);
+
+  useEffect(() => {
+    const cleanQ = query.trim();
+    if (cleanQ.length < 2) {
+      setGlobalLoading(false);
+      setGlobalArtists([]);
+      setGlobalAlbums([]);
+      setGlobalTracks([]);
+      return;
+    }
+    let cancelled = false;
+    setGlobalLoading(true);
+    const timer = setTimeout(() => {
+      void searchGlobalMusic(cleanQ, 12, ecoApiUrl)
+        .then((res) => {
+          if (cancelled) return;
+          setGlobalArtists(res.artists || []);
+          setGlobalAlbums(res.albums || []);
+          setGlobalTracks(res.tracks || []);
+          if (res.tracks?.length) registerGlobalTracks(res.tracks);
+        })
+        .finally(() => {
+          if (!cancelled) setGlobalLoading(false);
+        });
+    }, 280);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query, ecoApiUrl, registerGlobalTracks]);
 
   const { matchedArtists, matchedAlbums, matchedTracks } = useMemo(() => {
     if (!trimmed) return { matchedArtists: [], matchedAlbums: [], matchedTracks: [] };
@@ -140,9 +197,10 @@ export default function SearchScreen() {
     return allTracks.filter(activeGenre.filter);
   }, [activeGenre, allTracks]);
 
-  const openArtist = (name: string) => {
+  const openArtist = (name: string, globalArtistId?: string) => {
     addSearchHistory({ key: `artist:${name}`, type: 'artist', id: name, title: name, subtitle: 'Исполнитель' });
-    router.push(`/artist/${encodeURIComponent(name)}` as never);
+    const suffix = globalArtistId ? `?gid=${encodeURIComponent(globalArtistId)}` : '';
+    router.push(`/artist/${encodeURIComponent(name)}${suffix}` as never);
   };
 
   const openAlbum = (releaseKey: string, title: string, artist: string, year: number) => {
@@ -206,9 +264,12 @@ export default function SearchScreen() {
       {/* Live Search Results */}
       {Boolean(trimmed) ? (
         <View>
-          {matchedArtists.length > 0 && (
+          {(matchedArtists.length > 0 || globalArtists.length > 0) && (
             <View style={styles.resultSection}>
-              <Text style={styles.sectionKicker}>ИСПОЛНИТЕЛИ</Text>
+              <View style={styles.kickerRow}>
+                <Text style={styles.sectionKicker}>ИСПОЛНИТЕЛИ</Text>
+                {globalArtists.length > 0 && <Text style={styles.globalPill}>100M+ КАТАЛОГ</Text>}
+              </View>
               {matchedArtists.map((name) => {
                 const avatar = getArtistAvatar(name, allTracks);
                 const verified = Boolean(getArtistProfile(name)?.verified);
@@ -238,10 +299,40 @@ export default function SearchScreen() {
                   </Pressable>
                 );
               })}
+              {globalArtists
+                .filter((ga) => !matchedArtists.some((m) => m.toLowerCase() === ga.name.toLowerCase()))
+                .slice(0, 5)
+                .map((ga) => (
+                  <Pressable
+                    key={`ga:${ga.id}`}
+                    onPress={() => openArtist(ga.name, ga.id)}
+                    style={({ pressed }) => [styles.entityRow, pressed && styles.pressed]}
+                  >
+                    <View style={styles.circleThumb}>
+                      {ga.avatar ? (
+                        <Image source={{ uri: ga.avatar }} style={styles.coverImg} />
+                      ) : (
+                        <Text style={styles.fallbackInitial}>{ga.name.slice(0, 1).toUpperCase()}</Text>
+                      )}
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Text numberOfLines={1} style={styles.entityTitle}>
+                          {ga.name}
+                        </Text>
+                        <AppIcon name="verified" size={15} color={theme.verifiedGreen} />
+                      </View>
+                      <Text style={styles.entitySub}>
+                        {ga.fans ? `Исполнитель · ${formattedMetric(ga.fans)} фанатов` : 'Исполнитель · Мировой каталог'}
+                      </Text>
+                    </View>
+                    <AppIcon name="chevron-right" size={18} color={theme.dim} />
+                  </Pressable>
+                ))}
             </View>
           )}
 
-          {matchedAlbums.length > 0 && (
+          {(matchedAlbums.length > 0 || globalAlbums.length > 0) && (
             <View style={styles.resultSection}>
               <Text style={styles.sectionKicker}>АЛЬБОМЫ</Text>
               {matchedAlbums.map((alb) => (
@@ -264,19 +355,60 @@ export default function SearchScreen() {
                   <AppIcon name="chevron-right" size={18} color={theme.dim} />
                 </Pressable>
               ))}
+              {globalAlbums.slice(0, 5).map((gal) => (
+                <Pressable
+                  key={`gal:${gal.id}`}
+                  onPress={() => {
+                    if (gal.isItunesOnly && gal.seedTrack) {
+                      play(gal.seedTrack, [gal.seedTrack]);
+                    } else {
+                      openAlbum(`dz-album:${gal.id}`, gal.title, gal.artist, gal.year || 2025);
+                    }
+                  }}
+                  style={({ pressed }) => [styles.entityRow, pressed && styles.pressed]}
+                >
+                  <View style={[styles.squareThumb, { backgroundColor: '#1f222c' }]}>
+                    {gal.cover ? <Image source={{ uri: gal.cover }} style={styles.coverImg} /> : null}
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text numberOfLines={1} style={styles.entityTitle}>
+                      {gal.title}
+                    </Text>
+                    <Text numberOfLines={1} style={styles.entitySub}>
+                      {gal.year ? `${gal.year} · ` : ''}
+                      {gal.recordType === 'single' ? 'Сингл' : gal.recordType === 'ep' ? 'EP' : 'Альбом'} · {gal.artist}
+                    </Text>
+                  </View>
+                  <AppIcon name="chevron-right" size={18} color={theme.dim} />
+                </Pressable>
+              ))}
             </View>
           )}
 
-          {matchedTracks.length > 0 && (
+          {(matchedTracks.length > 0 || globalTracks.length > 0) && (
             <View style={styles.resultSection}>
-              <Text style={styles.sectionKicker}>ТРЕКИ</Text>
-              {matchedTracks.map((track) => (
+              <View style={styles.kickerRow}>
+                <Text style={styles.sectionKicker}>ТРЕКИ</Text>
+                {globalTracks.length > 0 && <Text style={styles.globalPill}>ПОЛНЫЕ ТРЕКИ</Text>}
+              </View>
+              {[
+                ...matchedTracks,
+                ...globalTracks.filter(
+                  (gt) =>
+                    !matchedTracks.some(
+                      (mt) =>
+                        mt.title.toLowerCase() === gt.title.toLowerCase() &&
+                        mt.artist.toLowerCase() === gt.artist.toLowerCase()
+                    )
+                ),
+              ].map((track, _idx, combinedArr) => (
                 <TrackRow
                   key={track.id}
                   track={track}
                   active={current?.id === track.id}
                   playing={playing}
                   onPlay={() => {
+                    if (track.style === 'Global Catalog') registerGlobalTracks([track]);
                     addSearchHistory({
                       key: `track:${track.id}`,
                       type: 'track',
@@ -285,19 +417,38 @@ export default function SearchScreen() {
                       subtitle: `Трек · ${track.artist}`,
                       explicit: track.explicit,
                     });
-                    play(track, matchedTracks);
+                    play(track, combinedArr);
                   }}
                   favorite={favorites.includes(track.id)}
-                  onFavorite={() => toggleFavorite(track.id)}
-                  onAddQueue={() => addToQueue(track)}
+                  onFavorite={() => {
+                    if (track.style === 'Global Catalog') registerGlobalTracks([track]);
+                    toggleFavorite(track.id);
+                  }}
+                  onAddQueue={() => {
+                    if (track.style === 'Global Catalog') registerGlobalTracks([track]);
+                    addToQueue(track);
+                  }}
                 />
               ))}
             </View>
           )}
 
-          {!matchedArtists.length && !matchedAlbums.length && !matchedTracks.length && (
-            <Text style={styles.empty}>По запросу «{query}» ничего не найдено.</Text>
+          {globalLoading && (
+            <View style={styles.globalLoadingRow}>
+              <ActivityIndicator size="small" color="#ffffff" />
+              <Text style={styles.globalLoadingText}>Ищем в мировом каталоге…</Text>
+            </View>
           )}
+
+          {!globalLoading &&
+            !matchedArtists.length &&
+            !matchedAlbums.length &&
+            !matchedTracks.length &&
+            !globalArtists.length &&
+            !globalAlbums.length &&
+            !globalTracks.length && (
+              <Text style={styles.empty}>По запросу «{query}» ничего не найдено.</Text>
+            )}
         </View>
       ) : activeGenre ? (
         /* Selected Genre Tracks */
@@ -396,6 +547,42 @@ export default function SearchScreen() {
                   </View>
                 );
               })}
+            </View>
+          )}
+
+          {/* Live Global Charts Rail (100M+ Aggregator) */}
+          {chartTracks.length > 0 && (
+            <View style={{ marginBottom: 20 }}>
+              <View style={styles.kickerRow}>
+                <Text style={styles.sectionHeading}>Мировые чарты</Text>
+                <Text style={styles.globalPill}>100M+ ТРЕКОВ</Text>
+              </View>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.vibeRail}
+              >
+                {chartTracks.slice(0, 12).map((tr, idx) => (
+                  <Pressable
+                    key={tr.id}
+                    onPress={() => play(tr, chartTracks)}
+                    style={({ pressed }) => [styles.chartCard, pressed && styles.pressed]}
+                  >
+                    <View style={styles.chartCoverWrap}>
+                      {tr.cover ? <Image source={tr.cover} style={styles.coverImg} /> : null}
+                      <View style={styles.chartRankBadge}>
+                        <Text style={styles.chartRankText}>#{idx + 1}</Text>
+                      </View>
+                    </View>
+                    <Text numberOfLines={1} style={styles.chartTitle}>
+                      {tr.title}
+                    </Text>
+                    <Text numberOfLines={1} style={styles.chartArtist}>
+                      {tr.artist}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
             </View>
           )}
 
@@ -781,4 +968,70 @@ const styles = StyleSheet.create({
   },
   empty: { color: theme.muted, textAlign: 'center', paddingVertical: 32, fontSize: 14 },
   pressed: { opacity: 0.72 },
+  kickerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  globalPill: {
+    color: 'rgba(255,255,255,0.78)',
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.09)',
+    overflow: 'hidden',
+  },
+  globalLoadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    paddingVertical: 18,
+  },
+  globalLoadingText: {
+    color: theme.muted,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  chartCard: {
+    width: 132,
+  },
+  chartCoverWrap: {
+    width: 132,
+    height: 132,
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: '#1a1c24',
+    marginBottom: 7,
+  },
+  chartRankBadge: {
+    position: 'absolute',
+    top: 7,
+    left: 7,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: 'rgba(8,10,14,0.78)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.2)',
+  },
+  chartRankText: {
+    color: '#ffffff',
+    fontSize: 10.5,
+    fontWeight: '800',
+  },
+  chartTitle: {
+    color: '#ffffff',
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  chartArtist: {
+    color: theme.muted,
+    fontSize: 11.5,
+    marginTop: 2,
+  },
 });

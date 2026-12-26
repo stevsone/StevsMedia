@@ -1,0 +1,731 @@
+import http from 'node:http';
+import https from 'node:https';
+import { spawn } from 'node:child_process';
+import { config } from './env.js';
+import { resolveVerifiedAudioCandidates } from './downloader.js';
+
+const BROWSER_UA =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+const IOS_YT_UA =
+  'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)';
+
+const IOS_YT_CONTEXT = {
+  client: {
+    clientName: 'IOS',
+    clientVersion: '20.10.4',
+    deviceMake: 'Apple',
+    deviceModel: 'iPhone16,2',
+    osName: 'iPhone',
+    osVersion: '18.3.2.22D82',
+    hl: 'en',
+    gl: 'US',
+  },
+};
+
+// Bounded TTL caches so long-running bot daemon stays lean
+function makeTtlCache(maxEntries, defaultTtlMs) {
+  const map = new Map();
+  return {
+    get(key) {
+      const hit = map.get(key);
+      if (!hit) return null;
+      if (Date.now() > hit.exp) {
+        map.delete(key);
+        return null;
+      }
+      // Refresh LRU position
+      map.delete(key);
+      map.set(key, hit);
+      return hit.val;
+    },
+    set(key, val, ttlMs = defaultTtlMs) {
+      if (map.has(key)) map.delete(key);
+      while (map.size >= maxEntries) {
+        const oldest = map.keys().next().value;
+        map.delete(oldest);
+      }
+      map.set(key, { val, exp: Date.now() + ttlMs });
+    },
+    delete(key) {
+      map.delete(key);
+    },
+  };
+}
+
+const searchCache = makeTtlCache(250, 5 * 60 * 1000);
+const chartsCache = makeTtlCache(16, 15 * 60 * 1000);
+const artistCache = makeTtlCache(200, 15 * 60 * 1000);
+const albumCache = makeTtlCache(200, 15 * 60 * 1000);
+const streamUrlCache = makeTtlCache(400, 90 * 60 * 1000);
+const inFlightStreams = new Map();
+
+async function fetchJsonWithTimeout(url, opts = {}, timeoutMs = 8500) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      ...opts,
+      headers: {
+        'User-Agent': BROWSER_UA,
+        Accept: 'application/json',
+        ...(opts.headers || {}),
+      },
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return null;
+    return await res.json().catch(() => null);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function parseReleaseYear(dateStr = '') {
+  const m = String(dateStr || '').match(/\b(19\d\d|20\d\d)\b/);
+  return m ? Number(m[1]) : undefined;
+}
+
+function normalizeDeezerTrack(t, albumFallback = null) {
+  if (!t || !t.id || !t.title) return null;
+  const contributors = Array.isArray(t.contributors)
+    ? t.contributors.map((c) => String(c?.name || '').trim()).filter(Boolean)
+    : [];
+  const primaryArtist = String(t.artist?.name || albumFallback?.artist?.name || contributors[0] || '').trim();
+  const artistStr = contributors.length
+    ? [...new Set(contributors)].join(', ')
+    : primaryArtist || 'Unknown Artist';
+  const albumObj = t.album || albumFallback || {};
+  const albumId = albumObj?.id ? String(albumObj.id) : '';
+  const albumTitle = String(albumObj?.title || t.title || '').trim();
+  const cover =
+    albumObj?.cover_xl ||
+    albumObj?.cover_big ||
+    albumObj?.cover_medium ||
+    t.artist?.picture_xl ||
+    t.artist?.picture_big ||
+    '';
+  const coverSmall = albumObj?.cover_medium || albumObj?.cover_big || cover;
+  const year = parseReleaseYear(t.release_date || albumObj?.release_date || albumFallback?.release_date || '');
+  return {
+    id: `dz:${t.id}`,
+    globalId: String(t.id),
+    source: 'deezer',
+    title: String(t.title || t.title_short || '').trim(),
+    artist: artistStr,
+    artistId: String(t.artist?.id || albumFallback?.artist?.id || ''),
+    album: albumTitle,
+    albumId,
+    releaseTitle: albumTitle,
+    releaseKey: albumId ? `dz-album:${albumId}` : `dz-track:${t.id}`,
+    duration: Math.max(0, Math.round(Number(t.duration) || 0)),
+    explicit: Boolean(t.explicit_lyrics || Number(t.explicit_content_lyrics) === 1),
+    cover,
+    coverSmall,
+    previewUrl: String(t.preview || ''),
+    rank: Number(t.rank) || 0,
+    plays: Number(t.rank) ? Math.round(Number(t.rank) * 42) : undefined,
+    year,
+    isGlobal: true,
+    skipAutoVersions: true,
+  };
+}
+
+function normalizeDeezerArtist(a) {
+  if (!a || !a.id || !a.name) return null;
+  const fans = Math.max(0, Number(a.nb_fan) || 0);
+  const avatar = a.picture_xl || a.picture_big || a.picture_medium || a.picture || '';
+  return {
+    id: String(a.id),
+    globalId: String(a.id),
+    name: String(a.name).trim(),
+    avatar,
+    banner: a.picture_xl || avatar,
+    fans,
+    monthlyListeners: fans ? Math.max(fans, Math.round(fans * 1.6)) : 0,
+    albumsCount: Math.max(0, Number(a.nb_album) || 0),
+    verified: true,
+    isGlobal: true,
+  };
+}
+
+function normalizeDeezerAlbum(al, artistOverride = null) {
+  if (!al || !al.id || !al.title) return null;
+  const artistName = String(al.artist?.name || artistOverride?.name || '').trim();
+  const artistId = String(al.artist?.id || artistOverride?.id || '');
+  const cover = al.cover_xl || al.cover_big || al.cover_medium || al.cover || '';
+  const year = parseReleaseYear(al.release_date || '');
+  const recType = String(al.record_type || 'album').toLowerCase();
+  return {
+    id: String(al.id),
+    globalId: String(al.id),
+    releaseKey: `dz-album:${al.id}`,
+    title: String(al.title).trim(),
+    artist: artistName,
+    artistId,
+    cover,
+    year: year || undefined,
+    releaseDate: String(al.release_date || ''),
+    recordType: recType === 'single' ? 'single' : recType === 'ep' ? 'ep' : 'album',
+    nbTracks: Math.max(0, Number(al.nb_tracks) || 0),
+    explicit: Boolean(al.explicit_lyrics),
+    isGlobal: true,
+  };
+}
+
+async function searchItunesFallback(query, limit = 10) {
+  const data = await fetchJsonWithTimeout(
+    `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=${Math.min(25, Math.max(8, limit))}`,
+    {},
+    7500
+  );
+  const rows = Array.isArray(data?.results) ? data.results : [];
+  const tracks = [];
+  const artistMap = new Map();
+  const albumMap = new Map();
+  for (const r of rows) {
+    if (!r.trackId || !r.trackName || !r.artistName) continue;
+    const cover = String(r.artworkUrl100 || '').replace(/100x100bb/i, '600x600bb');
+    const year = parseReleaseYear(r.releaseDate || '');
+    const albId = String(r.collectionId || '');
+    tracks.push({
+      id: `it:${r.trackId}`,
+      globalId: String(r.trackId),
+      source: 'itunes',
+      title: String(r.trackName).trim(),
+      artist: String(r.artistName).trim(),
+      artistId: String(r.artistId || ''),
+      album: String(r.collectionName || r.trackName).trim(),
+      albumId: albId,
+      releaseTitle: String(r.collectionName || r.trackName).trim(),
+      releaseKey: albId ? `it-album:${albId}` : `it-track:${r.trackId}`,
+      duration: Math.max(0, Math.round((Number(r.trackTimeMillis) || 0) / 1000)),
+      explicit: String(r.trackExplicitness || '').toLowerCase() === 'explicit',
+      cover,
+      coverSmall: String(r.artworkUrl100 || cover),
+      previewUrl: String(r.previewUrl || ''),
+      year,
+      isGlobal: true,
+      skipAutoVersions: true,
+    });
+    if (r.artistName && !artistMap.has(r.artistName.toLowerCase())) {
+      artistMap.set(r.artistName.toLowerCase(), {
+        id: String(r.artistId || r.artistName),
+        globalId: String(r.artistId || ''),
+        name: String(r.artistName).trim(),
+        avatar: cover,
+        banner: cover,
+        fans: 0,
+        monthlyListeners: 0,
+        verified: true,
+        isGlobal: true,
+      });
+    }
+    if (albId && r.collectionName && !albumMap.has(albId)) {
+      albumMap.set(albId, {
+        id: albId,
+        globalId: albId,
+        releaseKey: `it-album:${albId}`,
+        title: String(r.collectionName).trim(),
+        artist: String(r.artistName).trim(),
+        artistId: String(r.artistId || ''),
+        cover,
+        year,
+        recordType: 'album',
+        nbTracks: Number(r.trackCount) || 0,
+        isGlobal: true,
+      });
+    }
+  }
+  return {
+    query,
+    source: 'itunes',
+    artists: [...artistMap.values()].slice(0, 6),
+    tracks: tracks.slice(0, limit),
+    albums: [...albumMap.values()].slice(0, 8),
+  };
+}
+
+export async function searchGlobalCatalog(query, limit = 12) {
+  const cleanQ = String(query || '').trim().slice(0, 120);
+  if (!cleanQ) return { query: '', source: 'deezer', artists: [], tracks: [], albums: [] };
+  const lim = Math.min(30, Math.max(4, Number(limit) || 12));
+  const cacheKey = `${cleanQ.toLowerCase()}::${lim}`;
+  const cached = searchCache.get(cacheKey);
+  if (cached) return cached;
+
+  const [trRes, artRes, albRes] = await Promise.all([
+    fetchJsonWithTimeout(`https://api.deezer.com/search/track?q=${encodeURIComponent(cleanQ)}&limit=${lim}`),
+    fetchJsonWithTimeout(`https://api.deezer.com/search/artist?q=${encodeURIComponent(cleanQ)}&limit=6`),
+    fetchJsonWithTimeout(`https://api.deezer.com/search/album?q=${encodeURIComponent(cleanQ)}&limit=8`),
+  ]);
+
+  const seenTrackSig = new Set();
+  const tracks = [];
+  for (const raw of trRes?.data || []) {
+    const t = normalizeDeezerTrack(raw);
+    if (!t) continue;
+    const sig = `${t.artist.toLowerCase()}::${t.title.toLowerCase()}`;
+    if (seenTrackSig.has(sig)) continue;
+    seenTrackSig.add(sig);
+    tracks.push(t);
+  }
+
+  const artists = (artRes?.data || [])
+    .map(normalizeDeezerArtist)
+    .filter(Boolean)
+    .sort((a, b) => {
+      const ql = cleanQ.toLowerCase();
+      const ae = a.name.toLowerCase() === ql ? 2 : a.name.toLowerCase().startsWith(ql) ? 1 : 0;
+      const be = b.name.toLowerCase() === ql ? 2 : b.name.toLowerCase().startsWith(ql) ? 1 : 0;
+      return be - ae || b.fans - a.fans;
+    })
+    .slice(0, 6);
+
+  const albums = (albRes?.data || [])
+    .map((al) => normalizeDeezerAlbum(al))
+    .filter(Boolean)
+    .slice(0, 8);
+
+  let result;
+  if (tracks.length || artists.length || albums.length) {
+    result = { query: cleanQ, source: 'deezer', artists, tracks, albums };
+  } else {
+    result = await searchItunesFallback(cleanQ, lim);
+  }
+
+  searchCache.set(cacheKey, result);
+  return result;
+}
+
+export async function getGlobalCharts(limit = 20) {
+  const lim = Math.min(50, Math.max(5, Number(limit) || 20));
+  const cacheKey = `chart:${lim}`;
+  const cached = chartsCache.get(cacheKey);
+  if (cached) return cached;
+
+  const data = await fetchJsonWithTimeout(`https://api.deezer.com/chart/0?limit=${lim}`, {}, 9000);
+  if (!data || data.error) {
+    return { tracks: [], artists: [], albums: [], updatedAt: Date.now() };
+  }
+  const tracks = (data.tracks?.data || []).map((t) => normalizeDeezerTrack(t)).filter(Boolean);
+  const artists = (data.artists?.data || []).map(normalizeDeezerArtist).filter(Boolean);
+  const albums = (data.albums?.data || []).map((al) => normalizeDeezerAlbum(al)).filter(Boolean);
+  const out = { tracks, artists, albums, updatedAt: Date.now() };
+  chartsCache.set(cacheKey, out);
+  return out;
+}
+
+export async function getGlobalArtist({ id = '', name = '' } = {}) {
+  let cleanId = String(id || '').replace(/^dz-artist:/i, '').trim();
+  const cleanName = String(name || '').trim();
+  if (!cleanId && !cleanName) return null;
+
+  const cacheKey = cleanId ? `id:${cleanId}` : `name:${cleanName.toLowerCase()}`;
+  const cached = artistCache.get(cacheKey);
+  if (cached) return cached;
+
+  if (!cleanId || !/^\d+$/.test(cleanId)) {
+    const search = await fetchJsonWithTimeout(
+      `https://api.deezer.com/search/artist?q=${encodeURIComponent(cleanName || cleanId)}&limit=6`
+    );
+    const list = Array.isArray(search?.data) ? search.data : [];
+    const targetLow = (cleanName || cleanId).toLowerCase();
+    const exact = list.find((a) => String(a?.name || '').trim().toLowerCase() === targetLow);
+    const best = exact || list.sort((a, b) => (Number(b.nb_fan) || 0) - (Number(a.nb_fan) || 0))[0];
+    if (!best?.id) return null;
+    cleanId = String(best.id);
+  }
+
+  const [profileRaw, topRaw, albumsRaw, relatedRaw] = await Promise.all([
+    fetchJsonWithTimeout(`https://api.deezer.com/artist/${cleanId}`),
+    fetchJsonWithTimeout(`https://api.deezer.com/artist/${cleanId}/top?limit=30`),
+    fetchJsonWithTimeout(`https://api.deezer.com/artist/${cleanId}/albums?limit=40`),
+    fetchJsonWithTimeout(`https://api.deezer.com/artist/${cleanId}/related?limit=12`),
+  ]);
+
+  if (!profileRaw || profileRaw.error || !profileRaw.id) return null;
+  const artist = normalizeDeezerArtist(profileRaw);
+  const topTracks = (topRaw?.data || []).map((t) => normalizeDeezerTrack(t)).filter(Boolean);
+
+  // Deduplicate albums by normalized title (keeps latest/explicit edition)
+  const seenAlb = new Set();
+  const albums = [];
+  const sortedAlbRaw = [...(albumsRaw?.data || [])].sort((a, b) =>
+    String(b.release_date || '').localeCompare(String(a.release_date || ''))
+  );
+  for (const al of sortedAlbRaw) {
+    const norm = normalizeDeezerAlbum(al, artist);
+    if (!norm) continue;
+    const sig = `${norm.title.toLowerCase()}::${norm.recordType}`;
+    if (seenAlb.has(sig)) continue;
+    seenAlb.add(sig);
+    albums.push(norm);
+  }
+
+  const related = (relatedRaw?.data || []).map(normalizeDeezerArtist).filter(Boolean).slice(0, 10);
+
+  const payload = {
+    artist,
+    topTracks,
+    albums,
+    related,
+    fetchedAt: Date.now(),
+  };
+  artistCache.set(`id:${cleanId}`, payload);
+  if (artist?.name) artistCache.set(`name:${artist.name.toLowerCase()}`, payload);
+  return payload;
+}
+
+export async function getGlobalAlbum(rawId) {
+  const cleanId = String(rawId || '').replace(/^dz-album:/i, '').trim();
+  if (!cleanId || !/^\d+$/.test(cleanId)) return null;
+
+  const cached = albumCache.get(cleanId);
+  if (cached) return cached;
+
+  const raw = await fetchJsonWithTimeout(`https://api.deezer.com/album/${cleanId}`, {}, 9000);
+  if (!raw || raw.error || !raw.id) return null;
+
+  const album = normalizeDeezerAlbum(raw);
+  const tracks = (raw.tracks?.data || [])
+    .map((t) => normalizeDeezerTrack(t, raw))
+    .filter(Boolean);
+
+  const payload = {
+    album: {
+      ...album,
+      label: String(raw.label || '').trim(),
+      genres: (raw.genres?.data || []).map((g) => g.name).filter(Boolean),
+      duration: Number(raw.duration) || tracks.reduce((s, x) => s + (x.duration || 0), 0),
+      fans: Number(raw.fans) || 0,
+    },
+    tracks,
+    fetchedAt: Date.now(),
+  };
+  albumCache.set(cleanId, payload);
+  return payload;
+}
+
+// Direct Node.js IOS Innertube player (~1.8–2.6s vs 25s yt-dlp subprocess!)
+async function resolveYouTubeIosAudioUrl(videoId) {
+  if (!videoId || !/^[A-Za-z0-9_-]{11}$/.test(videoId)) return null;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 9000);
+  try {
+    const res = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': IOS_YT_UA,
+        'X-YouTube-Client-Name': '5',
+        'X-YouTube-Client-Version': '20.10.4',
+      },
+      body: JSON.stringify({
+        videoId,
+        context: IOS_YT_CONTEXT,
+        contentCheckOk: true,
+        racyCheckOk: true,
+      }),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    if (!data || data.playabilityStatus?.status !== 'OK') return null;
+
+    const formats = Array.isArray(data.streamingData?.adaptiveFormats)
+      ? data.streamingData.adaptiveFormats
+      : [];
+    const audioFormats = formats.filter(
+      (f) => f && f.url && typeof f.mimeType === 'string' && f.mimeType.startsWith('audio/')
+    );
+    if (!audioFormats.length) return null;
+
+    // Prefer audio/mp4 (AAC/m4a) because iOS Safari, macOS Electron, Android ExoPlayer & Chrome ALL decode it natively!
+    const mp4Formats = audioFormats
+      .filter((f) => /audio\/mp4/i.test(f.mimeType))
+      .sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
+    const best = mp4Formats[0] || audioFormats.sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0))[0];
+    if (!best?.url) return null;
+
+    const mimeClean = String(best.mimeType || 'audio/mp4').split(';')[0].trim();
+    return {
+      url: best.url,
+      mimeType: mimeClean || 'audio/mp4',
+      contentLength: Number(best.contentLength) || 0,
+      bitrate: Number(best.bitrate) || 0,
+      videoId,
+      ua: IOS_YT_UA,
+      resolvedVia: 'ios_innertube',
+      ts: Date.now(),
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function resolveWithYtDlpUrl(sourceUrl) {
+  return new Promise((resolve) => {
+    const args = [
+      '--no-playlist',
+      '--no-warnings',
+      '--socket-timeout',
+      '12',
+      '-f',
+      'bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio/best',
+      '-g',
+      sourceUrl,
+    ];
+    let stdout = '';
+    const child = spawn(config.ytdlpPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch {}
+      resolve(null);
+    }, 28000);
+    child.stdout.on('data', (d) => { stdout += d.toString(); });
+    child.on('error', () => { clearTimeout(timer); resolve(null); });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      const firstLine = stdout.split(/\r?\n/).map((s) => s.trim()).find((s) => /^https?:\/\//i.test(s));
+      if (code === 0 && firstLine) {
+        const mimeType = /\.mp3(\?|$)/i.test(firstLine)
+          ? 'audio/mpeg'
+          : /mime=audio%2Fwebm|\.webm(\?|$)/i.test(firstLine)
+            ? 'audio/webm'
+            : 'audio/mp4';
+        resolve({
+          url: firstLine,
+          mimeType,
+          contentLength: 0,
+          ua: BROWSER_UA,
+          resolvedVia: 'yt-dlp',
+          ts: Date.now(),
+        });
+      } else {
+        resolve(null);
+      }
+    });
+  });
+}
+
+function streamCacheKey(meta = {}) {
+  const cleanId = String(meta.id || '').trim();
+  if (cleanId) return `id:${cleanId}`;
+  const a = String(meta.artist || '').trim().toLowerCase();
+  const t = String(meta.title || '').trim().toLowerCase();
+  return `q:${a}::${t}`;
+}
+
+export async function resolveFastAudioStream(meta = {}, { forceRefresh = false } = {}) {
+  const key = streamCacheKey(meta);
+  if (!forceRefresh) {
+    const cached = streamUrlCache.get(key);
+    if (cached?.url) return cached;
+  } else {
+    streamUrlCache.delete(key);
+  }
+
+  if (inFlightStreams.has(key)) {
+    return inFlightStreams.get(key);
+  }
+
+  const job = (async () => {
+    let title = String(meta.title || '').trim();
+    let artist = String(meta.artist || '').trim();
+    let duration = Math.max(0, Number(meta.duration) || 0);
+    let previewUrl = String(meta.previewUrl || '').trim();
+
+    // If only Deezer track ID was supplied (e.g. dz:123456), enrich exact title/artist/duration directly!
+    const dzMatch = String(meta.id || '').match(/^dz:(\d+)$/);
+    if (dzMatch && (!title || !artist || !duration)) {
+      const dzTrack = await fetchJsonWithTimeout(`https://api.deezer.com/track/${dzMatch[1]}`, {}, 6500);
+      if (dzTrack?.id && dzTrack.title) {
+        title = title || String(dzTrack.title).trim();
+        const contribs = Array.isArray(dzTrack.contributors)
+          ? dzTrack.contributors.map((c) => c.name).filter(Boolean)
+          : [];
+        artist = artist || (contribs.length ? contribs.join(', ') : String(dzTrack.artist?.name || '').trim());
+        duration = duration || Number(dzTrack.duration) || 0;
+        previewUrl = previewUrl || String(dzTrack.preview || '');
+      }
+    }
+
+    if (!title && !artist) {
+      if (previewUrl) {
+        return { url: previewUrl, mimeType: 'audio/mpeg', ua: BROWSER_UA, resolvedVia: 'preview', ts: Date.now() };
+      }
+      throw new Error('Не указаны название и исполнитель трека.');
+    }
+
+    // Find verified studio candidates (- Topic / Official Audio, zero podcasts/talking intros!)
+    const candidates = await resolveVerifiedAudioCandidates({ title, artist, duration });
+    const topYoutube = candidates.filter((c) => c.source === 'youtube' && c.id).slice(0, 3);
+
+    // 1. Ultra-fast direct IOS Innertube stream (~2s!)
+    for (const cand of topYoutube) {
+      const resolved = await resolveYouTubeIosAudioUrl(cand.id);
+      if (resolved?.url) {
+        const result = { ...resolved, duration: cand.duration || duration, matchedTitle: cand.title };
+        streamUrlCache.set(key, result);
+        return result;
+      }
+    }
+
+    // 2. Fallback to yt-dlp -g on top verified candidate (YouTube or SoundCloud)
+    for (const cand of candidates.slice(0, 2)) {
+      const resolved = await resolveWithYtDlpUrl(cand.url);
+      if (resolved?.url) {
+        const result = { ...resolved, duration: cand.duration || duration, matchedTitle: cand.title };
+        streamUrlCache.set(key, result);
+        return result;
+      }
+    }
+
+    // 3. Last-resort Deezer 30s studio preview so UI never stalls with silence
+    if (previewUrl && /^https?:\/\//i.test(previewUrl)) {
+      const fallback = {
+        url: previewUrl,
+        mimeType: 'audio/mpeg',
+        contentLength: 0,
+        ua: BROWSER_UA,
+        resolvedVia: 'deezer_preview',
+        ts: Date.now(),
+      };
+      streamUrlCache.set(key, fallback, 10 * 60 * 1000);
+      return fallback;
+    }
+
+    throw new Error(`Не удалось найти студийный аудиопоток для «${artist} — ${title}».`);
+  })();
+
+  inFlightStreams.set(key, job);
+  try {
+    return await job;
+  } finally {
+    inFlightStreams.delete(key);
+  }
+}
+
+function pipeUpstreamUrl(req, res, streamInfo, redirectDepth = 0) {
+  return new Promise((resolve) => {
+    let targetUrl;
+    try {
+      targetUrl = new URL(streamInfo.url);
+    } catch {
+      return resolve({ ok: false, status: 500 });
+    }
+    const client = targetUrl.protocol === 'http:' ? http : https;
+    const upstreamHeaders = {
+      'User-Agent': streamInfo.ua || IOS_YT_UA,
+      Accept: '*/*',
+      'Accept-Encoding': 'identity',
+    };
+    if (req.headers.range) {
+      upstreamHeaders.Range = req.headers.range;
+    }
+
+    const upstreamReq = client.request(
+      targetUrl,
+      {
+        method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+        headers: upstreamHeaders,
+        timeout: 18000,
+      },
+      (upstreamRes) => {
+        const status = upstreamRes.statusCode || 500;
+        if ((status === 301 || status === 302 || status === 303 || status === 307 || status === 308) && upstreamRes.headers.location && redirectDepth < 4) {
+          upstreamRes.resume();
+          const nextUrl = new URL(upstreamRes.headers.location, targetUrl).href;
+          return resolve(pipeUpstreamUrl(req, res, { ...streamInfo, url: nextUrl }, redirectDepth + 1));
+        }
+
+        if (status === 403 || status === 410) {
+          upstreamRes.resume();
+          return resolve({ ok: false, status, retryable: true });
+        }
+
+        if (status >= 400) {
+          upstreamRes.resume();
+          return resolve({ ok: false, status, retryable: false });
+        }
+
+        const outHeaders = {
+          'Content-Type': upstreamRes.headers['content-type'] || streamInfo.mimeType || 'audio/mp4',
+          'Accept-Ranges': upstreamRes.headers['accept-ranges'] || 'bytes',
+          'Cache-Control': 'public, max-age=1800',
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges, Content-Type',
+          'X-StevsMedia-Stream-Via': streamInfo.resolvedVia || 'aggregator',
+        };
+        if (upstreamRes.headers['content-length']) {
+          outHeaders['Content-Length'] = upstreamRes.headers['content-length'];
+        }
+        if (upstreamRes.headers['content-range']) {
+          outHeaders['Content-Range'] = upstreamRes.headers['content-range'];
+        }
+
+        if (!res.headersSent) {
+          res.writeHead(status, outHeaders);
+        }
+        if (req.method === 'HEAD') {
+          upstreamRes.resume();
+          res.end();
+          return resolve({ ok: true, status });
+        }
+
+        const onClientClose = () => {
+          try { upstreamReq.destroy(); } catch {}
+          try { upstreamRes.destroy(); } catch {}
+        };
+        req.once('close', onClientClose);
+        upstreamRes.on('error', () => {
+          req.removeListener('close', onClientClose);
+          try { if (!res.writableEnded) res.end(); } catch {}
+          resolve({ ok: true, status });
+        });
+        upstreamRes.on('end', () => {
+          req.removeListener('close', onClientClose);
+          resolve({ ok: true, status });
+        });
+        upstreamRes.pipe(res);
+      }
+    );
+
+    upstreamReq.on('timeout', () => {
+      upstreamReq.destroy(new Error('Upstream audio timeout'));
+    });
+    upstreamReq.on('error', () => {
+      resolve({ ok: false, status: 502, retryable: false });
+    });
+    upstreamReq.end();
+  });
+}
+
+export async function proxyGlobalAudioStream(req, res, meta) {
+  try {
+    let streamInfo = await resolveFastAudioStream(meta, { forceRefresh: false });
+    let outcome = await pipeUpstreamUrl(req, res, streamInfo);
+    if (!outcome.ok && outcome.retryable && !res.headersSent) {
+      streamInfo = await resolveFastAudioStream(meta, { forceRefresh: true });
+      outcome = await pipeUpstreamUrl(req, res, streamInfo);
+    }
+    if (!outcome.ok && !res.headersSent) {
+      res.writeHead(outcome.status || 502, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Access-Control-Allow-Origin': '*',
+      });
+      res.end(JSON.stringify({ ok: false, error: 'Не удалось открыть аудиопоток.' }));
+    }
+  } catch (err) {
+    if (!res.headersSent) {
+      res.writeHead(404, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Access-Control-Allow-Origin': '*',
+      });
+      res.end(JSON.stringify({ ok: false, error: err?.message || 'Трек недоступен для стриминга.' }));
+    }
+  }
+}

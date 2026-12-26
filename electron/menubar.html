@@ -2,18 +2,53 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; object-src 'none'; base-uri 'self'">
   <title>StevsMedia Mini</title>
   <style>
     :root {
-      color-scheme: dark;
+      color-scheme: dark light;
       --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", sans-serif;
       --mono: ui-monospace, "SF Mono", Menlo, monospace;
       --accent: #e11d48;
+      --lg-text: #ffffff;
+      --lg-muted: rgba(242, 245, 252, 0.78);
+      --lg-subtle: rgba(242, 245, 252, 0.58);
+      --lg-surface: linear-gradient(155deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.045) 48%, rgba(10, 12, 18, 0.22) 100%);
+      --lg-border: rgba(255, 255, 255, 0.32);
+      --lg-top-sheen: rgba(255, 255, 255, 0.48);
+      --lg-pill-bg: rgba(255, 255, 255, 0.12);
+      --lg-pill-hover: rgba(255, 255, 255, 0.24);
+      --lg-pill-border: rgba(255, 255, 255, 0.24);
+      --lg-track-bg: rgba(255, 255, 255, 0.24);
+      --lg-track-fill: #ffffff;
+      --lg-play-bg: rgba(255, 255, 255, 0.94);
+      --lg-play-fg: #0b0c10;
+      --lg-divider: rgba(255, 255, 255, 0.2);
+      --lg-text-shadow: 0 1px 6px rgba(0, 0, 0, 0.34);
     }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --lg-text: #0f131c;
+        --lg-muted: rgba(18, 24, 38, 0.72);
+        --lg-subtle: rgba(18, 24, 38, 0.55);
+        --lg-surface: linear-gradient(155deg, rgba(255, 255, 255, 0.56) 0%, rgba(248, 250, 255, 0.34) 55%, rgba(235, 240, 248, 0.42) 100%);
+        --lg-border: rgba(255, 255, 255, 0.76);
+        --lg-top-sheen: rgba(255, 255, 255, 0.92);
+        --lg-pill-bg: rgba(255, 255, 255, 0.44);
+        --lg-pill-hover: rgba(255, 255, 255, 0.72);
+        --lg-pill-border: rgba(15, 23, 42, 0.12);
+        --lg-track-bg: rgba(15, 23, 42, 0.16);
+        --lg-track-fill: #111622;
+        --lg-play-bg: #111622;
+        --lg-play-fg: #ffffff;
+        --lg-divider: rgba(15, 23, 42, 0.14);
+        --lg-text-shadow: none;
+      }
+    }
+
     * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
     button:focus, input:focus { outline: none; }
-    button:focus-visible { outline: 1.5px solid rgba(255, 255, 255, 0.55); outline-offset: 2px; }
+    button:focus-visible { outline: 1.5px solid var(--lg-top-sheen); outline-offset: 2px; }
     html, body {
       margin: 0;
       width: 400px;
@@ -21,56 +56,43 @@
       overflow: hidden;
       background: transparent;
       font-family: var(--font);
-      color: #f4f5f8;
+      color: var(--lg-text);
     }
+
+    /* True Apple Liquid Glass popover (zero background picture — crystal translucent glass) */
     .popover-card {
       position: relative;
       width: 100%;
       height: 100%;
       padding: 13px 16px 13px;
-      border-radius: 18px;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      background: linear-gradient(155deg, rgba(16, 17, 22, 0.76), rgba(8, 9, 13, 0.86));
-      backdrop-filter: blur(36px) saturate(140%);
-      -webkit-backdrop-filter: blur(36px) saturate(140%);
+      border-radius: 22px;
+      border: 1px solid var(--lg-border);
+      background: var(--lg-surface);
+      backdrop-filter: blur(28px) saturate(210%);
+      -webkit-backdrop-filter: blur(28px) saturate(210%);
       box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.16),
-        inset 0 -1px 0 rgba(255, 255, 255, 0.05),
-        0 20px 44px rgba(0, 0, 0, 0.62);
+        inset 0 1.5px 0 var(--lg-top-sheen),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.14),
+        inset 1px 0 0 rgba(255, 255, 255, 0.2),
+        inset -1px 0 0 rgba(255, 255, 255, 0.14),
+        0 18px 42px rgba(0, 0, 0, 0.34);
       display: flex;
       flex-direction: column;
       justify-content: space-between;
       overflow: hidden;
       isolation: isolate;
     }
-    .car-backdrop {
-      position: absolute;
-      inset: 0;
-      z-index: -3;
-      background: url("../assets/weekly-discoveries-cover.jpg") right 46% / 64% auto no-repeat;
-      filter: grayscale(100%) contrast(1.18) brightness(0.72);
-      opacity: 0.34;
-      pointer-events: none;
-    }
-    .ambient-glow {
-      position: absolute;
-      inset: -20%;
-      z-index: -2;
-      background-size: cover;
-      background-position: center;
-      filter: blur(44px) grayscale(70%) brightness(0.65);
-      opacity: 0;
-      pointer-events: none;
-      transition: background-image 0.35s ease, opacity 0.35s ease;
-    }
-    .glass-scrim {
+
+    /* Subtle optical Liquid Glass refraction highlight across the top rim */
+    .popover-card::before {
+      content: "";
       position: absolute;
       inset: 0;
       z-index: -1;
       pointer-events: none;
       background:
-        linear-gradient(95deg, rgba(9, 10, 14, 0.92) 0%, rgba(10, 11, 15, 0.78) 54%, rgba(10, 11, 15, 0.36) 100%),
-        radial-gradient(ellipse 75% 45% at 15% 0%, rgba(255, 255, 255, 0.07), transparent 65%);
+        radial-gradient(ellipse 92% 42% at 20% -10%, rgba(255, 255, 255, 0.22), transparent 62%),
+        radial-gradient(ellipse 70% 38% at 88% 112%, rgba(255, 255, 255, 0.12), transparent 64%);
     }
 
     .top-strip {
@@ -86,22 +108,24 @@
       font-size: 10px;
       font-weight: 700;
       letter-spacing: 0.13em;
-      color: rgba(236, 238, 245, 0.68);
+      color: var(--lg-muted);
+      text-shadow: var(--lg-text-shadow);
     }
     .sm-chip {
-      width: 32px;
-      height: 22px;
-      border-radius: 7px;
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      overflow: hidden;
       display: grid;
       place-items: center;
-      padding: 2px 4px;
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: var(--lg-pill-bg);
+      border: 1px solid var(--lg-pill-border);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
     }
     .sm-chip img {
       width: 100%;
       height: 100%;
-      object-fit: contain;
+      object-fit: cover;
       display: block;
     }
     .eq-mini {
@@ -114,12 +138,12 @@
       width: 2.5px;
       height: 3px;
       border-radius: 99px;
-      background: #ffffff;
+      background: var(--lg-text);
       animation: eqPulse 0.65s ease-in-out infinite alternate;
     }
     .eq-mini i:nth-child(2) { animation-delay: -0.32s; }
     .eq-mini i:nth-child(3) { animation-delay: -0.16s; }
-    .eq-mini.paused i { animation: none; height: 3px; opacity: 0.38; }
+    .eq-mini.paused i { animation: none; height: 3px; opacity: 0.42; }
     @keyframes eqPulse { from { height: 3px; opacity: 0.45; } to { height: 10px; opacity: 1; } }
 
     .top-actions {
@@ -132,19 +156,18 @@
       height: 28px;
       padding: 0;
       border-radius: 50%;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      background: rgba(255, 255, 255, 0.07);
-      color: rgba(244, 246, 250, 0.85);
+      border: 1px solid var(--lg-pill-border);
+      background: var(--lg-pill-bg);
+      color: var(--lg-text);
       display: grid;
       place-items: center;
       cursor: pointer;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
       transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
     }
     .glass-circle-btn:hover {
-      background: rgba(255, 255, 255, 0.16);
-      border-color: rgba(255, 255, 255, 0.28);
-      color: #ffffff;
-      transform: scale(1.05);
+      background: var(--lg-pill-hover);
+      transform: scale(1.06);
     }
     .glass-circle-btn:active { transform: scale(0.94); }
     .glass-circle-btn svg {
@@ -158,8 +181,8 @@
     }
     .glass-circle-btn.liked {
       color: var(--accent);
-      border-color: color-mix(in srgb, var(--accent) 55%, rgba(255, 255, 255, 0.2));
-      background: color-mix(in srgb, var(--accent) 16%, rgba(255, 255, 255, 0.06));
+      border-color: color-mix(in srgb, var(--accent) 55%, rgba(255, 255, 255, 0.3));
+      background: color-mix(in srgb, var(--accent) 18%, var(--lg-pill-bg));
     }
     .glass-circle-btn.liked svg path { fill: currentColor; }
 
@@ -173,16 +196,16 @@
       width: 62px;
       height: 62px;
       flex: 0 0 62px;
-      border-radius: 12px;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      background: linear-gradient(145deg, rgba(255, 255, 255, 0.09), rgba(14, 15, 19, 0.82));
+      border-radius: 13px;
+      border: 1px solid var(--lg-pill-border);
+      background: var(--lg-pill-bg);
       background-size: cover;
       background-position: center;
       display: grid;
       place-items: center;
-      color: rgba(255, 255, 255, 0.62);
+      color: var(--lg-muted);
       font-size: 22px;
-      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.28);
       cursor: pointer;
       transition: transform 0.18s ease;
     }
@@ -198,7 +221,8 @@
       font-size: 14.5px;
       font-weight: 700;
       letter-spacing: -0.02em;
-      color: #ffffff;
+      color: var(--lg-text);
+      text-shadow: var(--lg-text-shadow);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -206,7 +230,8 @@
     .meta-col span {
       font-size: 11.5px;
       font-weight: 500;
-      color: rgba(215, 219, 229, 0.72);
+      color: var(--lg-muted);
+      text-shadow: var(--lg-text-shadow);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -223,7 +248,8 @@
       align-items: center;
       gap: 9px;
       font: 10px var(--mono);
-      color: rgba(220, 224, 234, 0.68);
+      color: var(--lg-muted);
+      text-shadow: var(--lg-text-shadow);
     }
     input[type="range"] {
       appearance: none;
@@ -232,8 +258,8 @@
       border-radius: 99px;
       background: linear-gradient(
         to right,
-        #ffffff 0 var(--p, 0%),
-        rgba(255, 255, 255, 0.2) var(--p, 0%) 100%
+        var(--lg-track-fill) 0 var(--p, 0%),
+        var(--lg-track-bg) var(--p, 0%) 100%
       );
       cursor: pointer;
       outline: none;
@@ -243,8 +269,8 @@
       width: 10px;
       height: 10px;
       border-radius: 50%;
-      background: #ffffff;
-      box-shadow: 0 0 8px rgba(255, 255, 255, 0.45), 0 2px 5px rgba(0, 0, 0, 0.6);
+      background: var(--lg-track-fill);
+      box-shadow: 0 0 8px rgba(255, 255, 255, 0.35), 0 2px 5px rgba(0, 0, 0, 0.35);
     }
     #mbSeekBar { flex: 1; }
     #mbVolume { width: 78px; }
@@ -268,13 +294,13 @@
       border: 0;
       border-radius: 50%;
       background: transparent;
-      color: rgba(226, 229, 238, 0.72);
+      color: var(--lg-muted);
       display: grid;
       place-items: center;
       cursor: pointer;
       transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
     }
-    .icon-btn:hover { background: rgba(255, 255, 255, 0.11); color: #ffffff; transform: scale(1.06); }
+    .icon-btn:hover { background: var(--lg-pill-bg); color: var(--lg-text); transform: scale(1.06); }
     .icon-btn:active { transform: scale(0.94); }
     .icon-btn.active { color: var(--accent); }
     #mbRepeat.active { color: var(--accent); }
@@ -322,12 +348,12 @@
       height: 34px;
       border: 0;
       border-radius: 50%;
-      background: #ffffff;
-      color: #08090c;
+      background: var(--lg-play-bg);
+      color: var(--lg-play-fg);
       display: grid;
       place-items: center;
       cursor: pointer;
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5), 0 0 14px rgba(255, 255, 255, 0.18);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.6);
       transition: transform 0.15s ease, filter 0.15s ease;
     }
     .play-main:hover { transform: scale(1.07); filter: brightness(1.04); }
@@ -337,7 +363,7 @@
     .ctrl-divider {
       width: 1px;
       height: 18px;
-      background: rgba(255, 255, 255, 0.14);
+      background: var(--lg-divider);
     }
     .volume-row {
       display: flex;
@@ -348,13 +374,9 @@
 </head>
 <body>
   <div class="popover-card">
-    <div class="car-backdrop" aria-hidden="true"></div>
-    <div class="ambient-glow" id="mbGlow" aria-hidden="true"></div>
-    <div class="glass-scrim" aria-hidden="true"></div>
-
     <div class="top-strip">
       <div class="brand-pill">
-        <span class="sm-chip"><img src="../assets/sm-logo.svg" alt="SM"></span>
+        <span class="sm-chip"><img id="mbBrandLogo" src="../assets/app-icon-dark.png" alt="SM"></span>
         <span class="eq-mini paused" id="mbEq" aria-hidden="true"><i></i><i></i><i></i></span>
         <span id="mbStatus">STEVSMEDIA</span>
       </div>

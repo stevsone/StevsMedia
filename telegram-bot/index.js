@@ -56,6 +56,14 @@ import {
 } from './lib/store.js';
 import { BOT_LANGUAGES, getBotStrings, normalizeBotLang } from './lib/i18n-bot.js';
 import {
+  getGlobalAlbum,
+  getGlobalArtist,
+  getGlobalCharts,
+  proxyGlobalAudioStream,
+  resolveFastAudioStream,
+  searchGlobalCatalog,
+} from './lib/aggregator.js';
+import {
   detectPlatform,
   downloadAudioMp3,
   extractFirstUrl,
@@ -2738,7 +2746,8 @@ function startApiServer() {
 
     const u = new URL(req.url || '/', `http://127.0.0.1:${config.port}`);
     const clientIp = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'local').split(',')[0].trim();
-    if (!checkRateLimit(clientIp, 'global', 120, 60000)) {
+    const isMediaStreamReq = u.pathname === '/api/music/stream' || u.pathname.startsWith('/api/audio/');
+    if (!checkRateLimit(clientIp, isMediaStreamReq ? 'media_stream' : 'global', isMediaStreamReq ? 360 : 180, 60000)) {
       return sendJson(res, 429, { ok: false, error: 'Слишком много запросов. Подожди минуту.' });
     }
     const reqOrigin = req.headers.host ? `${req.headers['x-forwarded-proto'] || 'http'}://${req.headers.host}` : `http://127.0.0.1:${config.port}`;
@@ -2752,7 +2761,7 @@ function startApiServer() {
         catalogCount: getCatalogTracks().length,
         recapSeasonActive: isNewYearRecapSeason(),
         mailDelivery: isMailDeliveryConfigured() ? (process.env.RESEND_API_KEY ? 'resend' : 'smtp') : 'none',
-        features: ['spotify', 'apple_music', 'shazam', 'sse', 'tg_connect', 'qr_login', 'password_auth', 'audio_stream', 'resend_otp'],
+        features: ['spotify', 'apple_music', 'shazam', 'sse', 'tg_connect', 'qr_login', 'password_auth', 'audio_stream', 'resend_otp', 'global_aggregator'],
       });
     }
 
@@ -3707,6 +3716,74 @@ function startApiServer() {
       } catch (err) {
         return sendJson(res, 500, { ok: false, error: err.message });
       }
+    }
+
+    // ─── Global Music Aggregator API (100M+ tracks, artists, albums, charts & full-length studio streaming) ───
+    if (u.pathname === '/api/music/search' && req.method === 'GET') {
+      const q = u.searchParams.get('q') || '';
+      const limit = Math.min(30, Math.max(4, Number(u.searchParams.get('limit')) || 12));
+      try {
+        const result = await searchGlobalCatalog(q, limit);
+        return sendJson(res, 200, { ok: true, ...result });
+      } catch (err) {
+        return sendJson(res, 500, { ok: false, error: err.message });
+      }
+    }
+
+    if (u.pathname === '/api/music/charts' && req.method === 'GET') {
+      const limit = Math.min(50, Math.max(5, Number(u.searchParams.get('limit')) || 20));
+      try {
+        const charts = await getGlobalCharts(limit);
+        return sendJson(res, 200, { ok: true, ...charts });
+      } catch (err) {
+        return sendJson(res, 500, { ok: false, error: err.message });
+      }
+    }
+
+    if (u.pathname === '/api/music/artist' && req.method === 'GET') {
+      const id = u.searchParams.get('id') || '';
+      const name = u.searchParams.get('name') || '';
+      try {
+        const profile = await getGlobalArtist({ id, name });
+        if (!profile) return sendJson(res, 404, { ok: false, error: 'Исполнитель не найден в мировом каталоге.' });
+        return sendJson(res, 200, { ok: true, ...profile });
+      } catch (err) {
+        return sendJson(res, 500, { ok: false, error: err.message });
+      }
+    }
+
+    if (u.pathname === '/api/music/album' && req.method === 'GET') {
+      const id = u.searchParams.get('id') || '';
+      try {
+        const albumData = await getGlobalAlbum(id);
+        if (!albumData) return sendJson(res, 404, { ok: false, error: 'Альбом не найден.' });
+        return sendJson(res, 200, { ok: true, ...albumData });
+      } catch (err) {
+        return sendJson(res, 500, { ok: false, error: err.message });
+      }
+    }
+
+    if (u.pathname === '/api/music/prefetch' && req.method === 'GET') {
+      const meta = {
+        id: u.searchParams.get('id') || '',
+        title: u.searchParams.get('title') || '',
+        artist: u.searchParams.get('artist') || '',
+        duration: Number(u.searchParams.get('duration')) || 0,
+        previewUrl: u.searchParams.get('preview') || '',
+      };
+      void resolveFastAudioStream(meta).catch(() => {});
+      return sendJson(res, 200, { ok: true, queued: true });
+    }
+
+    if (u.pathname === '/api/music/stream' && (req.method === 'GET' || req.method === 'HEAD')) {
+      const meta = {
+        id: u.searchParams.get('id') || '',
+        title: u.searchParams.get('title') || '',
+        artist: u.searchParams.get('artist') || '',
+        duration: Number(u.searchParams.get('duration')) || 0,
+        previewUrl: u.searchParams.get('preview') || '',
+      };
+      return proxyGlobalAudioStream(req, res, meta);
     }
 
     // Inspect any Spotify / YouTube / SoundCloud / Apple Music / Yandex Music / TikTok / Reels URL right inside Mini App!

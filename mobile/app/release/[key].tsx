@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -7,6 +7,7 @@ import { TrackRow } from '../../components/TrackRow';
 import { AppIcon } from '../../components/Icons';
 import { getArtistAvatar, getReleaseVersions, MusicTrack } from '../../src/data/tracks';
 import { useMusic } from '../../src/providers/MusicProvider';
+import { fetchGlobalAlbum, GlobalAlbumDetail } from '../../src/services/globalMusic';
 import { accentTextColor, theme, trackCountLabel } from '../../src/theme';
 
 export default function ReleaseDetailScreen() {
@@ -15,6 +16,8 @@ export default function ReleaseDetailScreen() {
   const decodedKey = decodeURIComponent(String(key || ''));
   const {
     allTracks,
+    registerGlobalTracks,
+    ecoApiUrl,
     current,
     playing,
     favorites,
@@ -36,12 +39,39 @@ export default function ReleaseDetailScreen() {
   } = useMusic();
 
   const [pickTrack, setPickTrack] = useState<MusicTrack | null>(null);
+  const [globalAlbum, setGlobalAlbum] = useState<GlobalAlbumDetail | null>(null);
+  const [loadingGlobal, setLoadingGlobal] = useState(false);
+
+  const isGlobalKey = decodedKey.startsWith('dz-album:');
+
+  useEffect(() => {
+    if (!isGlobalKey) {
+      setGlobalAlbum(null);
+      setLoadingGlobal(false);
+      return;
+    }
+    let active = true;
+    setLoadingGlobal(true);
+    void fetchGlobalAlbum(decodedKey, ecoApiUrl)
+      .then((res) => {
+        if (!active) return;
+        setGlobalAlbum(res);
+        if (res?.tracks?.length) registerGlobalTracks(res.tracks);
+      })
+      .finally(() => {
+        if (active) setLoadingGlobal(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isGlobalKey, decodedKey, ecoApiUrl, registerGlobalTracks]);
 
   const albumTracks = useMemo(() => {
+    if (isGlobalKey && globalAlbum?.tracks?.length) return globalAlbum.tracks;
     const found = getReleaseVersions(decodedKey, allTracks);
     if (found.length) return found;
     return allTracks.filter((t) => t.releaseKey === decodedKey.toLowerCase());
-  }, [decodedKey, allTracks]);
+  }, [isGlobalKey, globalAlbum, decodedKey, allTracks]);
 
   const allOffline =
     albumTracks.length > 0 && albumTracks.every((t) => offlineTrackIds.includes(t.id));
@@ -91,11 +121,15 @@ export default function ReleaseDetailScreen() {
             )}
           </View>
 
-          <Text style={styles.title}>{primary?.releaseTitle || decodedKey}</Text>
+          <Text style={styles.title}>{globalAlbum?.album?.title || primary?.releaseTitle || decodedKey}</Text>
 
           {Boolean(primaryArtist) && (
             <Pressable
-              onPress={() => router.push(`/artist/${encodeURIComponent(primaryArtist)}` as never)}
+              onPress={() => {
+                const aid = globalAlbum?.album?.artistId;
+                const suffix = aid ? `?gid=${encodeURIComponent(aid)}` : '';
+                router.push(`/artist/${encodeURIComponent(primaryArtist)}${suffix}` as never);
+              }}
               style={({ pressed }) => [styles.artistLinkRow, pressed && { opacity: 0.72 }]}
             >
               <View style={styles.artistMiniAvatar}>
@@ -163,7 +197,12 @@ export default function ReleaseDetailScreen() {
         </LinearGradient>
 
         <View style={styles.listWrap}>
-          {albumTracks.length === 0 ? (
+          {loadingGlobal && albumTracks.length === 0 ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, paddingVertical: 28 }}>
+              <ActivityIndicator size="small" color="#ffffff" />
+              <Text style={styles.emptyText}>Загружаем треки альбома…</Text>
+            </View>
+          ) : albumTracks.length === 0 ? (
             <Text style={styles.emptyText}>Треки этого альбома не найдены.</Text>
           ) : (
             albumTracks.map((track, idx) => (
