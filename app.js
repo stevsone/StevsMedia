@@ -5949,4 +5949,4 @@ setInterval(()=>{
   if(document.visibilityState!=='visible')return;
   if(isTelegramAccountLinked())void pullLinkedTelegramDownloads();
 },25000);
-if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./service-worker.js?v=192').catch(()=>{});
+if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./service-worker.js?v=193').catch(()=>{});
