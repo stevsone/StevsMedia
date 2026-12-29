@@ -1,6 +1,6 @@
-/* StevsMedia Mobile / iPhone / Tablet PWA Offline-First Service Worker v1.8.0 */
-const SHELL_CACHE = 'stevsmedia-mobile-shell-v180';
-const ASSET_CACHE = 'stevsmedia-mobile-assets-v180';
+/* StevsMedia Mobile / iPhone / Tablet PWA Offline-First Service Worker v1.9.0 */
+const SHELL_CACHE = 'stevsmedia-mobile-shell-v190';
+const ASSET_CACHE = 'stevsmedia-mobile-assets-v190';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
