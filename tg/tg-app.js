@@ -988,15 +988,84 @@
   // -------------------------------------------------------------------------
   const audioEl = $('#tgAudio');
 
+  let _tgPreferredFmt = '';
+  function getPreferredTgStreamFmt() {
+    if (_tgPreferredFmt) return _tgPreferredFmt;
+    try {
+      const ua = navigator.userAgent || '';
+      const isAppleSafari = /iPhone|iPad|iPod/i.test(ua) || (/Safari/i.test(ua) && !/Chrome|Chromium|Edg|OPR|Firefox|Android/i.test(ua));
+      const canOpus = Boolean(audioEl?.canPlayType?.('audio/webm; codecs="opus"'));
+      const canAac = Boolean(audioEl?.canPlayType?.('audio/mp4; codecs="mp4a.40.2"'));
+      if (isAppleSafari && canAac) { _tgPreferredFmt = 'mp4'; return 'mp4'; }
+      if (canOpus) { _tgPreferredFmt = 'webm'; return 'webm'; }
+      if (canAac) { _tgPreferredFmt = 'mp4'; return 'mp4'; }
+    } catch {}
+    _tgPreferredFmt = 'mp3';
+    return 'mp3';
+  }
+
+  function buildTgGlobalStreamUrl(track, fmtOverride = '') {
+    if (!track || !API_BASE) return '';
+    const fmt = fmtOverride || getPreferredTgStreamFmt();
+    const qs = new URLSearchParams();
+    if (track.id && /^(dz:|it:|au:)/i.test(String(track.id))) qs.set('id', String(track.id));
+    if (track.title) qs.set('title', String(track.title));
+    if (track.artist) qs.set('artist', String(track.artist));
+    if (track.duration) qs.set('duration', String(Math.round(Number(track.duration) || 0)));
+    if (track.previewUrl) qs.set('preview', String(track.previewUrl));
+    qs.set('fmt', String(track.id || '').startsWith('au:') ? 'mp3' : fmt);
+    return `${API_BASE}/api/music/stream?${qs.toString()}`;
+  }
+
   function getPlayableSrc(track) {
     if (!track) return '';
-    if (track.src) return track.src;
-    if (track.catalogId && CATALOG_BY_ID.has(track.catalogId)) return CATALOG_BY_ID.get(track.catalogId).src;
     if (track.audioId && API_BASE) return `${API_BASE}/api/audio/${track.audioId}`;
-    if (track.streamUrl) return track.streamUrl;
-    if (track.streamPath && API_BASE) return `${API_BASE}${track.streamPath}`;
-    return '';
+    if (track.streamUrl) {
+      if (track.streamUrl.includes('/api/music/stream') && !/[?&]fmt=/.test(track.streamUrl)) {
+        return `${track.streamUrl}&fmt=${getPreferredTgStreamFmt()}`;
+      }
+      return track.streamUrl;
+    }
+    if (track.streamPath && API_BASE) {
+      const full = `${API_BASE}${track.streamPath}`;
+      if (full.includes('/api/music/stream') && !/[?&]fmt=/.test(full)) {
+        return `${full}&fmt=${getPreferredTgStreamFmt()}`;
+      }
+      return full;
+    }
+    const candidateSrc = track.src || (track.catalogId && CATALOG_BY_ID.has(track.catalogId) ? CATALOG_BY_ID.get(track.catalogId).src : '');
+    if (candidateSrc && !/\/assets\/audio\//i.test(candidateSrc)) return candidateSrc;
+    if (API_BASE && (track.title || track.artist)) {
+      return buildTgGlobalStreamUrl(track);
+    }
+    return candidateSrc || '';
   }
+
+  audioEl?.addEventListener('error', () => {
+    const tr = state.playingTrack;
+    if (!tr || !API_BASE) return;
+    const stage = Number(audioEl.dataset.tgRetryStage || 0);
+    if (stage < 1 && (tr.title || tr.artist)) {
+      audioEl.dataset.tgRetryStage = '1';
+      const fallbackUrl = buildTgGlobalStreamUrl(tr, getPreferredTgStreamFmt());
+      if (fallbackUrl && fallbackUrl !== audioEl.currentSrc) {
+        audioEl.src = fallbackUrl;
+        audioEl.play().catch(() => {});
+        return;
+      }
+    }
+    if (stage < 2 && (tr.title || tr.artist)) {
+      audioEl.dataset.tgRetryStage = '2';
+      const mp3Url = buildTgGlobalStreamUrl(tr, 'mp3');
+      if (mp3Url && mp3Url !== audioEl.currentSrc) {
+        audioEl.src = mp3Url;
+        audioEl.play().catch(() => {});
+      }
+    }
+  });
+  audioEl?.addEventListener('loadedmetadata', () => {
+    delete audioEl.dataset.tgRetryStage;
+  });
 
   function handleForeignClaim(claim) {
     if (!claim || !claim.sessionId || claim.sessionId === SESSION_ID) return;
@@ -1213,6 +1282,7 @@
         }
       } catch {}
     }
+    delete audioEl.dataset.tgRetryStage;
     audioEl.src = resolvedSrc;
     broadcastExclusiveClaim(track);
     audioEl.play().catch(() => toast('Нажми ▶ чтобы начать воспроизведение'));
@@ -1951,9 +2021,9 @@
       const mappedGlobal = [];
       const pushGlobal = (t, isCc = false) => {
         if (!t || !t.title) return;
-        const streamUrl = isCc && t.directStreamUrl
-          ? t.directStreamUrl
-          : `${API_BASE}/api/music/stream?id=${encodeURIComponent(t.id)}&title=${encodeURIComponent(t.title)}&artist=${encodeURIComponent(t.artist || '')}&duration=${Math.round(Number(t.duration) || 0)}${t.previewUrl ? `&preview=${encodeURIComponent(t.previewUrl)}` : ''}`;
+        const streamUrl = API_BASE
+          ? `${API_BASE}/api/music/stream?id=${encodeURIComponent(t.id)}&title=${encodeURIComponent(t.title)}&artist=${encodeURIComponent(t.artist || '')}&duration=${Math.round(Number(t.duration) || 0)}${t.previewUrl ? `&preview=${encodeURIComponent(t.previewUrl)}` : ''}&fmt=${isCc ? 'mp3' : getPreferredTgStreamFmt()}`
+          : (t.directStreamUrl || t.previewUrl || '');
         mappedGlobal.push({
           id: t.id,
           title: t.title,
