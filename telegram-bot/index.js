@@ -59,6 +59,7 @@ import {
 } from './lib/store.js';
 import { BOT_LANGUAGES, getBotStrings, normalizeBotLang } from './lib/i18n-bot.js';
 import {
+  generatePersonalizedRecommendations,
   getGlobalAlbum,
   getGlobalArtist,
   getGlobalCharts,
@@ -698,11 +699,47 @@ function getAccountKeysForUser(user) {
 function decorateDownloadItem(item, baseUrl = '') {
   if (!item) return null;
   const hasAudio = item.audioId && Boolean(getPlayableAudioPath(item.audioId));
+  const cleanBase = baseUrl ? baseUrl.replace(/\/+$/, '') : '';
+  const fallbackQs = new URLSearchParams();
+  if (item.id) fallbackQs.set('id', String(item.id));
+  if (item.title) fallbackQs.set('title', String(item.title));
+  if (item.artist) fallbackQs.set('artist', String(item.artist));
+  if (item.duration) fallbackQs.set('duration', String(Math.round(Number(item.duration) || 0)));
+  const streamPath = hasAudio ? `/api/audio/${item.audioId}` : `/api/music/stream?${fallbackQs.toString()}`;
   return {
     ...item,
-    streamPath: hasAudio ? `/api/audio/${item.audioId}` : '',
-    streamUrl: hasAudio && baseUrl ? `${baseUrl.replace(/\/+$/, '')}/api/audio/${item.audioId}` : '',
+    streamPath,
+    streamUrl: cleanBase ? `${cleanBase}${streamPath}` : (item.streamUrl || ''),
   };
+}
+
+function buildMergedTelegramSaved(user, baseUrl = '') {
+  if (!user) return [];
+  const combined = [...(user.telegramDownloads || []), ...(user.miniFavorites || [])];
+  const map = new Map();
+  for (const raw of combined) {
+    if (!raw || typeof raw !== 'object') continue;
+    const key = raw.catalogId || raw.id || `${String(raw.artist || '').toLowerCase()}::${String(raw.title || '').toLowerCase()}`;
+    if (!key) continue;
+    const prev = map.get(key);
+    if (!prev) {
+      map.set(key, raw);
+    } else {
+      map.set(key, {
+        ...prev,
+        ...raw,
+        audioId: raw.audioId || prev.audioId || '',
+        thumbUrl: raw.thumbUrl || raw.cover || prev.thumbUrl || prev.cover || '',
+        cover: raw.cover || raw.thumbUrl || prev.cover || prev.thumbUrl || '',
+        ts: Math.max(Number(raw.ts) || 0, Number(prev.ts) || 0) || Date.now(),
+      });
+    }
+  }
+  return [...map.values()]
+    .sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0))
+    .slice(0, 200)
+    .map((d) => decorateDownloadItem(d, baseUrl))
+    .filter(Boolean);
 }
 
 function mapTelegramBotPlaylists(user) {
@@ -767,7 +804,7 @@ async function syncTelegramFavoriteToCloud(tgId, track, saved) {
         displayName: user.displayName || user.firstName || '',
       },
       telegramOwnerUserId: user.cloud.userId,
-      telegramDownloads: (user.telegramDownloads || []).slice(0, 150).map((item) => decorateDownloadItem(item, liveApiUrl)),
+      telegramDownloads: buildMergedTelegramSaved(user, liveApiUrl).slice(0, 150),
       botApiUrl: liveApiUrl || existingMeta.botApiUrl || '',
       ecoConnected: typeof user.ecoConnected === 'boolean' ? user.ecoConnected : Boolean(user.cloud?.accessToken),
       appLanguage: user.lang || existingMeta.appLanguage || 'ru',
@@ -815,7 +852,7 @@ async function syncTelegramDownloadsToCloud(tgId) {
       },
       telegramOwnerUserId: user.cloud.userId,
       // Sync Telegram downloads for the optional "Скачанное в Telegram" card in Home ("Только для тебя") + Mini App
-      telegramDownloads: (user.telegramDownloads || []).slice(0, 150).map((d) => decorateDownloadItem(d, liveApiUrl)),
+      telegramDownloads: buildMergedTelegramSaved(user, liveApiUrl).slice(0, 150),
       botApiUrl: liveApiUrl || existingMeta.botApiUrl || '',
       ecoConnected: typeof user.ecoConnected === 'boolean' ? user.ecoConnected : Boolean(user.cloud?.accessToken),
       appLanguage: user.lang || existingMeta.appLanguage || 'ru',
@@ -2936,7 +2973,7 @@ function startApiServer() {
         status: 'linked',
         telegramUser: rec.tgUser,
         apiUrl: liveApiUrl || publicBase,
-        telegramDownloads: (user.telegramDownloads || []).map((d) => decorateDownloadItem(d, publicBase)),
+        telegramDownloads: buildMergedTelegramSaved(user, publicBase),
         playlists: user.playlists || [],
       });
     }
@@ -3111,7 +3148,7 @@ function startApiServer() {
           deviceTokenExpiresAt: Number(rec.deviceTokenExpiresAt),
           telegramUser: targetUser ? { id: targetUser.id, username: targetUser.username || '', firstName: targetUser.firstName || '' } : null,
           apiUrl: liveApiUrl || publicBase,
-          telegramDownloads: targetUser ? (targetUser.telegramDownloads || []).map((d) => decorateDownloadItem(d, publicBase)) : [],
+          telegramDownloads: targetUser ? buildMergedTelegramSaved(targetUser, publicBase) : [],
           playlists: targetUser ? (targetUser.playlists || []) : [],
         });
       } catch (err) {
@@ -3137,7 +3174,7 @@ function startApiServer() {
         telegramUser: rec.tgUser || (user ? { id: user.id, username: user.username || '', firstName: user.firstName || '' } : null),
         deviceLabel: rec.deviceLabel || '',
         apiUrl: liveApiUrl || publicBase,
-        telegramDownloads: isLinked && user ? (user.telegramDownloads || []).map((d) => decorateDownloadItem(d, publicBase)) : [],
+        telegramDownloads: isLinked && user ? buildMergedTelegramSaved(user, publicBase) : [],
         playlists: isLinked && user ? (user.playlists || []) : [],
       });
     }
@@ -3251,7 +3288,7 @@ function startApiServer() {
           appLanguage: user.lang || 'ru',
           telegramUser: { id: user.id, username: user.username || '', firstName: user.firstName || '' },
           apiUrl: liveApiUrl || publicBase,
-          telegramDownloads: isConnected ? (user.telegramDownloads || []).map((d) => decorateDownloadItem(d, publicBase)) : [],
+          telegramDownloads: isConnected ? buildMergedTelegramSaved(user, publicBase) : [],
           playlists: isConnected ? (user.playlists || []) : [],
         });
       } catch (err) {
@@ -3656,7 +3693,7 @@ function startApiServer() {
           scheduleSave();
         }
 
-        const decoratedDownloads = (user.telegramDownloads || []).map((d) => decorateDownloadItem(d, publicBase));
+        const decoratedDownloads = buildMergedTelegramSaved(user, publicBase);
         for (const k of getAccountKeysForUser(user)) {
           broadcastEvent(k, 'library_updated', { linked: true, ts: Date.now() });
         }
@@ -3701,7 +3738,7 @@ function startApiServer() {
         },
         accountKey: `tg:${user.id}`,
         accentColor: user.accentColor || '#e4e4e7',
-        telegramDownloads: (user.telegramDownloads || []).map((d) => decorateDownloadItem(d, publicBase)),
+        telegramDownloads: buildMergedTelegramSaved(user, publicBase),
         playlists: user.playlists || [],
         wrapped: computeYearWrapped(user.id),
       });
@@ -3866,6 +3903,23 @@ function startApiServer() {
       return sendJson(res, 200, { ok: true, queued: true });
     }
 
+    if (u.pathname === '/api/music/recommendations' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const result = await generatePersonalizedRecommendations({
+          mode: body.mode || 'weekly',
+          seedArtists: Array.isArray(body.seedArtists) ? body.seedArtists : [],
+          stationId: body.stationId || '',
+          excludeIds: Array.isArray(body.excludeIds) ? body.excludeIds : [],
+          excludeKeys: Array.isArray(body.excludeKeys) ? body.excludeKeys : [],
+          limit: Number(body.limit) || (body.mode === 'radar' ? 20 : body.mode === 'station' ? 50 : 30),
+        });
+        return sendJson(res, 200, { ok: true, ...result });
+      } catch (err) {
+        return sendJson(res, 500, { ok: false, error: err.message });
+      }
+    }
+
     if (u.pathname === '/api/music/stream' && (req.method === 'GET' || req.method === 'HEAD')) {
       const meta = {
         id: u.searchParams.get('id') || '',
@@ -3873,6 +3927,7 @@ function startApiServer() {
         artist: u.searchParams.get('artist') || '',
         duration: Number(u.searchParams.get('duration')) || 0,
         previewUrl: u.searchParams.get('preview') || '',
+        fmt: u.searchParams.get('fmt') || '',
       };
       return proxyGlobalAudioStream(req, res, meta);
     }
@@ -4085,6 +4140,7 @@ function startApiServer() {
           const favRes = toggleUserMiniFavorite(tgId, body.track);
           notifyUserLibraryUpdated(tgId);
           void syncTelegramFavoriteToCloud(tgId, body.track, favRes.saved);
+          void syncTelegramDownloadsToCloud(tgId);
           return sendJson(res, 200, { ok: true, saved: favRes.saved, miniFavorites: favRes.list });
         }
         return sendJson(res, 200, { ok: true, stats30d: computeListeningChart30d(tgId) });

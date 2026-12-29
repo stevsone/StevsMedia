@@ -112,27 +112,53 @@ export async function resolveGlobalApiBase(preferred?: string): Promise<string> 
   }
 }
 
+export function getPreferredMobileStreamFmt(): 'webm' | 'mp4' | 'mp3' {
+  if (Platform.OS === 'ios') return 'mp4';
+  if (Platform.OS === 'android') return 'webm';
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    try {
+      const ua = navigator.userAgent || '';
+      const isAppleSafari =
+        /iPhone|iPad|iPod/i.test(ua) ||
+        (/Safari/i.test(ua) && !/Chrome|Chromium|Edg|OPR|Firefox|Android/i.test(ua));
+      const a = document.createElement('audio');
+      const canAac = Boolean(a.canPlayType('audio/mp4; codecs="mp4a.40.2"'));
+      const canOpus = Boolean(a.canPlayType('audio/webm; codecs="opus"'));
+      if (isAppleSafari && canAac) return 'mp4';
+      if (canOpus) return 'webm';
+      if (canAac) return 'mp4';
+    } catch {}
+  }
+  return 'mp3';
+}
+
 export function buildGlobalStreamUrl(
   raw: { id?: string; title?: string; artist?: string; duration?: number; previewUrl?: string; directStreamUrl?: string },
-  apiBase: string
+  apiBase: string,
+  fmtOverride?: 'webm' | 'mp4' | 'mp3'
 ): string {
-  if (raw.directStreamUrl && /^https?:\/\//i.test(raw.directStreamUrl)) {
+  const cleanBase = String(apiBase || cachedApiBase || '').replace(/\/+$/, '');
+  const fmt = fmtOverride || getPreferredMobileStreamFmt();
+  if (String(raw.id || '').startsWith('au:')) {
+    if (cleanBase && /^https?:\/\//i.test(cleanBase)) {
+      return `${cleanBase}/api/music/stream?id=${encodeURIComponent(String(raw.id))}&fmt=mp3`;
+    }
+    return raw.directStreamUrl || `https://api.audius.co/v1/tracks/${encodeURIComponent(String(raw.id).slice(3))}/stream?app_name=StevsMedia`;
+  }
+  if (raw.directStreamUrl && /^https?:\/\//i.test(raw.directStreamUrl) && !cleanBase) {
     return raw.directStreamUrl;
   }
-  if (String(raw.id || '').startsWith('au:')) {
-    return `https://api.audius.co/v1/tracks/${encodeURIComponent(String(raw.id).slice(3))}/stream?app_name=StevsMedia`;
-  }
-  const cleanBase = String(apiBase || cachedApiBase || '').replace(/\/+$/, '');
   if (cleanBase && /^https?:\/\//i.test(cleanBase)) {
     const qs = new URLSearchParams();
-    if (raw.id) qs.set('id', String(raw.id));
+    if (raw.id && /^(dz:|it:|au:)/i.test(String(raw.id))) qs.set('id', String(raw.id));
     if (raw.title) qs.set('title', String(raw.title));
     if (raw.artist) qs.set('artist', String(raw.artist));
     if (raw.duration) qs.set('duration', String(Math.round(Number(raw.duration) || 0)));
     if (raw.previewUrl) qs.set('preview', String(raw.previewUrl));
+    qs.set('fmt', fmt);
     return `${cleanBase}/api/music/stream?${qs.toString()}`;
   }
-  return String(raw.previewUrl || '');
+  return String(raw.previewUrl || raw.directStreamUrl || '');
 }
 
 export function rawToGlobalMusicTrack(raw: any, apiBase: string): MusicTrack | null {
@@ -448,6 +474,40 @@ export async function fetchGlobalAlbum(
     return detail;
   } catch {
     return null;
+  }
+}
+
+export async function fetchGlobalRecommendations(
+  params: {
+    mode: 'weekly' | 'radar' | 'station';
+    seedArtists?: string[];
+    stationId?: string;
+    excludeIds?: string[];
+    excludeKeys?: string[];
+    limit?: number;
+  },
+  preferredApi?: string
+): Promise<MusicTrack[]> {
+  const apiBase = await resolveGlobalApiBase(preferredApi);
+  if (!apiBase) return [];
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 14000);
+    const r = await fetch(`${apiBase}/api/music/recommendations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    if (!r.ok) return [];
+    const d = await r.json().catch(() => null);
+    if (!d?.ok || !Array.isArray(d.tracks)) return [];
+    return d.tracks
+      .map((t: any) => rawToGlobalMusicTrack(t, apiBase))
+      .filter(Boolean) as MusicTrack[];
+  } catch {
+    return [];
   }
 }
 

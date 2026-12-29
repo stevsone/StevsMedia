@@ -1297,10 +1297,11 @@ function scoreAudioCandidate(cand, meta) {
   const candCombinedNorm = `${candChannelNorm} ${candTitleNorm}`.trim();
   const candCombinedCompact = normCompact(`${candChannel} ${candTitle}`);
 
-  // Strip parenthetical featuring tags for core title matching
+  // Strip parenthetical featuring / soundtrack / edition tags for core title matching
   const coreTitle = targetTitleRaw
     .replace(/\s*[\[(](?:feat\.?|ft\.?|with)\s+[^\])]+[\])]/gi, '')
-    .replace(/\s*-\s*(?:from\s+.+)$/gi, '')
+    .replace(/\s*[\[(](?:from\s+[^\])]+|remaster(?:ed)?[^\])]*|deluxe[^\])]*|bonus\s+track[^\])]*|original\s+(?:score|soundtrack|motion\s+picture)[^\])]*|explicit|clean|album\s+version|radio\s+edit)[\])]/gi, '')
+    .replace(/\s*-\s*(?:from\s+.+|remaster(?:ed)?.*|deluxe.*)$/gi, '')
     .trim();
   const titleTokens = tokenizeSignificant(coreTitle || targetTitleRaw);
   const targetTitleNorm = normStr(coreTitle || targetTitleRaw);

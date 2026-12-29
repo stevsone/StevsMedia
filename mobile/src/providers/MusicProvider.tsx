@@ -26,7 +26,13 @@ import {
   wipeSecureAuthStorage,
 } from '../lib/supabase';
 import { theme } from '../theme';
-import { prefetchGlobalTrackStream, resolveGlobalApiBase } from '../services/globalMusic';
+import {
+  buildGlobalStreamUrl,
+  fetchGlobalRecommendations,
+  getCachedGlobalApiBase,
+  prefetchGlobalTrackStream,
+  resolveGlobalApiBase,
+} from '../services/globalMusic';
 
 export type Playlist = {
   id: string;
@@ -154,6 +160,8 @@ type WeeklyUserState = {
   weekKey: string;
   trackIds: string[];
   seenTrackIds: string[];
+  seenKeys?: string[];
+  globalSynced?: boolean;
   generatedAt?: number;
 };
 
@@ -759,19 +767,34 @@ export function MusicProvider({ children }: PropsWithChildren) {
         if (!id) continue;
         const cov = String(d?.thumbUrl || d?.cover || '');
         const audioId = String(d?.audioId || '');
-        const src = (audioId && cleanBase ? `${cleanBase}/api/audio/${encodeURIComponent(audioId)}` : '') || String(d?.streamUrl || '');
+        const titleStr = String(d?.title || 'Трек из Telegram');
+        const artistStr = String(d?.artist || 'StevsMedia');
+        const durSec = Number(d?.duration) || 0;
+        const streamFallback =
+          cleanBase && (titleStr || artistStr)
+            ? buildGlobalStreamUrl(
+                {
+                  id: /^(dz:|it:|au:)/i.test(id) ? id : '',
+                  title: titleStr,
+                  artist: artistStr,
+                  duration: durSec,
+                },
+                cleanBase
+              )
+            : String(d?.streamUrl || '');
+        const src = (audioId && cleanBase ? `${cleanBase}/api/audio/${encodeURIComponent(audioId)}` : '') || streamFallback;
         map.set(id, {
           id,
-          title: String(d?.title || 'Трек из Telegram'),
-          artist: String(d?.artist || 'StevsMedia'),
-          album: String(d?.album || 'Скачанное в Telegram'),
-          releaseTitle: String(d?.album || 'Скачанное в Telegram'),
+          title: titleStr,
+          artist: artistStr,
+          album: String(d?.album || 'Плейлист Telegram'),
+          releaseTitle: String(d?.album || 'Плейлист Telegram'),
           releaseKey: `tg-dl:${id}`,
           versionLabel: 'Original',
           playbackRate: 1,
           source: src,
           cover: cov ? { uri: cov } : undefined,
-          durationSec: Number(d?.duration) || 0,
+          durationSec: durSec,
           duration: '',
           rights: 'Статус прав не указан',
           style: 'Telegram',
@@ -1918,7 +1941,34 @@ export function MusicProvider({ children }: PropsWithChildren) {
         return null;
       }
     }
-    return track.source;
+    const rawSrc = track.source;
+    if (typeof rawSrc === 'string') {
+      const needsGlobalResolve =
+        !rawSrc ||
+        rawSrc.includes('/assets/audio/') ||
+        rawSrc.includes('/audio/bones/') ||
+        rawSrc.includes('/audio/qmiir/') ||
+        ((track.style === 'Global Catalog' || track.style === 'Telegram') &&
+          !rawSrc.includes('/api/music/stream') &&
+          !rawSrc.includes('/api/audio/'));
+      if (needsGlobalResolve && isOnlineRef.current) {
+        const cachedBase = getCachedGlobalApiBase();
+        if (cachedBase) {
+          return buildGlobalStreamUrl(
+            {
+              id: /^(dz:|it:|au:)/i.test(track.id) ? track.id : '',
+              title: track.title,
+              artist: track.artist,
+              duration: track.durationSec,
+              previewUrl: rawSrc,
+            },
+            cachedBase
+          );
+        }
+        return null;
+      }
+    }
+    return rawSrc;
   }, []);
 
   const resolvePlayableSource = useCallback(async (track: MusicTrack): Promise<number | string> => {
@@ -1945,7 +1995,33 @@ export function MusicProvider({ children }: PropsWithChildren) {
         } catch {}
       }
     }
-    return track.source;
+    const rawSrc = track.source;
+    if (typeof rawSrc === 'string') {
+      const needsGlobalResolve =
+        !rawSrc ||
+        rawSrc.includes('/assets/audio/') ||
+        rawSrc.includes('/audio/bones/') ||
+        rawSrc.includes('/audio/qmiir/') ||
+        ((track.style === 'Global Catalog' || track.style === 'Telegram') &&
+          !rawSrc.includes('/api/music/stream') &&
+          !rawSrc.includes('/api/audio/'));
+      if (needsGlobalResolve && isOnlineRef.current) {
+        const apiBase = getCachedGlobalApiBase() || (await resolveGlobalApiBase(ecoApiUrlRef.current));
+        if (apiBase) {
+          return buildGlobalStreamUrl(
+            {
+              id: /^(dz:|it:|au:)/i.test(track.id) ? track.id : '',
+              title: track.title,
+              artist: track.artist,
+              duration: track.durationSec,
+              previewUrl: rawSrc,
+            },
+            apiBase
+          );
+        }
+      }
+    }
+    return rawSrc;
   }, []);
 
   const downloadSingleTrackOffline = useCallback(
@@ -2108,6 +2184,9 @@ export function MusicProvider({ children }: PropsWithChildren) {
     if (!localLoaded) return;
     const clock = getUsWeeklyClockMobile();
     const cur = weeklyByUser[weeklyUserKey];
+    if (cur?.globalSynced && cur.weekKey === clock.weekKey && cur.trackIds.length > 0) {
+      return;
+    }
     const catalogIds = new Set(allTracks.map((t) => t.id));
     const validSeen = (cur?.seenTrackIds || []).filter((id) => catalogIds.has(id));
     const targetSize = 30;
@@ -2245,6 +2324,9 @@ export function MusicProvider({ children }: PropsWithChildren) {
     if (!localLoaded) return;
     const clock = getRadarWeeklyClockMobile();
     const cur = radarByUser[weeklyUserKey];
+    if (cur?.globalSynced && cur.weekKey === clock.weekKey && cur.trackIds.length > 0) {
+      return;
+    }
     const catalogIds = new Set(allTracks.map((t) => t.id));
     const validSeen = (cur?.seenTrackIds || []).filter((id) => catalogIds.has(id));
     const targetSize = 20;
@@ -2346,6 +2428,133 @@ export function MusicProvider({ children }: PropsWithChildren) {
     };
   }, [radarByUser, weeklyUserKey, radarClockTick, trackMap]);
 
+  const globalRecSyncedRef = useRef<string>('');
+  useEffect(() => {
+    if (!localLoaded || !isOnlineRef.current) return;
+    const wClock = getUsWeeklyClockMobile();
+    const rClock = getRadarWeeklyClockMobile();
+    const wCur = weeklyByUser[weeklyUserKey];
+    const rCur = radarByUser[weeklyUserKey];
+    const wReady = Boolean(wCur?.globalSynced && wCur.weekKey === wClock.weekKey && wCur.trackIds.length >= 15);
+    const rReady = Boolean(rCur?.globalSynced && rCur.weekKey === rClock.weekKey && rCur.trackIds.length >= 10);
+    if (wReady && rReady) return;
+    const runKey = `${weeklyUserKey}::${wClock.weekKey}::${rClock.weekKey}`;
+    if (globalRecSyncedRef.current === runKey) return;
+    globalRecSyncedRef.current = runKey;
+
+    const normKey = (t: MusicTrack | undefined) => {
+      if (!t) return '';
+      const a = t.artist.split(/,\s*/)[0].toLowerCase().replace(/[^a-zа-яё0-9]+/gi, '').trim();
+      const tt = t.title.replace(/\s*[\[(][^\])]+[\])]/g, '').toLowerCase().replace(/[^a-zа-яё0-9]+/gi, '').trim();
+      return a && tt ? `${a}::${tt}` : '';
+    };
+
+    const weights = new Map<string, number>();
+    const bumpA = (name: string, w: number) => {
+      const k = name.trim();
+      if (k) weights.set(k, (weights.get(k) || 0) + w);
+    };
+    followedArtists.forEach((a) => bumpA(a, 7));
+    favorites.forEach((id) => {
+      const tr = trackMap.get(id);
+      if (tr) tr.artist.split(/,\s*/).forEach((a) => bumpA(a, 4));
+    });
+    recentIds.slice(0, 15).forEach((id) => {
+      const tr = trackMap.get(id);
+      if (tr) tr.artist.split(/,\s*/).forEach((a) => bumpA(a, 2.5));
+    });
+    const seedArtists = [...weights.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0]).slice(0, 8);
+
+    let cancelled = false;
+    void (async () => {
+      let weeklyActiveTracks: MusicTrack[] = [];
+      if (!wReady) {
+        const excludeIds = [...new Set(wCur?.seenTrackIds || [])].slice(-4000);
+        const excludeKeys = [
+          ...new Set([
+            ...(wCur?.seenKeys || []),
+            ...(wCur?.seenTrackIds || []).map((id) => normKey(trackMap.get(id))).filter(Boolean),
+          ]),
+        ].slice(-4000);
+        const wTracks = await fetchGlobalRecommendations(
+          { mode: 'weekly', seedArtists, excludeIds, excludeKeys, limit: 30 },
+          ecoApiUrlRef.current
+        );
+        if (!cancelled && wTracks.length) {
+          weeklyActiveTracks = wTracks;
+          registerGlobalTracks(wTracks);
+          const ids = wTracks.map((t) => t.id);
+          const keys = wTracks.map(normKey).filter(Boolean);
+          setWeeklyByUser((prev) => {
+            const p = prev[weeklyUserKey];
+            return {
+              ...prev,
+              [weeklyUserKey]: {
+                weekKey: wClock.weekKey,
+                trackIds: ids,
+                seenTrackIds: [...new Set([...(p?.seenTrackIds || []), ...ids])].slice(-5000),
+                seenKeys: [...new Set([...(p?.seenKeys || []), ...keys])].slice(-5000),
+                globalSynced: true,
+                generatedAt: Date.now(),
+              },
+            };
+          });
+        }
+      } else {
+        weeklyActiveTracks = (wCur?.trackIds || []).map((id) => trackMap.get(id)).filter((t): t is MusicTrack => Boolean(t));
+      }
+
+      if (!cancelled && !rReady) {
+        const wIds = weeklyActiveTracks.map((t) => t.id);
+        const wKeys = weeklyActiveTracks.map(normKey).filter(Boolean);
+        const excludeIds = [...new Set([...(rCur?.seenTrackIds || []), ...wIds])].slice(-4000);
+        const excludeKeys = [
+          ...new Set([
+            ...(rCur?.seenKeys || []),
+            ...wKeys,
+            ...(rCur?.seenTrackIds || []).map((id) => normKey(trackMap.get(id))).filter(Boolean),
+          ]),
+        ].slice(-4000);
+        const rTracks = await fetchGlobalRecommendations(
+          { mode: 'radar', seedArtists, excludeIds, excludeKeys, limit: 20 },
+          ecoApiUrlRef.current
+        );
+        if (!cancelled && rTracks.length) {
+          registerGlobalTracks(rTracks);
+          const ids = rTracks.map((t) => t.id);
+          const keys = rTracks.map(normKey).filter(Boolean);
+          setRadarByUser((prev) => {
+            const p = prev[weeklyUserKey];
+            return {
+              ...prev,
+              [weeklyUserKey]: {
+                weekKey: rClock.weekKey,
+                trackIds: ids,
+                seenTrackIds: [...new Set([...(p?.seenTrackIds || []), ...ids])].slice(-5000),
+                seenKeys: [...new Set([...(p?.seenKeys || []), ...keys])].slice(-5000),
+                globalSynced: true,
+                generatedAt: Date.now(),
+              },
+            };
+          });
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [
+    localLoaded,
+    weeklyUserKey,
+    weeklyClockTick,
+    radarClockTick,
+    weeklyByUser,
+    radarByUser,
+    followedArtists,
+    favorites,
+    recentIds,
+    trackMap,
+    registerGlobalTracks,
+  ]);
+
   const loadAndPlay = useCallback(
     (track: MusicTrack, startAt?: number, autoplay = true, skipPush = false) => {
       if (!skipPush && !isOnlineRef.current && !isTrackOffline(track.id)) {
@@ -2364,7 +2573,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
       recordTrackStart(track);
       claimLocalPlayback();
 
-      const applyResolvedSource = (resolvedSource: number | string) => {
+      const applyResolvedSource = (resolvedSource: number | string, isFallbackAttempt = false) => {
         if (seq !== playSeqRef.current || !resolvedSource) return;
         lastTrackReplaceAtRef.current = Date.now();
         if (Platform.OS !== 'web') {
@@ -2406,6 +2615,30 @@ export function MusicProvider({ children }: PropsWithChildren) {
           try {
             player.play();
           } catch {}
+          // Auto-recover via Global Music Aggregator if a local test file was deleted or codec failed
+          if (!isFallbackAttempt && isOnlineRef.current && (track.title || track.artist)) {
+            setTimeout(() => {
+              if (seq !== playSeqRef.current || !intendedPlayingRef.current) return;
+              if (statusRef.current.playing || (statusRef.current.duration ?? 0) > 0) return;
+              void resolveGlobalApiBase(ecoApiUrlRef.current).then((apiBase) => {
+                if (!apiBase || seq !== playSeqRef.current || statusRef.current.playing) return;
+                const alreadyStream = typeof resolvedSource === 'string' && resolvedSource.includes('/api/music/stream');
+                const nextUrl = buildGlobalStreamUrl(
+                  {
+                    id: /^(dz:|it:|au:)/i.test(track.id) ? track.id : '',
+                    title: track.title,
+                    artist: track.artist,
+                    duration: track.durationSec,
+                  },
+                  apiBase,
+                  alreadyStream ? 'mp3' : undefined
+                );
+                if (nextUrl && nextUrl !== resolvedSource) {
+                  applyResolvedSource(nextUrl, true);
+                }
+              });
+            }, 3400);
+          }
         } else {
           intendedPlayingRef.current = false;
           try {
@@ -4085,8 +4318,8 @@ export function MusicProvider({ children }: PropsWithChildren) {
   }, [showToast, requireAuth]);
 
   const telegramTracks = useMemo(
-    () => localTracks.filter((t) => t.style === 'Telegram' || t.releaseKey?.startsWith('tg-dl:')),
-    [localTracks]
+    () => (ecoConnected ? localTracks.filter((t) => t.style === 'Telegram' || t.releaseKey?.startsWith('tg-dl:')) : []),
+    [ecoConnected, localTracks]
   );
 
   const effectiveRate = current?.playbackRate || 1;
