@@ -7,19 +7,15 @@ const buildDir = path.resolve(__dirname, '..', 'build');
 const pngPath = path.join(buildDir, 'icon.png');
 const icnsPath = path.join(buildDir, 'icon.icns');
 const paddedPngPath = path.join(buildDir, 'icon-macos.png');
-const tray1xPath = path.join(buildDir, 'trayTemplate.png');
-const tray2xPath = path.join(buildDir, 'trayTemplate@2x.png');
 const forceRebuild = process.argv.includes('--force');
 
 const hasAll =
   fs.existsSync(icnsPath) &&
   fs.statSync(icnsPath).size > 1024 &&
-  fs.existsSync(paddedPngPath) &&
-  fs.existsSync(tray1xPath) &&
-  fs.existsSync(tray2xPath);
+  fs.existsSync(paddedPngPath);
 
 if (!forceRebuild && hasAll) {
-  console.log('StevsMedia macOS icons & Menu Bar template icons ready.');
+  console.log('StevsMedia macOS app icon ready.');
   process.exit(0);
 }
 
@@ -35,15 +31,13 @@ if (process.platform !== 'darwin') {
   throw new Error('build/icon.icns must be generated on macOS or committed to build/.');
 }
 
-// 1. Render macOS Big Sur / Sequoia squircle icon (1024x1024) + Retina Menu Bar SM Template Icon (18x18 & 36x36)
+// 1. Render macOS Big Sur / Sequoia squircle icon (1024x1024)
 const swiftScript = `
 import AppKit
 import CoreGraphics
 
 let srcPath = CommandLine.arguments[1]
 let dstAppPng = CommandLine.arguments[2]
-let dstTray1x = CommandLine.arguments[3]
-let dstTray2x = CommandLine.arguments[4]
 
 guard let srcImage = NSImage(contentsOfFile: srcPath),
       let cgSrc = srcImage.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
@@ -100,57 +94,12 @@ ctx.strokePath()
 ctx.restoreGState()
 
 try savePNG(ctx.makeImage()!, to: dstAppPng)
-
-// --- macOS Menu Bar Template Icon (black + alpha so macOS auto-tints for Dark/Light Menu Bar) ---
-func renderTrayBadge(width: Int, height: Int, to path: String) throws {
-  guard let rep = NSBitmapImageRep(
-    bitmapDataPlanes: nil,
-    pixelsWide: width,
-    pixelsHigh: height,
-    bitsPerSample: 8,
-    samplesPerPixel: 4,
-    hasAlpha: true,
-    isPlanar: false,
-    colorSpaceName: .deviceRGB,
-    bytesPerRow: 0,
-    bitsPerPixel: 0
-  ) else { exit(1) }
-
-  NSGraphicsContext.saveGraphicsState()
-  NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-  let scale = CGFloat(height) / 18.0
-
-  let boxRect = NSRect(x: 0.5 * scale, y: 1.5 * scale, width: CGFloat(width) - 1.0 * scale, height: CGFloat(height) - 3.0 * scale)
-  let borderPath = NSBezierPath(roundedRect: boxRect, xRadius: 4.2 * scale, yRadius: 4.2 * scale)
-  NSColor.black.setStroke()
-  borderPath.lineWidth = 1.45 * scale
-  borderPath.stroke()
-
-  let font = NSFontManager.shared.convert(NSFont.systemFont(ofSize: 9.8 * scale, weight: .black), toHaveTrait: .italicFontMask)
-  let attrs: [NSAttributedString.Key: Any] = [
-    .font: font,
-    .foregroundColor: NSColor.black,
-    .kern: -0.6 * scale
-  ]
-  let text = NSAttributedString(string: "SM", attributes: attrs)
-  let textSize = text.size()
-  let tx = (CGFloat(width) - textSize.width) / 2.0 - 0.3 * scale
-  let ty = (CGFloat(height) - textSize.height) / 2.0 - 0.2 * scale
-  text.draw(at: NSPoint(x: tx, y: ty))
-
-  NSGraphicsContext.restoreGraphicsState()
-  guard let data = rep.representation(using: .png, properties: [:]) else { exit(1) }
-  try data.write(to: URL(fileURLWithPath: path))
-}
-
-try renderTrayBadge(width: 24, height: 18, to: dstTray1x)
-try renderTrayBadge(width: 48, height: 36, to: dstTray2x)
 `;
 
 const tmpSwift = path.join(os.tmpdir(), `stevsmedia-icon-${Date.now()}.swift`);
 fs.writeFileSync(tmpSwift, swiftScript);
 try {
-  execFileSync('swift', [tmpSwift, pngPath, paddedPngPath, tray1xPath, tray2xPath], { stdio: 'inherit' });
+  execFileSync('swift', [tmpSwift, pngPath, paddedPngPath], { stdio: 'inherit' });
 } finally {
   fs.rmSync(tmpSwift, { force: true });
 }
@@ -167,4 +116,4 @@ for (const size of sizes) {
 
 execFileSync('iconutil', ['-c', 'icns', finalIconset, '-o', icnsPath]);
 fs.rmSync(finalIconset, { recursive: true, force: true });
-console.log('Generated macOS squircle build/icon.icns and Retina trayTemplate icons.');
+console.log('Generated macOS squircle build/icon.icns.');

@@ -1657,41 +1657,9 @@
       closeFullscreenPlayer();
     }
   });
-  let lastMenuBarPush = 0;
-  function pushMenuBarPlaybackState(force = false) {
-    if (!window.stevsmediaDesktop?.updateMenuBarState) return;
-    const now = Date.now();
-    if (!force && now - lastMenuBarPush < 350) return;
-    lastMenuBarPush = now;
-    const track = activeTrackId ? trackById(activeTrackId) : null;
-    const dur = effectiveDuration(audio, track);
-    const cur = effectiveCurrentTime(audio, track);
-    const accent = getComputedStyle(document.documentElement).getPropertyValue('--sm-accent').trim() || '#e11d48';
-    window.stevsmediaDesktop.updateMenuBarState({
-      hasTrack: Boolean(track),
-      id: track?.id || '',
-      title: track?.title || 'Твоя музыка ждёт',
-      artist: track?.artist || 'StevsMedia',
-      album: track?.releaseTitle || track?.album || '',
-      cover: track?.cover || '',
-      isPlaying: Boolean(track && !audio.paused),
-      currentTime: Number.isFinite(cur) ? cur : 0,
-      duration: Number.isFinite(dur) ? dur : 0,
-      volume: Number($('#volumeBar')?.value ?? 0.8),
-      muted: Boolean(audio.muted),
-      isFavorite: Boolean(track && state.favorites.includes(track.id)),
-      shuffle: shuffleMode > 0,
-      shuffleMode,
-      repeat: repeatMode > 0,
-      repeatMode,
-      accent
-    });
-  }
-
   window.addEventListener('stevsmedia:playback-ui', () => {
     const overlay = $('#fullscreenPlayer');
     if (overlay && !overlay.hidden) syncFullscreenPlayerUI(false);
-    pushMenuBarPlaybackState(true);
   });
   window.addEventListener('stevsmedia:track-changed', () => {
     const overlay = $('#fullscreenPlayer');
@@ -1700,63 +1668,7 @@
   window.addEventListener('stevsmedia:timeupdate', () => {
     const overlay = $('#fullscreenPlayer');
     if (overlay && !overlay.hidden) syncFullscreenTimeUI();
-    pushMenuBarPlaybackState(false);
   });
-
-  if (window.stevsmediaDesktop?.onMenuBarCommand) {
-    window.stevsmediaDesktop.onMenuBarCommand(cmd => {
-      if (!cmd || !cmd.type) return;
-      if (cmd.type === 'request-state') {
-        pushMenuBarPlaybackState(true);
-        return;
-      }
-      if (cmd.type === 'toggle') {
-        $('#playBtn')?.click();
-      } else if (cmd.type === 'stop') {
-        cancelCrossfade();
-        audio.pause();
-        try { audio.currentTime = 0; } catch {}
-        syncMainPlayBtn(false);
-        $('#currentTime').textContent = '0:00';
-        $('#seekBar').value = '0';
-        $('#seekBar').style.setProperty('--seek-progress', '0%');
-        window.dispatchEvent(new CustomEvent('stevsmedia:playback-ui'));
-      } else if (cmd.type === 'next') {
-        $('#nextBtn')?.click();
-      } else if (cmd.type === 'previous') {
-        $('#prevBtn')?.click();
-      } else if (cmd.type === 'favorite') {
-        $('#playerFavorite')?.click();
-      } else if (cmd.type === 'shuffle') {
-        $('#shuffleBtn')?.click();
-      } else if (cmd.type === 'repeat') {
-        $('#repeatBtn')?.click();
-      } else if (cmd.type === 'mute') {
-        $('#volumeMuteBtn')?.click();
-      } else if (cmd.type === 'seek' && Number.isFinite(cmd.ratio)) {
-        const dur = effectiveDuration(audio);
-        const rate = Number(audio.playbackRate) || 1;
-        if (dur > 0) {
-          const pct = Math.max(0, Math.min(100, cmd.ratio * 100));
-          $('#seekBar').value = String(pct);
-          $('#seekBar').style.setProperty('--seek-progress', `${pct}%`);
-          try { audio.currentTime = Math.max(0, Math.min(dur - 0.05, dur * (pct / 100)) * rate); } catch {}
-          $('#currentTime').textContent = formatTime(effectiveCurrentTime(audio));
-        }
-      } else if (cmd.type === 'volume' && Number.isFinite(cmd.value)) {
-        const vol = Math.max(0, Math.min(1, Number(cmd.value)));
-        const bar = $('#volumeBar');
-        if (bar) {
-          bar.value = String(vol);
-          bar.dispatchEvent(new Event('input'));
-        }
-      }
-      setTimeout(() => pushMenuBarPlaybackState(true), 40);
-    });
-  }
-
-  setTimeout(() => pushMenuBarPlaybackState(true), 250);
-  setTimeout(() => pushMenuBarPlaybackState(true), 1200);
 
   window.stevsmediaDesktop?.onUpdateProgress?.(progress => {
     const progWrap = $('#appUpdateProgressWrap');

@@ -9,8 +9,7 @@ const {
   safeStorage,
   screen,
   session,
-  shell,
-  Tray
+  shell
 } = require('electron');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -264,21 +263,6 @@ async function verifyReleaseChecksum(releaseDownloadUrl, assetFileName, actualSh
 }
 
 let mainWindow = null;
-let tray = null;
-let trayWindow = null;
-let latestPlaybackState = {
-  hasTrack: false,
-  title: 'Твоя музыка ждёт',
-  artist: 'StevsMedia',
-  album: '',
-  cover: '',
-  isPlaying: false,
-  currentTime: 0,
-  duration: 0,
-  volume: 0.8,
-  muted: false,
-  isFavorite: false
-};
 
 const geometryFile = () => path.join(app.getPath('userData'), 'window-geometry.json');
 
@@ -327,13 +311,7 @@ function sendMediaKey(action) {
   mainWindow.webContents.send('stevsmedia:media-key', action);
 }
 
-function sendMenuBarCommandToMain(cmd) {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  mainWindow.webContents.send('stevsmedia:menubar-command-to-main', cmd);
-}
-
 function focusMainWindow() {
-  if (trayWindow && !trayWindow.isDestroyed()) trayWindow.hide();
   if (!mainWindow || mainWindow.isDestroyed()) {
     createWindow();
     return;
@@ -393,135 +371,6 @@ function configureSessionSecurity() {
       return;
     }
     callback({ responseHeaders: details.responseHeaders });
-  });
-}
-
-function loadTrayIcon() {
-  if (process.platform === 'darwin') {
-    const templatePath = path.join(__dirname, '..', 'build', 'trayTemplate.png');
-    if (fs.existsSync(templatePath)) {
-      const img = nativeImage.createFromPath(templatePath);
-      if (!img.isEmpty()) {
-        img.setTemplateImage(true);
-        return img;
-      }
-    }
-  }
-  const winIco = path.join(__dirname, '..', 'build', 'icon.ico');
-  if (process.platform === 'win32' && fs.existsSync(winIco)) {
-    const ico = nativeImage.createFromPath(winIco);
-    if (!ico.isEmpty()) return ico.resize({ width: 16, height: 16 });
-  }
-  const fallback = nativeImage.createFromPath(path.join(__dirname, '..', 'build', 'icon.png'));
-  if (!fallback.isEmpty()) {
-    return fallback.resize({ width: 18, height: 18 });
-  }
-  return nativeImage.createEmpty();
-}
-
-function updateTrayTitle(state) {
-  if (!tray || tray.isDestroyed()) return;
-  tray.setTitle('');
-  if (!state || !state.hasTrack) {
-    tray.setToolTip('StevsMedia');
-    return;
-  }
-  const shortTitle = String(state.title || '').trim();
-  const shortArtist = String(state.artist || '').split(',')[0].trim();
-  tray.setToolTip(`StevsMedia — ${shortTitle}${shortArtist ? ` (${shortArtist})` : ''}`);
-}
-
-function createTrayPopover() {
-  const menubarHtmlPath = path.join(__dirname, 'menubar.html');
-  trayWindow = new BrowserWindow({
-    width: 400,
-    height: 224,
-    show: false,
-    frame: false,
-    resizable: false,
-    movable: false,
-    fullscreenable: false,
-    skipTaskbar: true,
-    alwaysOnTop: true,
-    transparent: true,
-    backgroundColor: '#00000000',
-    hasShadow: true,
-    roundedCorners: true,
-    vibrancy: 'popover',
-    visualEffectState: 'active',
-    webPreferences: {
-      preload: path.join(__dirname, 'menubar-preload.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      webSecurity: true,
-      allowRunningInsecureContent: false,
-      webviewTag: false,
-      navigateOnDragDrop: false,
-      spellcheck: false
-    }
-  });
-
-  hardenWebContents(trayWindow.webContents, menubarHtmlPath);
-
-  if (process.platform === 'darwin') {
-    trayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  }
-
-  trayWindow.loadFile(menubarHtmlPath);
-  trayWindow.webContents.on('did-finish-load', () => {
-    trayWindow?.webContents.send('stevsmedia:menubar-state', latestPlaybackState);
-  });
-  trayWindow.on('blur', () => {
-    if (trayWindow && !trayWindow.isDestroyed() && trayWindow.isVisible() && !mainWindow?.isFocused()) {
-      trayWindow.hide();
-    }
-  });
-}
-
-function toggleTrayPopover() {
-  if (!trayWindow || trayWindow.isDestroyed()) createTrayPopover();
-  if (trayWindow.isVisible()) {
-    trayWindow.hide();
-    return;
-  }
-  const trayBounds = tray.getBounds();
-  const winBounds = trayWindow.getBounds();
-  const display = screen.getDisplayNearestPoint({ x: trayBounds.x, y: trayBounds.y });
-  const area = display.workArea;
-
-  let x = Math.round(trayBounds.x + trayBounds.width / 2 - winBounds.width / 2);
-  let y = Math.round(trayBounds.y + trayBounds.height + 6);
-  x = Math.max(area.x + 8, Math.min(x, area.x + area.width - winBounds.width - 8));
-  if (y + winBounds.height > area.y + area.height) {
-    y = Math.max(area.y + 8, trayBounds.y - winBounds.height - 6);
-  }
-
-  trayWindow.setPosition(x, y, false);
-  trayWindow.webContents.send('stevsmedia:menubar-state', latestPlaybackState);
-  trayWindow.show();
-  trayWindow.focus();
-}
-
-function setupTray() {
-  if (tray) return;
-  tray = new Tray(loadTrayIcon());
-  tray.setToolTip('StevsMedia');
-  createTrayPopover();
-
-  tray.on('click', () => toggleTrayPopover());
-  tray.on('right-click', () => {
-    const contextMenu = Menu.buildFromTemplate([
-      { label: 'Открыть StevsMedia', click: () => focusMainWindow() },
-      { type: 'separator' },
-      { label: latestPlaybackState.isPlaying ? 'Пауза' : 'Воспроизвести', click: () => sendMenuBarCommandToMain({ type: 'toggle' }) },
-      { label: 'Стоп', click: () => sendMenuBarCommandToMain({ type: 'stop' }) },
-      { label: 'Следующий трек', click: () => sendMenuBarCommandToMain({ type: 'next' }) },
-      { label: 'Предыдущий трек', click: () => sendMenuBarCommandToMain({ type: 'previous' }) },
-      { type: 'separator' },
-      { label: 'Выйти из StevsMedia', role: 'quit' }
-    ]);
-    tray.popUpContextMenu(contextMenu);
   });
 }
 
@@ -1282,21 +1131,6 @@ ipcMain.handle('stevsmedia:download-and-open-update', async (event, payload) => 
   }
 });
 
-ipcMain.on('stevsmedia:menubar-state-update', (event, state) => {
-  if (!isTrustedAppFrame(event.senderFrame)) return;
-  if (!state || typeof state !== 'object') return;
-  latestPlaybackState = { ...latestPlaybackState, ...state };
-  updateTrayTitle(latestPlaybackState);
-  if (trayWindow && !trayWindow.isDestroyed()) {
-    trayWindow.webContents.send('stevsmedia:menubar-state', latestPlaybackState);
-  }
-});
-
-ipcMain.on('stevsmedia:menubar-command', (event, cmd) => {
-  if (!isTrustedAppFrame(event.senderFrame)) return;
-  sendMenuBarCommandToMain(cmd);
-});
-
 ipcMain.on('stevsmedia:focus-main', event => {
   if (!isTrustedAppFrame(event.senderFrame)) return;
   focusMainWindow();
@@ -1399,7 +1233,6 @@ app.whenReady().then(() => {
   createWindow();
   applySystemThemeAppIcon();
   nativeTheme.on('updated', applySystemThemeAppIcon);
-  setupTray();
   startDesktopEcoBridge();
 
   const initialArgUrl = Array.isArray(process.argv) ? process.argv.find((a) => String(a).startsWith('stevsmedia://')) : '';
@@ -1422,7 +1255,6 @@ app.on('will-quit', () => {
     try { ecoBridgeServer.close(); } catch {}
     ecoBridgeServer = null;
   }
-  if (tray && !tray.isDestroyed()) tray.destroy();
 });
 
 app.on('window-all-closed', () => {

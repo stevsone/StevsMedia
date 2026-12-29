@@ -26,15 +26,6 @@ contextBridge.exposeInMainWorld('stevsmediaDesktop', {
     ipcRenderer.on('stevsmedia:media-key', handler);
     return () => ipcRenderer.removeListener('stevsmedia:media-key', handler);
   },
-  updateMenuBarState(state) {
-    ipcRenderer.send('stevsmedia:menubar-state-update', state);
-  },
-  onMenuBarCommand(callback) {
-    if (typeof callback !== 'function') return () => {};
-    const handler = (_event, cmd) => callback(cmd);
-    ipcRenderer.on('stevsmedia:menubar-command-to-main', handler);
-    return () => ipcRenderer.removeListener('stevsmedia:menubar-command-to-main', handler);
-  },
   getAppVersion() {
     return ipcRenderer.invoke('stevsmedia:get-app-version');
   },
