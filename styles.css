@@ -20623,3 +20623,255 @@ body.sm-v2[data-theme-mode="light"] .st-import-chips span {
   background: #E5E7EB;
   color: #111827;
 }
+
+/* ─── Spotify-Grade Personalized Home: Jump-Back-In 2x4 Grid, Eyebrows, Because-You-Listened & Now Playing Queue ─── */
+.home-dynamic-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+#page-home {
+  position: relative;
+}
+#page-home::before {
+  content: '';
+  position: absolute;
+  top: -18px;
+  left: -24px;
+  right: -24px;
+  height: 260px;
+  background: radial-gradient(ellipse 68% 90% at 24% 0%, color-mix(in srgb, var(--home-jump-tint, var(--sm-accent, #e11d48)) 24%, transparent), transparent 72%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.42s ease;
+  z-index: 0;
+}
+#page-home.has-jump-tint::before {
+  opacity: 1;
+}
+#page-home > * {
+  position: relative;
+  z-index: 1;
+}
+
+.home-jumpback-section {
+  margin: 4px 0 22px;
+}
+.home-jumpback-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 1180px) {
+  .home-jumpback-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.home-jumpback-tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 56px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.065);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.16s ease;
+}
+.home-jumpback-tile:hover {
+  background: rgba(255, 255, 255, 0.125);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+.home-jumpback-main {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 46px 0 0;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.home-jumpback-art {
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+  background-size: cover;
+  background-position: center;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 16px;
+  color: #ffffff;
+  box-shadow: 4px 0 14px rgba(0, 0, 0, 0.28);
+}
+.home-jumpback-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #f4f6fa;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-jumpback-play {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%) scale(0.86);
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--sm-accent, #e11d48);
+  color: var(--sm-accent-ink, #ffffff);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  opacity: 0;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.42);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.home-jumpback-play svg {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+}
+.home-jumpback-tile:hover .home-jumpback-play,
+.home-jumpback-tile:focus-within .home-jumpback-play {
+  opacity: 1;
+  transform: translateY(-50%) scale(1);
+}
+.home-jumpback-play:hover {
+  transform: translateY(-50%) scale(1.07);
+}
+
+.home-rail-eyebrow {
+  margin: 0 0 3px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(182, 189, 204, 0.72);
+}
+
+.home-because-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.home-because-avatar {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background-size: cover;
+  background-position: center;
+  background-color: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+}
+
+/* Right Panel: Next in Queue Card & Inline Follow Pill */
+.now-artist-body-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.now-artist-follow-pill {
+  flex-shrink: 0;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: transparent;
+  color: #f4f6fa;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
+}
+.now-artist-follow-pill:hover {
+  border-color: rgba(255, 255, 255, 0.65);
+  background: rgba(255, 255, 255, 0.08);
+}
+.now-artist-follow-pill.following {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.4);
+}
+.now-queue-card {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.now-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.now-queue-head b {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f4f6fa;
+}
+.now-queue-open-btn {
+  border: 0;
+  background: transparent;
+  color: rgba(190, 196, 210, 0.85);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+.now-queue-open-btn:hover {
+  color: #ffffff;
+  text-decoration: underline;
+}
+
+/* Frost Light theme overrides for new Spotify sections */
+body.sm-v2[data-theme-mode="light"] .home-jumpback-tile {
+  background: #FFFFFF;
+  border-color: rgba(15, 23, 42, 0.08);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+body.sm-v2[data-theme-mode="light"] .home-jumpback-tile:hover {
+  background: #F1F3F7;
+  border-color: rgba(15, 23, 42, 0.14);
+}
+body.sm-v2[data-theme-mode="light"] .home-jumpback-title {
+  color: #111827;
+}
+body.sm-v2[data-theme-mode="light"] .home-jumpback-art {
+  box-shadow: 2px 0 8px rgba(15, 23, 42, 0.08);
+}
+body.sm-v2[data-theme-mode="light"] .home-rail-eyebrow {
+  color: #4B5563;
+}
+body.sm-v2[data-theme-mode="light"] .now-queue-card {
+  background: #F4F5F7;
+  border-color: rgba(15, 23, 42, 0.08);
+}
+body.sm-v2[data-theme-mode="light"] .now-queue-head b {
+  color: #111827;
+}
+body.sm-v2[data-theme-mode="light"] .now-queue-open-btn {
+  color: #4B5563;
+}
+body.sm-v2[data-theme-mode="light"] .now-artist-follow-pill {
+  color: #111827;
+  border-color: rgba(15, 23, 42, 0.25);
+}
+body.sm-v2[data-theme-mode="light"] .now-artist-follow-pill:hover,
+body.sm-v2[data-theme-mode="light"] .now-artist-follow-pill.following {
+  background: #E5E7EB;
+  border-color: rgba(15, 23, 42, 0.42);
+}

@@ -1,5 +1,5 @@
-/* StevsMedia Apple Watch & Wear OS Offline-First Service Worker v2.0.0 */
-const WATCH_SHELL_CACHE = 'stevsmedia-watch-shell-v200';
+/* StevsMedia Apple Watch & Wear OS Offline-First Service Worker v2.1.0 */
+const WATCH_SHELL_CACHE = 'stevsmedia-watch-shell-v210';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
