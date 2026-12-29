@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,6 +23,11 @@ import {
   WEEKLY_DISCOVERIES_ID,
 } from '../../src/data/tracks';
 import { useMusic } from '../../src/providers/MusicProvider';
+import {
+  fetchGlobalHomeFeed,
+  GlobalAlbumSummary,
+  GlobalHomeFeedResult,
+} from '../../src/services/globalMusic';
 import { accentTextColor, hexToRgba, theme, trackCountLabel } from '../../src/theme';
 import { AppIcon } from '../../components/Icons';
 
@@ -50,7 +55,9 @@ export default function HomeScreen() {
     current,
     playing,
     recentTracks,
+    favorites,
     followedArtists,
+    searchHistory,
     savedReleaseKeys,
     toggleSavedRelease,
     allTracks,
@@ -69,12 +76,52 @@ export default function HomeScreen() {
     radarTracks,
     recapStoriesEnabled,
     setRecapModalPeriod,
+    registerGlobalTracks,
     showToast,
   } = useMusic();
 
   const [filter, setFilter] = useState<HomeFilter>('all');
   const [stationsExpanded, setStationsExpanded] = useState(false);
   const [previewReleaseKey, setPreviewReleaseKey] = useState<string | null>(null);
+  const [homeFeed, setHomeFeed] = useState<GlobalHomeFeedResult | null>(null);
+
+  const tasteSeedKey = useMemo(() => {
+    const weights = new Map<string, number>();
+    const bump = (name: string, w: number) => {
+      const k = name.trim();
+      if (k && k.length >= 2) weights.set(k, (weights.get(k) || 0) + w);
+    };
+    followedArtists.forEach((a) => bump(a, 7));
+    const tMap = new Map(allTracks.map((t) => [t.id, t]));
+    favorites.slice(0, 20).forEach((id) => {
+      const tr = tMap.get(id);
+      if (tr) tr.artist.split(/,\s*/).forEach((a) => bump(a, 4));
+    });
+    recentTracks.slice(0, 15).forEach((tr) => tr.artist.split(/,\s*/).forEach((a) => bump(a, 2.5)));
+    searchHistory.slice(0, 10).forEach((item) => {
+      if (item.type === 'artist' && item.title) bump(item.title, 4);
+      else if (item.title) bump(item.title, 1.5);
+    });
+    const top = [...weights.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0]).slice(0, 8);
+    return top.join('|');
+  }, [followedArtists, favorites, recentTracks, searchHistory, allTracks]);
+
+  useEffect(() => {
+    if (!isOnline) return;
+    let alive = true;
+    const seedArtists = tasteSeedKey ? tasteSeedKey.split('|').filter(Boolean) : [];
+    const searchQueries = searchHistory.slice(0, 6).map((x) => x.title).filter(Boolean);
+    void fetchGlobalHomeFeed({ seedArtists, searchQueries }).then((res) => {
+      if (!alive || !res) return;
+      const toReg = [
+        ...(res.becauseYouListened?.tracks || []),
+        ...(res.listenToday || []),
+      ];
+      if (toReg.length) registerGlobalTracks(toReg);
+      setHomeFeed(res);
+    });
+    return () => { alive = false; };
+  }, [isOnline, tasteSeedKey, searchHistory, registerGlobalTracks]);
   const showRecapPill = recapStoriesEnabled && isYearRecapSeasonActive();
   const targetYear = getYearRecapTargetYear();
   const isMusicGroupActive = filter === 'music' || filter === 'followed';
@@ -433,21 +480,59 @@ export default function HomeScreen() {
               </Text>
             </Pressable>
 
-            <Pressable
-              onPress={() => router.push(`/playlist/${TELEGRAM_PLAYLIST_ID}` as never)}
-              style={({ pressed }) => [styles.albumCard, { width: cardWidth }, pressed && styles.pressed]}
-            >
-              <View style={[styles.albumCover, { width: cardWidth, height: cardWidth, backgroundColor: '#0e1726' }]}>
-                <Image source={TELEGRAM_PLAYLIST_COVER} style={styles.coverImg} />
-              </View>
-              <Text style={styles.albumType}>Плейлист · Telegram</Text>
-              <Text numberOfLines={1} style={styles.albumTitle}>
-                Плейлист Telegram
-              </Text>
-              <Text numberOfLines={1} style={styles.albumArtist}>
-                {telegramTracks.length > 0 ? trackCountLabel(telegramTracks.length) : '@StevsMedia_bot'}
-              </Text>
-            </Pressable>
+            {telegramTracks.length > 0 && (
+              <Pressable
+                onPress={() => router.push(`/playlist/${TELEGRAM_PLAYLIST_ID}` as never)}
+                style={({ pressed }) => [styles.albumCard, { width: cardWidth }, pressed && styles.pressed]}
+              >
+                <View style={[styles.albumCover, { width: cardWidth, height: cardWidth, backgroundColor: '#0e1726' }]}>
+                  <Image source={TELEGRAM_PLAYLIST_COVER} style={styles.coverImg} />
+                </View>
+                <Text style={styles.albumType}>Плейлист · Telegram</Text>
+                <Text numberOfLines={1} style={styles.albumTitle}>
+                  Плейлист Telegram
+                </Text>
+                <Text numberOfLines={1} style={styles.albumArtist}>
+                  {trackCountLabel(telegramTracks.length)}
+                </Text>
+              </Pressable>
+            )}
+          </ScrollView>
+        </View>
+      )}
+
+      {/* «Похоже на [Артист]» — Spotify-style Taste Anchor Shelf */}
+      {filter === 'all' && homeFeed?.becauseYouListened && homeFeed.becauseYouListened.tracks.length > 0 && (
+        <View style={styles.section}>
+          <Text style={styles.albumType}>{homeFeed.becauseYouListened.eyebrow}</Text>
+          <Text style={styles.sectionTitle}>{homeFeed.becauseYouListened.title}</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
+            {homeFeed.becauseYouListened.tracks.slice(0, 14).map((tr) => (
+              <Pressable
+                key={`byl-${tr.id}`}
+                onPress={() => (current?.id === tr.id ? toggle() : play(tr, homeFeed.becauseYouListened!.tracks))}
+                style={({ pressed }) => [styles.albumCard, { width: cardWidth - 10 }, pressed && styles.pressed]}
+              >
+                <View
+                  style={[
+                    styles.albumCover,
+                    { width: cardWidth - 10, height: cardWidth - 10, backgroundColor: tr.color },
+                  ]}
+                >
+                  {tr.cover ? (
+                    <Image source={tr.cover} style={styles.coverImg} />
+                  ) : (
+                    <AppIcon name="music" size={26} color={theme.silver} />
+                  )}
+                </View>
+                <Text numberOfLines={1} style={[styles.albumTitle, { marginTop: 8 }]}>
+                  {tr.title}
+                </Text>
+                <Text numberOfLines={1} style={styles.albumArtist}>
+                  {tr.artist}
+                </Text>
+              </Pressable>
+            ))}
           </ScrollView>
         </View>
       )}
@@ -725,51 +810,105 @@ export default function HomeScreen() {
         </View>
       )}
 
-      {/* «Исполнители» — Circular Artist Cards (BONES + future artists) */}
+      {/* «Исполнители» — Taste-Adaptive Circular Artist Cards */}
       {filter === 'all' && (
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Исполнители</Text>
+          <Text style={styles.sectionTitle}>
+            {homeFeed?.personalized ? 'Твои любимые исполнители' : 'Исполнители'}
+          </Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
-            {featuredArtists.map((name) => {
-              const avatar = getArtistAvatar(name, allTracks);
-              const verified = Boolean(getArtistProfile(name)?.verified);
-              return (
-                <Pressable
-                  key={name}
-                  onPress={() => router.push(`/artist/${encodeURIComponent(name)}` as never)}
-                  style={({ pressed }) => [styles.artistCard, { width: artistSize }, pressed && styles.pressed]}
-                >
-                  <View
-                    style={[
-                      styles.artistCircle,
-                      { width: artistSize, height: artistSize, borderRadius: artistSize / 2 },
-                    ]}
+            {homeFeed?.artists?.length
+              ? homeFeed.artists.slice(0, 14).map((ga) => (
+                  <Pressable
+                    key={`ga-${ga.id}`}
+                    onPress={() => router.push(`/artist/${encodeURIComponent(ga.name)}` as never)}
+                    style={({ pressed }) => [styles.artistCard, { width: artistSize }, pressed && styles.pressed]}
                   >
-                    {avatar ? (
-                      <Image source={avatar} style={styles.coverImg} />
-                    ) : (
-                      <Text style={styles.artistInitial}>{name.slice(0, 1).toUpperCase()}</Text>
-                    )}
-                  </View>
-                  <View style={styles.artistNameRow}>
-                    <Text numberOfLines={1} style={styles.artistName}>
-                      {name}
-                    </Text>
-                    {verified && <AppIcon name="verified" size={14} color={theme.verifiedGreen} />}
-                  </View>
-                </Pressable>
-              );
-            })}
+                    <View
+                      style={[
+                        styles.artistCircle,
+                        { width: artistSize, height: artistSize, borderRadius: artistSize / 2 },
+                      ]}
+                    >
+                      {ga.avatar ? (
+                        <Image source={{ uri: ga.avatar }} style={styles.coverImg} />
+                      ) : (
+                        <Text style={styles.artistInitial}>{ga.name.slice(0, 1).toUpperCase()}</Text>
+                      )}
+                    </View>
+                    <View style={styles.artistNameRow}>
+                      <Text numberOfLines={1} style={styles.artistName}>
+                        {ga.name}
+                      </Text>
+                      {ga.verified && <AppIcon name="verified" size={14} color={theme.verifiedGreen} />}
+                    </View>
+                  </Pressable>
+                ))
+              : featuredArtists.map((name) => {
+                  const avatar = getArtistAvatar(name, allTracks);
+                  const verified = Boolean(getArtistProfile(name)?.verified);
+                  return (
+                    <Pressable
+                      key={name}
+                      onPress={() => router.push(`/artist/${encodeURIComponent(name)}` as never)}
+                      style={({ pressed }) => [styles.artistCard, { width: artistSize }, pressed && styles.pressed]}
+                    >
+                      <View
+                        style={[
+                          styles.artistCircle,
+                          { width: artistSize, height: artistSize, borderRadius: artistSize / 2 },
+                        ]}
+                      >
+                        {avatar ? (
+                          <Image source={avatar} style={styles.coverImg} />
+                        ) : (
+                          <Text style={styles.artistInitial}>{name.slice(0, 1).toUpperCase()}</Text>
+                        )}
+                      </View>
+                      <View style={styles.artistNameRow}>
+                        <Text numberOfLines={1} style={styles.artistName}>
+                          {name}
+                        </Text>
+                        {verified && <AppIcon name="verified" size={14} color={theme.verifiedGreen} />}
+                      </View>
+                    </Pressable>
+                  );
+                })}
           </ScrollView>
         </View>
       )}
 
-      {/* «Новые релизы» */}
+      {/* «Новые релизы для тебя» */}
       {filter === 'all' && (
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Новые релизы</Text>
+          <Text style={styles.sectionTitle}>Новые релизы для тебя</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
-            {albums.slice(0, 14).map(renderAlbumCard)}
+            {homeFeed?.newReleases?.length
+              ? homeFeed.newReleases.slice(0, 14).map((alb: GlobalAlbumSummary) => (
+                  <Pressable
+                    key={`gnr-${alb.id}`}
+                    onPress={() => router.push(`/release/${encodeURIComponent(`dz-album:${alb.id}`)}` as never)}
+                    style={({ pressed }) => [styles.albumCard, { width: cardWidth }, pressed && styles.pressed]}
+                  >
+                    <View style={[styles.albumCover, { width: cardWidth, height: cardWidth, backgroundColor: '#1b1d26' }]}>
+                      {alb.cover ? (
+                        <Image source={{ uri: alb.cover }} style={styles.coverImg} />
+                      ) : (
+                        <AppIcon name="music" size={30} color={theme.silver} />
+                      )}
+                    </View>
+                    <Text style={styles.albumType}>
+                      {alb.year ? `${alb.year} · ` : ''}{alb.recordType === 'single' ? 'Сингл' : alb.recordType === 'ep' ? 'EP' : 'Альбом'}
+                    </Text>
+                    <Text numberOfLines={1} style={styles.albumTitle}>
+                      {alb.title}
+                    </Text>
+                    <Text numberOfLines={1} style={styles.albumArtist}>
+                      {alb.artist}
+                    </Text>
+                  </Pressable>
+                ))
+              : albums.slice(0, 14).map(renderAlbumCard)}
           </ScrollView>
         </View>
       )}
@@ -779,7 +918,32 @@ export default function HomeScreen() {
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Популярные альбомы и синглы</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
-            {similarToBonesCards.map(renderAlbumCard)}
+            {homeFeed?.popularAlbums?.length
+              ? homeFeed.popularAlbums.slice(0, 14).map((alb: GlobalAlbumSummary) => (
+                  <Pressable
+                    key={`gpa-${alb.id}`}
+                    onPress={() => router.push(`/release/${encodeURIComponent(`dz-album:${alb.id}`)}` as never)}
+                    style={({ pressed }) => [styles.albumCard, { width: cardWidth }, pressed && styles.pressed]}
+                  >
+                    <View style={[styles.albumCover, { width: cardWidth, height: cardWidth, backgroundColor: '#1b1d26' }]}>
+                      {alb.cover ? (
+                        <Image source={{ uri: alb.cover }} style={styles.coverImg} />
+                      ) : (
+                        <AppIcon name="music" size={30} color={theme.silver} />
+                      )}
+                    </View>
+                    <Text style={styles.albumType}>
+                      {alb.year ? `${alb.year} · ` : ''}{alb.recordType === 'single' ? 'Сингл' : alb.recordType === 'ep' ? 'EP' : 'Альбом'}
+                    </Text>
+                    <Text numberOfLines={1} style={styles.albumTitle}>
+                      {alb.title}
+                    </Text>
+                    <Text numberOfLines={1} style={styles.albumArtist}>
+                      {alb.artist}
+                    </Text>
+                  </Pressable>
+                ))
+              : similarToBonesCards.map(renderAlbumCard)}
           </ScrollView>
         </View>
       )}

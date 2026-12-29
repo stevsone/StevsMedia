@@ -440,23 +440,24 @@ export async function searchGlobalCatalog(query, limit = 12, tier = 'all') {
   const cleanQ = String(query || '').trim().slice(0, 120);
   const normTier = tier === 'cc' ? 'cc' : tier === 'licensed' ? 'licensed' : 'all';
   if (!cleanQ) return { query: '', source: 'deezer', tier: normTier, artists: [], tracks: [], albums: [], ccTracks: [] };
+  const searchQ = normalizeTasteToken(cleanQ) || cleanQ;
   const lim = Math.min(30, Math.max(4, Number(limit) || 12));
-  const cacheKey = `${cleanQ.toLowerCase()}::${lim}::${normTier}`;
+  const cacheKey = `${searchQ.toLowerCase()}::${lim}::${normTier}`;
   const cached = searchCache.get(cacheKey);
   if (cached) return cached;
 
   if (normTier === 'cc') {
-    const ccTracks = await searchRoyaltyFreeCatalog(cleanQ, lim);
+    const ccTracks = await searchRoyaltyFreeCatalog(searchQ, lim);
     const out = { query: cleanQ, source: 'audius', tier: 'cc', artists: [], tracks: ccTracks, albums: [], ccTracks };
     searchCache.set(cacheKey, out);
     return out;
   }
 
   const [trRes, artRes, albRes, ccTracks] = await Promise.all([
-    fetchJsonWithTimeout(`https://api.deezer.com/search/track?q=${encodeURIComponent(cleanQ)}&limit=${lim}`),
-    fetchJsonWithTimeout(`https://api.deezer.com/search/artist?q=${encodeURIComponent(cleanQ)}&limit=6`),
-    fetchJsonWithTimeout(`https://api.deezer.com/search/album?q=${encodeURIComponent(cleanQ)}&limit=8`),
-    normTier === 'all' ? searchRoyaltyFreeCatalog(cleanQ, Math.min(8, lim)) : Promise.resolve([]),
+    fetchJsonWithTimeout(`https://api.deezer.com/search/track?q=${encodeURIComponent(searchQ)}&limit=${lim}`),
+    fetchJsonWithTimeout(`https://api.deezer.com/search/artist?q=${encodeURIComponent(searchQ)}&limit=8`),
+    fetchJsonWithTimeout(`https://api.deezer.com/search/album?q=${encodeURIComponent(searchQ)}&limit=8`),
+    normTier === 'all' ? searchRoyaltyFreeCatalog(searchQ, Math.min(8, lim)) : Promise.resolve([]),
   ]);
 
   const seenTrackSig = new Set();
@@ -474,7 +475,7 @@ export async function searchGlobalCatalog(query, limit = 12, tier = 'all') {
     .map(normalizeDeezerArtist)
     .filter(Boolean)
     .sort((a, b) => {
-      const ql = cleanQ.toLowerCase();
+      const ql = searchQ.toLowerCase();
       const ae = a.name.toLowerCase() === ql ? 2 : a.name.toLowerCase().startsWith(ql) ? 1 : 0;
       const be = b.name.toLowerCase() === ql ? 2 : b.name.toLowerCase().startsWith(ql) ? 1 : 0;
       return be - ae || b.fans - a.fans;
@@ -1554,4 +1555,272 @@ export async function generatePersonalizedRecommendations({
     tracks: finalTracks,
     generatedAt: Date.now(),
   };
+}
+
+// ─── Personalized Spotify-Style Home Feed & Similar Tracks Engine ───
+const homeFeedCache = makeTtlCache(60, 15 * 60 * 1000);
+const similarTracksCache = makeTtlCache(160, 30 * 60 * 1000);
+
+const TASTE_QUERY_ALIASES = {
+  'суисайдбойс': '$uicideboy$',
+  'суисайд бойс': '$uicideboy$',
+  'suicideboys': '$uicideboy$',
+  'suicide boys': '$uicideboy$',
+  'моргенштерн': 'MORGENSHTERN',
+  'морген': 'MORGENSHTERN',
+  'бонес': 'BONES',
+  'боунс': 'BONES',
+  'бонус': 'BONES',
+  'мияги': 'Miyagi',
+  'эндшпиль': 'Miyagi & Эндшпиль',
+  'скриптонит': 'Скриптонит',
+  'кизару': 'kizaru',
+  'тейп': 'Big Baby Tape',
+  'фараон': 'PHARAOH',
+  'макан': 'MACAN',
+  'викенд': 'The Weeknd',
+  'тревис': 'Travis Scott',
+  'тревис скотт': 'Travis Scott',
+  'канье': 'Kanye West',
+  'плейбой карти': 'Playboi Carti',
+  'гостмейн': 'Ghostemane',
+};
+
+function normalizeTasteToken(raw = '') {
+  const s = String(raw || '').trim();
+  if (!s || s.length < 2) return '';
+  if (/^(stevsmedia|telegram|unknown artist|локальный файл|исполнитель не указан)$/i.test(s)) return '';
+  const low = s.toLowerCase();
+  return TASTE_QUERY_ALIASES[low] || s;
+}
+
+async function resolveFullDeezerArtistByName(name) {
+  const clean = normalizeTasteToken(name);
+  if (!clean) return null;
+  const key = `full:${clean.toLowerCase()}`;
+  const hit = deezerArtistIdCache.get(key);
+  if (hit) return hit;
+  const data = await fetchJsonWithTimeout(`https://api.deezer.com/search/artist?q=${encodeURIComponent(clean)}&limit=5`, {}, 6000);
+  const list = Array.isArray(data?.data) ? data.data : [];
+  if (!list.length) return null;
+  const low = clean.toLowerCase();
+  const exact = list.find((x) => String(x?.name || '').trim().toLowerCase() === low);
+  const best = exact || list.sort((a, b) => (Number(b.nb_fan) || 0) - (Number(a.nb_fan) || 0))[0];
+  if (!best?.id) return null;
+  const out = normalizeDeezerArtist(best);
+  if (out) {
+    deezerArtistIdCache.set(key, out);
+    deezerArtistIdCache.set(clean.toLowerCase(), { id: out.id, name: out.name });
+  }
+  return out;
+}
+
+export async function generatePersonalizedHomeFeed({
+  seedArtists = [],
+  searchQueries = [],
+  excludeIds = [],
+} = {}) {
+  const exclIdSet = new Set((Array.isArray(excludeIds) ? excludeIds : []).map((x) => String(x)));
+  const combinedRaw = [
+    ...(Array.isArray(seedArtists) ? seedArtists : []),
+    ...(Array.isArray(searchQueries) ? searchQueries : []),
+  ]
+    .map(normalizeTasteToken)
+    .filter(Boolean);
+
+  const uniqueSeeds = [];
+  const seedLowerSet = new Set();
+  for (const s of combinedRaw) {
+    const k = s.toLowerCase();
+    if (seedLowerSet.has(k)) continue;
+    seedLowerSet.add(k);
+    uniqueSeeds.push(s);
+    if (uniqueSeeds.length >= 8) break;
+  }
+
+  const isColdStart = uniqueSeeds.length === 0;
+  const effectiveSeeds = uniqueSeeds.length ? uniqueSeeds : COLD_START_ARTISTS.slice(0, 5);
+  const cacheKey = `${effectiveSeeds.map((s) => s.toLowerCase()).join('|')}::${exclIdSet.size}`;
+  const cached = homeFeedCache.get(cacheKey);
+  if (cached) return cached;
+
+  // Resolve user's taste artists (both listened/followed & searched!)
+  const resolvedSeeds = (await Promise.all(effectiveSeeds.slice(0, 6).map(resolveFullDeezerArtistByName))).filter(Boolean);
+
+  const artistMap = new Map();
+  const pushArtist = (a) => {
+    if (!a || !a.id || !a.name) return;
+    const key = String(a.name).trim().toLowerCase();
+    if (!artistMap.has(key)) artistMap.set(key, a);
+  };
+  resolvedSeeds.forEach(pushArtist);
+
+  const albumMap = new Map();
+  const pushAlbum = (al, artistObj) => {
+    if (!al || !al.id || !al.title) return;
+    const norm = normalizeDeezerAlbum({
+      ...al,
+      artist: al.artist || (artistObj ? { id: artistObj.id, name: artistObj.name } : undefined),
+    });
+    if (!norm || !norm.cover) return;
+    if (!albumMap.has(norm.id)) {
+      albumMap.set(norm.id, { ...norm, releaseDate: String(al.release_date || '') });
+    }
+  };
+
+  const trackPool = [];
+  const seenTrackIds = new Set(exclIdSet);
+  const seenTrackSigs = new Set();
+  const pushTrack = (raw, bucket = trackPool) => {
+    const tr = raw?.isGlobal ? raw : normalizeDeezerTrack(raw);
+    if (!tr || !tr.id || !tr.title) return;
+    const sig = trackNormSig(tr.artist, tr.title);
+    if (seenTrackIds.has(tr.id) || seenTrackSigs.has(sig)) return;
+    seenTrackIds.add(tr.id);
+    seenTrackSigs.add(sig);
+    bucket.push(tr);
+  };
+
+  const anchorTracks = [];
+  const anchorArtist = resolvedSeeds[0] || null;
+
+  await Promise.all(
+    resolvedSeeds.slice(0, 5).map(async (art, idx) => {
+      const [relRes, albRes, radioRes] = await Promise.all([
+        fetchJsonWithTimeout(`https://api.deezer.com/artist/${art.id}/related?limit=5`, {}, 6000),
+        fetchJsonWithTimeout(`https://api.deezer.com/artist/${art.id}/albums?limit=8`, {}, 6000),
+        idx < 3 ? fetchJsonWithTimeout(`https://api.deezer.com/artist/${art.id}/radio?limit=14`, {}, 6000) : Promise.resolve(null),
+      ]);
+      for (const ra of (relRes?.data || []).slice(0, 4)) {
+        const na = normalizeDeezerArtist(ra);
+        if (na) pushArtist(na);
+      }
+      for (const al of albRes?.data || []) {
+        pushAlbum(al, art);
+      }
+      for (const tr of radioRes?.data || []) {
+        if (idx === 0) pushTrack(tr, anchorTracks);
+        else pushTrack(tr, trackPool);
+      }
+    })
+  );
+
+  // Pull a couple albums from the top related artists too so "New Releases" & "Popular Albums" feel rich and alive
+  const extraRelated = [...artistMap.values()].filter((a) => !resolvedSeeds.some((s) => s.id === a.id)).slice(0, 3);
+  await Promise.all(
+    extraRelated.map(async (art) => {
+      const albRes = await fetchJsonWithTimeout(`https://api.deezer.com/artist/${art.id}/albums?limit=4`, {}, 5500);
+      for (const al of albRes?.data || []) pushAlbum(al, art);
+    })
+  );
+
+  // Fallback enrichment from Global Charts if Deezer quota throttled any call
+  if (artistMap.size < 8 || albumMap.size < 8 || trackPool.length < 10) {
+    const charts = await getGlobalCharts(24);
+    for (const a of charts?.artists || []) pushArtist(a);
+    for (const al of charts?.albums || []) {
+      if (al?.id && !albumMap.has(al.id)) albumMap.set(al.id, { ...al, releaseDate: `${al.year || 2025}-01-01` });
+    }
+    for (const tr of charts?.tracks || []) pushTrack(tr, trackPool);
+  }
+
+  const allAlbums = [...albumMap.values()];
+  const newReleases = [...allAlbums]
+    .sort((a, b) => String(b.releaseDate || '').localeCompare(String(a.releaseDate || '')) || (Number(b.year) || 0) - (Number(a.year) || 0))
+    .slice(0, 16);
+
+  // Interleave popular albums across artists so one artist doesn't dominate all 16 slots
+  const albByArtist = new Map();
+  for (const al of allAlbums) {
+    const k = String(al.artist || '').toLowerCase();
+    if (!albByArtist.has(k)) albByArtist.set(k, []);
+    albByArtist.get(k).push(al);
+  }
+  const popularAlbums = [];
+  const usedPopularIds = new Set();
+  for (let round = 0; round < 4 && popularAlbums.length < 16; round++) {
+    for (const list of albByArtist.values()) {
+      const pick = list[round];
+      if (pick && !usedPopularIds.has(pick.id)) {
+        usedPopularIds.add(pick.id);
+        popularAlbums.push(pick);
+        if (popularAlbums.length >= 16) break;
+      }
+    }
+  }
+
+  const artists = [...artistMap.values()].slice(0, 16);
+  const listenToday = [...trackPool, ...anchorTracks.slice(8)].slice(0, 14);
+  const becauseYouListened = anchorArtist && anchorTracks.length
+    ? {
+        anchorArtist: anchorArtist.name,
+        anchorId: anchorArtist.id,
+        anchorAvatar: anchorArtist.avatar || '',
+        eyebrow: 'ПО МОТИВАМ ТВОИХ НЕДАВНИХ ДЕЙСТВИЙ',
+        title: `Похоже на ${anchorArtist.name}`,
+        tracks: anchorTracks.slice(0, 14),
+      }
+    : null;
+
+  const payload = {
+    personalized: !isColdStart,
+    seeds: resolvedSeeds.map((a) => a.name),
+    artists,
+    newReleases,
+    popularAlbums,
+    becauseYouListened,
+    listenToday,
+    generatedAt: Date.now(),
+  };
+  if (artists.length >= 4) homeFeedCache.set(cacheKey, payload);
+  return payload;
+}
+
+export async function getGlobalSimilarTracks({ artist = '', title = '', id = '', limit = 12 } = {}) {
+  const primary = normalizeTasteToken(String(artist || '').split(/,\s*/)[0]);
+  const cap = Math.min(30, Math.max(4, Number(limit) || 12));
+  const key = `${primary.toLowerCase()}::${String(title || '').trim().toLowerCase()}::${cap}`;
+  const hit = similarTracksCache.get(key);
+  if (hit) return hit;
+
+  const exclSig = trackNormSig(artist, title);
+  const out = [];
+  const seenIds = new Set(id ? [String(id)] : []);
+  const seenSigs = new Set(exclSig ? [exclSig] : []);
+  const push = (raw) => {
+    const tr = raw?.isGlobal ? raw : normalizeDeezerTrack(raw);
+    if (!tr || !tr.id || !tr.title) return;
+    const sig = trackNormSig(tr.artist, tr.title);
+    if (seenIds.has(tr.id) || seenSigs.has(sig)) return;
+    seenIds.add(tr.id);
+    seenSigs.add(sig);
+    out.push(tr);
+  };
+
+  const resolved = primary ? await resolveFullDeezerArtistByName(primary) : null;
+  if (resolved?.id) {
+    const [radioRes, relRes] = await Promise.all([
+      fetchJsonWithTimeout(`https://api.deezer.com/artist/${resolved.id}/radio?limit=20`, {}, 6000),
+      fetchJsonWithTimeout(`https://api.deezer.com/artist/${resolved.id}/related?limit=4`, {}, 6000),
+    ]);
+    for (const tr of radioRes?.data || []) push(tr);
+    if (out.length < cap) {
+      const relTops = await Promise.all(
+        (relRes?.data || []).slice(0, 3).map((ra) => fetchJsonWithTimeout(`https://api.deezer.com/artist/${ra.id}/top?limit=6`, {}, 5500))
+      );
+      for (const rt of relTops) {
+        for (const tr of rt?.data || []) push(tr);
+      }
+    }
+  }
+  if (out.length < cap) {
+    const charts = await getGlobalCharts(20);
+    for (const tr of charts?.tracks || []) push(tr);
+  }
+  const result = {
+    artist: resolved || (primary ? { name: primary } : null),
+    tracks: out.slice(0, cap),
+  };
+  if (result.tracks.length) similarTracksCache.set(key, result);
+  return result;
 }

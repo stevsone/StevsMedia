@@ -477,6 +477,67 @@ export async function fetchGlobalAlbum(
   }
 }
 
+export type GlobalHomeFeedResult = {
+  personalized: boolean;
+  seeds: string[];
+  artists: GlobalArtistSummary[];
+  newReleases: GlobalAlbumSummary[];
+  popularAlbums: GlobalAlbumSummary[];
+  becauseYouListened: {
+    anchorArtist: string;
+    anchorId: string;
+    anchorAvatar: string;
+    eyebrow: string;
+    title: string;
+    tracks: MusicTrack[];
+  } | null;
+  listenToday: MusicTrack[];
+  generatedAt: number;
+};
+
+export async function fetchGlobalHomeFeed(
+  params: { seedArtists?: string[]; searchQueries?: string[]; excludeIds?: string[] },
+  preferredApi?: string
+): Promise<GlobalHomeFeedResult | null> {
+  const apiBase = await resolveGlobalApiBase(preferredApi);
+  if (!apiBase) return null;
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 14000);
+    const r = await fetch(`${apiBase}/api/music/home-feed`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    if (!r.ok) return null;
+    const d = await r.json().catch(() => null);
+    if (!d?.ok) return null;
+    const becauseTracks = (d.becauseYouListened?.tracks || [])
+      .map((t: any) => rawToGlobalMusicTrack(t, apiBase))
+      .filter(Boolean) as MusicTrack[];
+    const listenToday = (d.listenToday || [])
+      .map((t: any) => rawToGlobalMusicTrack(t, apiBase))
+      .filter(Boolean) as MusicTrack[];
+    return {
+      personalized: Boolean(d.personalized),
+      seeds: Array.isArray(d.seeds) ? d.seeds : [],
+      artists: (d.artists || []) as GlobalArtistSummary[],
+      newReleases: (d.newReleases || []) as GlobalAlbumSummary[],
+      popularAlbums: (d.popularAlbums || []) as GlobalAlbumSummary[],
+      becauseYouListened:
+        d.becauseYouListened && becauseTracks.length
+          ? { ...d.becauseYouListened, tracks: becauseTracks }
+          : null,
+      listenToday,
+      generatedAt: Number(d.generatedAt) || Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchGlobalRecommendations(
   params: {
     mode: 'weekly' | 'radar' | 'station';

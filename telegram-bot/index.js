@@ -59,10 +59,12 @@ import {
 } from './lib/store.js';
 import { BOT_LANGUAGES, getBotStrings, normalizeBotLang } from './lib/i18n-bot.js';
 import {
+  generatePersonalizedHomeFeed,
   generatePersonalizedRecommendations,
   getGlobalAlbum,
   getGlobalArtist,
   getGlobalCharts,
+  getGlobalSimilarTracks,
   getRoyaltyFreeTrending,
   getSyncedLyrics,
   proxyGlobalAudioStream,
@@ -3913,6 +3915,34 @@ function startApiServer() {
           excludeIds: Array.isArray(body.excludeIds) ? body.excludeIds : [],
           excludeKeys: Array.isArray(body.excludeKeys) ? body.excludeKeys : [],
           limit: Number(body.limit) || (body.mode === 'radar' ? 20 : body.mode === 'station' ? 50 : 30),
+        });
+        return sendJson(res, 200, { ok: true, ...result });
+      } catch (err) {
+        return sendJson(res, 500, { ok: false, error: err.message });
+      }
+    }
+
+    if (u.pathname === '/api/music/home-feed' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const feed = await generatePersonalizedHomeFeed({
+          seedArtists: Array.isArray(body.seedArtists) ? body.seedArtists : [],
+          searchQueries: Array.isArray(body.searchQueries) ? body.searchQueries : [],
+          excludeIds: Array.isArray(body.excludeIds) ? body.excludeIds : [],
+        });
+        return sendJson(res, 200, { ok: true, ...feed });
+      } catch (err) {
+        return sendJson(res, 500, { ok: false, error: err.message });
+      }
+    }
+
+    if (u.pathname === '/api/music/similar' && req.method === 'GET') {
+      try {
+        const result = await getGlobalSimilarTracks({
+          artist: u.searchParams.get('artist') || '',
+          title: u.searchParams.get('title') || '',
+          id: u.searchParams.get('id') || '',
+          limit: Number(u.searchParams.get('limit')) || 12,
         });
         return sendJson(res, 200, { ok: true, ...result });
       } catch (err) {
