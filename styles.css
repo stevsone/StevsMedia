@@ -9300,6 +9300,513 @@ body.theme-light .global-loading-box {
 }
 
 /* ============================================================================
+ * TYPOGRAPHY, FLUID CRAFT, LICENSE PILLS, SEARCH ADD, LYRICS & INFOGRAPHICS
+ * (Applied from frontend-design, apple-design, ui-typography & ui-ux-pro-max)
+ * ============================================================================ */
+body {
+  font-feature-settings: "kern" 1, "liga" 1;
+  text-rendering: optimizeLegibility;
+  font-optical-sizing: auto;
+}
+
+.album-hero h1,
+.artist-hero h1,
+.playlist-hero h1,
+.section-grid-head h1,
+.profile-hero-meta h1 {
+  font-size: clamp(1.65rem, 3.1vw, 3.15rem);
+  line-height: 1.08;
+  letter-spacing: -0.028em;
+  text-wrap: balance;
+  hyphens: none;
+}
+
+.row-time,
+.row-play-count,
+.row-number,
+.search-pop-dur,
+.global-chart-rank,
+.profile-stat-card b,
+.infographic-metric,
+.infographic-legend b,
+#currentTime,
+#duration {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .search-popover,
+  .lyrics-drawer,
+  .glass-popover {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+/* Search Popover Tier Filter Bar & 1-Click Add to Favorites / Playlist */
+.search-pop-filters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  margin-bottom: 8px;
+}
+
+.search-pop-filter-btn {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(226, 232, 240, 0.84);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 650;
+  padding: 5px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.search-pop-filter-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.search-pop-filter-btn.selected {
+  background: #ffffff;
+  color: #0b0d12;
+  border-color: #ffffff;
+}
+
+.search-pop-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 6px;
+  flex-shrink: 0;
+}
+
+.search-pop-act-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(240, 244, 250, 0.86);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+}
+
+.search-pop-act-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.3);
+  color: #ffffff;
+}
+
+.search-pop-act-btn.is-saved {
+  background: var(--accent, #e11d48);
+  border-color: var(--accent, #e11d48);
+  color: #ffffff;
+}
+
+.license-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 9.5px;
+  font-weight: 750;
+  letter-spacing: 0.03em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.license-pill.is-cc {
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(16, 185, 129, 0.38);
+  color: #34d399;
+}
+
+.license-pill.is-licensed {
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: rgba(226, 232, 240, 0.82);
+}
+
+/* Connect Online & Linked Badges */
+.connect-online-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: #34d399;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+}
+
+.connect-recent-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(203, 213, 225, 0.78);
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+/* Synced Lyrics Drawer (Bloodify-inspired live karaoke lyrics) */
+.lyrics-drawer {
+  position: fixed;
+  right: 18px;
+  bottom: 96px;
+  width: min(410px, calc(100vw - 28px));
+  max-height: min(62vh, 520px);
+  z-index: 940;
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  overflow: hidden;
+  background: linear-gradient(165deg, rgba(22, 25, 34, 0.88), rgba(11, 13, 19, 0.94));
+  backdrop-filter: blur(32px) saturate(180%);
+  -webkit-backdrop-filter: blur(32px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65);
+  color: #f8fafc;
+}
+
+.lyrics-drawer[hidden] {
+  display: none !important;
+}
+
+.lyrics-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.lyrics-drawer-title-wrap {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lyrics-drawer-title-wrap b {
+  font-size: 14.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lyrics-drawer-title-wrap small {
+  font-size: 12px;
+  color: rgba(203, 213, 225, 0.74);
+}
+
+.lyrics-drawer-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 16px 18px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lyric-line {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 5px 8px;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1.42;
+  font-weight: 600;
+  color: rgba(226, 232, 240, 0.44);
+  cursor: pointer;
+  transition: color 0.18s ease, transform 0.18s ease, background 0.15s ease;
+}
+
+.lyric-line:hover {
+  color: rgba(255, 255, 255, 0.84);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.lyric-line.is-active {
+  color: #ffffff;
+  font-weight: 750;
+  transform: scale(1.015);
+  transform-origin: left center;
+}
+
+.lyric-line.is-past {
+  color: rgba(226, 232, 240, 0.6);
+}
+
+.lyrics-plain {
+  white-space: pre-wrap;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: rgba(241, 245, 249, 0.88);
+  margin: 0;
+}
+
+.lyrics-empty {
+  color: rgba(203, 213, 225, 0.72);
+  font-size: 13.5px;
+  text-align: center;
+  padding: 28px 10px;
+  margin: 0;
+}
+
+/* Profile Vector Infographics */
+.profile-infographic-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 14px;
+  margin: 16px 0 22px;
+}
+
+.infographic-card {
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.infographic-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.infographic-kicker {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: rgba(186, 196, 214, 0.74);
+  margin-bottom: 2px;
+}
+
+.infographic-card-head h3 {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 720;
+  letter-spacing: -0.015em;
+}
+
+.infographic-metric {
+  font-size: 13px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.infographic-device-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.infographic-dev-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: rgba(241, 245, 249, 0.9);
+}
+
+.infographic-dev-chip.is-active {
+  border-color: var(--accent, #e11d48);
+}
+
+.infographic-dev-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #64748b;
+}
+
+.infographic-dev-chip.is-online .infographic-dev-dot {
+  background: #22c55e;
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.7);
+}
+
+.infographic-foot-note {
+  margin: 0;
+  font-size: 12px;
+  color: rgba(186, 196, 214, 0.74);
+}
+
+.infographic-seg-bar {
+  display: flex;
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  gap: 2px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.infographic-seg-bar .seg-local { background: #e2e8f0; }
+.infographic-seg-bar .seg-global { background: var(--accent, #e11d48); }
+.infographic-seg-bar .seg-cc { background: #10b981; }
+.infographic-seg-bar .seg-tg { background: #38bdf8; }
+.infographic-seg-bar .seg-empty { background: rgba(255, 255, 255, 0.12); }
+
+.infographic-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  font-size: 12px;
+  color: rgba(203, 213, 225, 0.84);
+}
+
+.infographic-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.infographic-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.infographic-legend .dot-local { background: #e2e8f0; }
+.infographic-legend .dot-global { background: var(--accent, #e11d48); }
+.infographic-legend .dot-cc { background: #10b981; }
+.infographic-legend .dot-tg { background: #38bdf8; }
+
+/* Frost Light Theme overrides for all new v1.9 components */
+body.theme-light .search-pop-filters {
+  border-bottom-color: rgba(15, 23, 42, 0.08);
+}
+
+body.theme-light .search-pop-filter-btn {
+  background: #eceef2;
+  border-color: rgba(15, 23, 42, 0.1);
+  color: #334155;
+}
+
+body.theme-light .search-pop-filter-btn.selected {
+  background: #111827;
+  color: #ffffff;
+  border-color: #111827;
+}
+
+body.theme-light .search-pop-act-btn {
+  background: #eceef2;
+  border-color: rgba(15, 23, 42, 0.12);
+  color: #111827;
+}
+
+body.theme-light .search-pop-act-btn.is-saved {
+  background: var(--accent-on-light, #111827);
+  border-color: var(--accent-on-light, #111827);
+  color: #ffffff;
+}
+
+body.theme-light .license-pill.is-cc {
+  background: rgba(5, 150, 105, 0.12);
+  border-color: rgba(5, 150, 105, 0.32);
+  color: #047857;
+}
+
+body.theme-light .license-pill.is-licensed {
+  background: #eceef2;
+  border-color: rgba(15, 23, 42, 0.1);
+  color: #475569;
+}
+
+body.theme-light .lyrics-drawer {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow: 0 20px 52px rgba(15, 23, 42, 0.14);
+  color: #111827;
+}
+
+body.theme-light .lyrics-drawer-head {
+  border-bottom-color: rgba(15, 23, 42, 0.08);
+}
+
+body.theme-light .lyrics-drawer-title-wrap small,
+body.theme-light .lyrics-empty {
+  color: #4b5563;
+}
+
+body.theme-light .lyric-line {
+  color: rgba(17, 24, 39, 0.42);
+}
+
+body.theme-light .lyric-line:hover {
+  color: #111827;
+  background: rgba(15, 23, 42, 0.05);
+}
+
+body.theme-light .lyric-line.is-active {
+  color: #111827;
+}
+
+body.theme-light .infographic-card {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.08);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
+}
+
+body.theme-light .infographic-kicker,
+body.theme-light .infographic-foot-note,
+body.theme-light .infographic-legend {
+  color: #4b5563;
+}
+
+body.theme-light .infographic-metric,
+body.theme-light .infographic-dev-chip {
+  background: #f1f3f5;
+  border-color: rgba(15, 23, 42, 0.08);
+  color: #111827;
+}
+
+body.theme-light .infographic-seg-bar .seg-local,
+body.theme-light .infographic-legend .dot-local {
+  background: #334155;
+}
+
+/* ============================================================================
  * SPOTIFY-STYLE LOGGED-OUT EXPERIENCE (AUTH GATE + GUEST PREVIEW BAR)
  * & REAL STEVSMEDIA CONNECT CROSS-DEVICE UI
  * ============================================================================ */

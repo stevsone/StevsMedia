@@ -2654,6 +2654,65 @@
     const devicesList = window.playbackSyncService?.getDevicesList?.() || [];
     const activeDev = devicesList.find(d => d.isActive) || devicesList[0];
     const onlineCount = Math.max(1, devicesList.length);
+    const liveOnlineCount = devicesList.filter(d => d.isOnline).length || 1;
+    const pluralizeDevices = (n) => {
+      const m10 = n % 10, m100 = n % 100;
+      if (m10 === 1 && m100 !== 11) return 'устройство';
+      if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return 'устройства';
+      return 'устройств';
+    };
+
+    // Infographic breakdown of user's saved library (Local Catalog vs Global Licensed vs Royalty-Free CC vs Telegram)
+    const favTrackObjs = (state.favorites || []).map(trackById).filter(Boolean);
+    const tgTracksCount = (typeof getTelegramDownloads === 'function' ? getTelegramDownloads() : []).length;
+    const ccCount = favTrackObjs.filter(t => t.rightsTier === 'cc' || t.source === 'audius').length;
+    const globalLicCount = favTrackObjs.filter(t => t.isGlobal && t.rightsTier !== 'cc' && t.source !== 'audius').length;
+    const localFavCount = Math.max(0, favTrackObjs.length - ccCount - globalLicCount);
+    const totalInfographicItems = Math.max(1, localFavCount + globalLicCount + ccCount + tgTracksCount);
+    const segPct = (v) => Math.round((v / totalInfographicItems) * 100);
+    const ecosystemInfographicHtml = `
+      <section class="profile-infographic-grid" aria-label="Аналитика и экосистема">
+        <article class="infographic-card">
+          <div class="infographic-card-head">
+            <div>
+              <span class="infographic-kicker">Экосистема аккаунта</span>
+              <h3>Подключённые устройства</h3>
+            </div>
+            <span class="infographic-metric">${onlineCount} ${pluralizeDevices(onlineCount)}</span>
+          </div>
+          <div class="infographic-device-pills">
+            ${devicesList.map(d => `
+              <span class="infographic-dev-chip ${d.isOnline ? 'is-online' : 'is-linked'} ${d.isActive ? 'is-active' : ''}">
+                <i class="infographic-dev-dot" aria-hidden="true"></i>
+                <span>${esc(d.label)}</span>
+              </span>
+            `).join('') || '<span class="infographic-dev-chip is-online"><i class="infographic-dev-dot"></i><span>Это устройство</span></span>'}
+          </div>
+          <p class="infographic-foot-note">В сети сейчас: <b>${liveOnlineCount}</b> · Синхронизированы библиотека, лайки и плеер</p>
+        </article>
+        <article class="infographic-card">
+          <div class="infographic-card-head">
+            <div>
+              <span class="infographic-kicker">Состав медиатеки</span>
+              <h3>Источники музыки</h3>
+            </div>
+            <span class="infographic-metric">${favTrackObjs.length + tgTracksCount} треков</span>
+          </div>
+          <div class="infographic-seg-bar" role="img" aria-label="Распределение источников медиатеки">
+            ${localFavCount ? `<span class="seg-local" style="width:${Math.max(6, segPct(localFavCount))}%"></span>` : ''}
+            ${globalLicCount ? `<span class="seg-global" style="width:${Math.max(6, segPct(globalLicCount))}%"></span>` : ''}
+            ${ccCount ? `<span class="seg-cc" style="width:${Math.max(6, segPct(ccCount))}%"></span>` : ''}
+            ${tgTracksCount ? `<span class="seg-tg" style="width:${Math.max(6, segPct(tgTracksCount))}%"></span>` : ''}
+            ${!(localFavCount || globalLicCount || ccCount || tgTracksCount) ? '<span class="seg-empty" style="width:100%"></span>' : ''}
+          </div>
+          <div class="infographic-legend">
+            <span><i class="dot-local"></i>Каталог <b>${localFavCount}</b></span>
+            <span><i class="dot-global"></i>Мировой (с АП) <b>${globalLicCount}</b></span>
+            <span><i class="dot-cc"></i>Без АП · CC <b>${ccCount}</b></span>
+            <span><i class="dot-tg"></i>Telegram <b>${tgTracksCount}</b></span>
+          </div>
+        </article>
+      </section>`;
 
     const playlistsHtml = appPrefs.profileShowPlaylists
       ? `<section class="profile-section">
@@ -2761,10 +2820,12 @@
           </div>
           <button type="button" class="profile-stat-card accent-card" id="profileStatConnect">
             <span class="profile-stat-label">StevsMedia Connect</span>
-            <b>${onlineCount} ${onlineCount === 1 ? 'устройство' : 'устройства'}</b>
+            <b>${onlineCount} ${pluralizeDevices(onlineCount)}</b>
             <small>${esc(activeDev?.label || 'Подключено · в сети')}</small>
           </button>
         </div>
+
+        ${ecosystemInfographicHtml}
 
         <div class="profile-toolbar">
           <button type="button" class="profile-icon-btn" id="profileOpenSettingsBtn" title="Настройки" aria-label="Настройки">
@@ -3084,7 +3145,7 @@
 
           <div class="settings-row st-shield-row">
             <div class="st-shield-copy">
-              <b>StevsMedia Shield · Активная защита v1.8.0 <span class="st-shield-pill">ЗАЩИЩЕНО</span></b>
+              <b>StevsMedia Shield · Активная защита v1.9.0 <span class="st-shield-pill">ЗАЩИЩЕНО</span></b>
               <small>Шифрование сессии, контроль целостности токенов и мгновенное отключение аккаунта при любой угрозе</small>
             </div>
             <div class="settings-row-actions">
@@ -3471,7 +3532,7 @@
             <div class="settings-row">
               <div>
                 <b>Обновления StevsMedia</b>
-                <small id="stUpdateStatusText">Текущая версия: v1.8.0 · защищено проверкой SHA-256</small>
+                <small id="stUpdateStatusText">Текущая версия: v1.9.0 · защищено проверкой SHA-256</small>
               </div>
               <div class="settings-row-actions">
                 <button type="button" class="auth-primary-btn small" id="stCheckUpdatesBtn">Проверить обновления</button>
@@ -3977,7 +4038,7 @@
           statusText.textContent = `Доступна новая версия v${res.latestVersion} (установлена v${res.currentVersion})`;
           if (installBtn) installBtn.hidden = false;
         } else {
-          statusText.textContent = `Установлена актуальная версия v${res?.currentVersion || '1.8.0'}`;
+          statusText.textContent = `Установлена актуальная версия v${res?.currentVersion || '1.9.0'}`;
           if (installBtn) installBtn.hidden = true;
         }
       } catch (err) {
@@ -4371,6 +4432,10 @@
         body: JSON.stringify({ lang: code }),
       }).catch(() => {});
     }
+  });
+
+  window.addEventListener('stevsmedia:devices-updated', () => {
+    if ($('#page-profile')?.classList.contains('active')) renderProfilePage();
   });
 
   applyRuntimePrefs();

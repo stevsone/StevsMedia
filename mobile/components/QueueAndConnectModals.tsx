@@ -4,8 +4,9 @@ import { useMusic, usePlaybackProgress } from '../src/providers/MusicProvider';
 import { formatSec, hexToRgba, theme } from '../src/theme';
 import { AppIcon, IconName } from './Icons';
 
-function iconForKind(kind: 'mobile' | 'mac' | 'windows' | 'web'): IconName {
+function iconForKind(kind: 'mobile' | 'mac' | 'windows' | 'web' | 'telegram'): IconName {
   if (kind === 'mobile') return 'phone';
+  if (kind === 'telegram') return 'share';
   if (kind === 'mac' || kind === 'windows') return 'laptop';
   return 'globe';
 }

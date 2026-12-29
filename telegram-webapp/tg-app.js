@@ -1076,6 +1076,25 @@
 
   function connectSse() {
     if (!state.apiLive || !API_BASE) return;
+    // Register Telegram Mini App into the unified cross-device registry so Browser, MacBook & iPhone see it live!
+    try {
+      const tgUid = TG_USER?.id ? String(TG_USER.id) : '';
+      if (tgUid || state.cloudEmail) {
+        apiFetch('/api/devices/heartbeat', {
+          method: 'POST',
+          body: {
+            tgId: tgUid,
+            email: state.cloudEmail || '',
+            deviceId: `tgmini-${USER_SCOPE}`,
+            label: `Telegram · ${TG_USER?.username ? `@${TG_USER.username}` : 'Mini App'}`,
+            kind: 'telegram',
+            platform: 'telegram',
+            isPlaying: Boolean(state.playingTrack && !audioEl.paused),
+            trackTitle: state.playingTrack?.title || '',
+          },
+        }).catch(() => {});
+      }
+    } catch {}
     if (state.sse) { try { state.sse.close(); } catch {} state.sse = null; }
     try {
       const key = state.accountKeys[0] || 'default';
@@ -1926,9 +1945,44 @@
     }
 
     try {
-      const res = await apiFetch(`/api/search?q=${encodeURIComponent(query)}&source=sp`, { timeoutMs: 28000 }).catch(() => ({ items: [] }));
+      // Primary: Unified Global Aggregator API (100M+ studio copyrighted + Audius Royalty-Free CC tracks!)
+      const gRes = await apiFetch(`/api/music/search?q=${encodeURIComponent(query)}&limit=14&tier=all`, { timeoutMs: 14000 }).catch(() => null);
       if (mySeq !== searchReqSeq) return;
-      let extItems = Array.isArray(res?.items) ? res.items : [];
+      const mappedGlobal = [];
+      const pushGlobal = (t, isCc = false) => {
+        if (!t || !t.title) return;
+        const streamUrl = isCc && t.directStreamUrl
+          ? t.directStreamUrl
+          : `${API_BASE}/api/music/stream?id=${encodeURIComponent(t.id)}&title=${encodeURIComponent(t.title)}&artist=${encodeURIComponent(t.artist || '')}&duration=${Math.round(Number(t.duration) || 0)}${t.previewUrl ? `&preview=${encodeURIComponent(t.previewUrl)}` : ''}`;
+        mappedGlobal.push({
+          id: t.id,
+          title: t.title,
+          artist: t.artist || 'StevsMedia',
+          album: t.album || t.releaseTitle || '',
+          duration: Number(t.duration) || 0,
+          explicit: Boolean(t.explicit),
+          cover: t.coverSmall || t.cover || '',
+          thumbUrl: t.coverSmall || t.cover || '',
+          streamUrl,
+          url: t.directStreamUrl || `https://open.spotify.com/search/${encodeURIComponent(`${t.artist || ''} ${t.title}`)}`,
+          searchQuery: `${t.artist || ''} - ${t.title}`,
+          source: isCc ? 'audius' : (t.source || 'spotify'),
+          platformLabel: t.licenseLabel || (isCc ? 'Без АП · CC' : 'Каталог · с АП'),
+          rightsTier: t.rightsTier || (isCc ? 'cc' : 'licensed'),
+          preferOriginalThumb: Boolean(t.cover),
+        });
+      };
+      if (gRes?.ok) {
+        (gRes.tracks || []).forEach((t) => pushGlobal(t, false));
+        (gRes.ccTracks || []).slice(0, 4).forEach((t) => pushGlobal(t, true));
+      }
+
+      let extItems = mappedGlobal;
+      if (extItems.length < 3) {
+        const res = await apiFetch(`/api/search?q=${encodeURIComponent(query)}&source=sp`, { timeoutMs: 22000 }).catch(() => ({ items: [] }));
+        if (mySeq !== searchReqSeq) return;
+        extItems = [...extItems, ...(Array.isArray(res?.items) ? res.items : [])];
+      }
       if (extItems.length < 3) {
         const ytRes = await apiFetch(`/api/search?q=${encodeURIComponent(query)}&source=yt`, { timeoutMs: 20000 }).catch(() => ({ items: [] }));
         if (mySeq !== searchReqSeq) return;
@@ -1937,7 +1991,7 @@
       const combined = [...extItems, ...smMatches];
       const seen = new Set();
       const dedup = combined.filter((x) => {
-        const key = x.url || x.catalogId || `${x.title}:${x.artist}`;
+        const key = x.id || x.catalogId || `${String(x.artist || '').toLowerCase()}::${String(x.title || '').toLowerCase()}`;
         if (seen.has(key)) return false;
         seen.add(key);
         return true;

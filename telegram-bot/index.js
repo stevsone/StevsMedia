@@ -38,10 +38,13 @@ import {
   getUser,
   isJunkTrackMeta,
   isNewYearRecapSeason,
+  listAccountDevices,
   putCallbackPayload,
+  recordAccountDevice,
   recordDownload,
   recordUserPlay,
   recordUserSearch,
+  removeAccountDevice,
   removeTrackFromUserPlaylist,
   renameUserPlaylist,
   scheduleSave,
@@ -59,6 +62,8 @@ import {
   getGlobalAlbum,
   getGlobalArtist,
   getGlobalCharts,
+  getRoyaltyFreeTrending,
+  getSyncedLyrics,
   proxyGlobalAudioStream,
   resolveFastAudioStream,
   searchGlobalCatalog,
@@ -2761,7 +2766,7 @@ function startApiServer() {
         catalogCount: getCatalogTracks().length,
         recapSeasonActive: isNewYearRecapSeason(),
         mailDelivery: isMailDeliveryConfigured() ? (process.env.RESEND_API_KEY ? 'resend' : 'smtp') : 'none',
-        features: ['spotify', 'apple_music', 'shazam', 'sse', 'tg_connect', 'qr_login', 'password_auth', 'audio_stream', 'resend_otp', 'global_aggregator'],
+        features: ['spotify', 'apple_music', 'shazam', 'sse', 'tg_connect', 'qr_login', 'password_auth', 'audio_stream', 'resend_otp', 'global_aggregator', 'audius_cc', 'synced_lyrics', 'multi_device_registry'],
       });
     }
 
@@ -3718,15 +3723,101 @@ function startApiServer() {
       }
     }
 
-    // ─── Global Music Aggregator API (100M+ tracks, artists, albums, charts & full-length studio streaming) ───
+    // ─── Global Music Aggregator API (100M+ copyrighted + Royalty-Free CC Audius + Synced Lyrics + Studio Stream) ───
     if (u.pathname === '/api/music/search' && req.method === 'GET') {
       const q = u.searchParams.get('q') || '';
       const limit = Math.min(30, Math.max(4, Number(u.searchParams.get('limit')) || 12));
+      const tier = u.searchParams.get('tier') || 'all';
       try {
-        const result = await searchGlobalCatalog(q, limit);
+        const result = await searchGlobalCatalog(q, limit, tier);
         return sendJson(res, 200, { ok: true, ...result });
       } catch (err) {
         return sendJson(res, 500, { ok: false, error: err.message });
+      }
+    }
+
+    if (u.pathname === '/api/music/free' && req.method === 'GET') {
+      const limit = Math.min(40, Math.max(6, Number(u.searchParams.get('limit')) || 24));
+      const genre = u.searchParams.get('genre') || '';
+      try {
+        const data = await getRoyaltyFreeTrending(limit, genre);
+        return sendJson(res, 200, { ok: true, ...data });
+      } catch (err) {
+        return sendJson(res, 500, { ok: false, error: err.message });
+      }
+    }
+
+    if (u.pathname === '/api/music/lyrics' && req.method === 'GET') {
+      const artist = u.searchParams.get('artist') || '';
+      const title = u.searchParams.get('title') || '';
+      const duration = Number(u.searchParams.get('duration')) || 0;
+      try {
+        const lyrics = await getSyncedLyrics({ artist, title, duration });
+        return sendJson(res, 200, { ok: true, ...lyrics });
+      } catch (err) {
+        return sendJson(res, 500, { ok: false, error: err.message });
+      }
+    }
+
+    // ─── Unified Multi-Device Registry (Desktop macOS/Windows + Browser + iPhone/Android + Telegram) ───
+    if (u.pathname === '/api/devices/heartbeat' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const initHeader = req.headers['x-telegram-init-data'] || '';
+        const verifiedInit = initHeader ? verifyTelegramInitData(initHeader, config.botToken) : null;
+        const tgId = verifiedInit?.user?.id ? String(verifiedInit.user.id) : String(body.tgId || '').trim();
+        const userId = String(body.userId || '').trim();
+        const email = String(body.email || '').trim().toLowerCase();
+        const deviceId = String(body.deviceId || '').trim();
+        if (!deviceId || (!userId && !email && !tgId)) {
+          return sendJson(res, 400, { ok: false, error: 'Missing deviceId or account identity.' });
+        }
+        recordAccountDevice({
+          userId,
+          email,
+          tgId,
+          deviceId,
+          label: body.label || 'Устройство StevsMedia',
+          kind: body.kind || 'web',
+          platform: body.platform || '',
+          isPlaying: Boolean(body.isPlaying),
+          trackTitle: body.trackTitle || '',
+        });
+        const snapshot = listAccountDevices({ userId, email, tgId });
+        return sendJson(res, 200, { ok: true, ...snapshot });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (u.pathname === '/api/devices' && req.method === 'GET') {
+      const userId = u.searchParams.get('userId') || '';
+      const email = u.searchParams.get('email') || '';
+      const tgId = u.searchParams.get('tgId') || '';
+      if (!userId && !email && !tgId) {
+        return sendJson(res, 200, { ok: true, devices: [], totalCount: 0, onlineCount: 0, telegramLinked: false });
+      }
+      const snapshot = listAccountDevices({ userId, email, tgId });
+      return sendJson(res, 200, { ok: true, ...snapshot });
+    }
+
+    if (u.pathname === '/api/devices/remove' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const removed = removeAccountDevice({
+          userId: body.userId || '',
+          email: body.email || '',
+          tgId: body.tgId || '',
+          deviceId: body.deviceId || '',
+        });
+        const snapshot = listAccountDevices({
+          userId: body.userId || '',
+          email: body.email || '',
+          tgId: body.tgId || '',
+        });
+        return sendJson(res, 200, { ok: true, removed, ...snapshot });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
       }
     }
 

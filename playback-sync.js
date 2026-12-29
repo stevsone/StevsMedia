@@ -52,10 +52,24 @@
     if (kind === 'mobile') {
       return '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.4"></rect><path d="M10.5 18.5h3"></path></svg>';
     }
+    if (kind === 'telegram') {
+      return '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4.5 3.8 11.4c-.7.3-.7 1.3.1 1.5l4.4 1.4 1.7 5.1c.2.7 1.1.8 1.6.3l2.5-2.6 4.4 3.2c.6.4 1.5.1 1.7-.7L22.2 5.7c.2-.9-.6-1.6-1.2-1.2Z"></path><path d="M8.3 14.3 18.5 7.5"></path></svg>';
+    }
     if (kind === 'mac' || kind === 'windows') {
       return '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M2 19h20"></path></svg>';
     }
     return '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M3.5 12h17M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18"></path></svg>';
+  }
+
+  function formatSeenAgo(tsMs) {
+    const ms = Date.now() - Number(tsMs || 0);
+    if (!Number.isFinite(ms) || ms < 300000) return 'В сети · сейчас';
+    const mins = Math.max(1, Math.round(ms / 60000));
+    if (mins < 60) return `Подключено · ${mins} мин назад`;
+    const hrs = Math.round(mins / 60);
+    if (hrs < 24) return `Подключено · ${hrs} ч назад`;
+    const days = Math.round(hrs / 24);
+    return `Подключено · ${days} дн. назад`;
   }
 
   class CloudConnectService extends EventTarget {
@@ -77,6 +91,9 @@
       this.remoteState = null;
       this.foreignSession = null; // Non-null when paused by another tab or SSE device
       this.onlineDevices = [];
+      this.knownCloudDevices = [];
+      this.backendDevices = [];
+      this.backendHeartbeatTimer = null;
       this.lastHandledCommandId = '';
       this.lastSentCommandId = '';
       this.lastRemoteCmdAt = 0;
@@ -103,33 +120,116 @@
       window.addEventListener('stevsmedia:auth-changed', () => {
         this.reconcileAuth();
         void this.reconcileBotSse();
+        void this.syncBackendDevices();
       });
       window.addEventListener('stevsmedia:telegram-linked', () => {
         void this.reconcileBotSse(true);
+        void this.syncBackendDevices();
+      });
+      window.addEventListener('stevsmedia:ecosystem-updated', () => {
+        void this.syncBackendDevices();
+        this.renderConnectUI();
       });
       document.addEventListener('visibilitychange', () => {
-        if (!document.hidden && this.runningForUserId) {
-          void this.sendPresence();
-          void this.fetchAll();
+        if (!document.hidden) {
+          if (this.runningForUserId) {
+            void this.sendPresence();
+            void this.fetchAll();
+          }
+          void this.syncBackendDevices();
         }
       });
-      window.addEventListener('beforeunload', () => this.cleanupOffline());
 
       setTimeout(() => {
         this.bindUI();
         this.reconcileAuth();
         void this.reconcileBotSse();
+        void this.syncBackendDevices();
+        this.backendHeartbeatTimer = setInterval(() => {
+          if (!document.hidden) void this.syncBackendDevices();
+        }, 25000);
       }, 150);
     }
 
     getBotApiUrl() {
+      const isLocalOrigin = Boolean(window.stevsmediaDesktop) || /^(127\.0\.0\.1|localhost)$/i.test(location.hostname || '');
+      if (isLocalOrigin) return 'http://127.0.0.1:4380';
       try {
         const saved = localStorage.getItem(BOT_API_URL_KEY) || '';
         if (saved && /^https?:\/\//i.test(saved)) return saved.replace(/\/+$/, '');
       } catch {}
-      // Auto-probe localhost bot only in Electron Desktop or localhost web dev
-      const isLocalOrigin = Boolean(window.stevsmediaDesktop) || /^(127\.0\.0\.1|localhost)$/i.test(location.hostname || '');
-      return isLocalOrigin ? 'http://127.0.0.1:4380' : '';
+      return '';
+    }
+
+    getIdentity() {
+      const auth = this.getAuth();
+      let email = '';
+      let userId = auth?.userId || '';
+      let tgId = '';
+      try {
+        const session = window.stevsCloudAuth?.getSession?.();
+        email = String(session?.user?.email || '').trim().toLowerCase();
+      } catch {}
+      if (!email) {
+        try {
+          const prof = JSON.parse(localStorage.getItem('stevsmedia-user-profile-v1') || 'null');
+          if (prof?.signedIn && prof?.email) email = String(prof.email).trim().toLowerCase();
+        } catch {}
+      }
+      try {
+        const linked = JSON.parse(localStorage.getItem(LINKED_TG_KEY) || 'null');
+        if (linked?.id && localStorage.getItem('stevsmedia-eco-connected-v1') !== 'false') {
+          tgId = String(linked.id);
+        }
+      } catch {}
+      return { userId, email, tgId, signedIn: Boolean(userId || email || tgId) };
+    }
+
+    async resolveLiveApiBaseForDevices() {
+      const direct = this.getBotApiUrl();
+      if (direct) return direct;
+      if (typeof window.stevsDiscoverLiveApiBase === 'function') {
+        try {
+          const found = await window.stevsDiscoverLiveApiBase();
+          if (found) return found.replace(/\/+$/, '');
+        } catch {}
+      }
+      return '';
+    }
+
+    async syncBackendDevices() {
+      const id = this.getIdentity();
+      if (!id.signedIn) {
+        this.backendDevices = [];
+        this.renderConnectUI();
+        return;
+      }
+      const apiUrl = await this.resolveLiveApiBaseForDevices();
+      if (!apiUrl) return;
+      try {
+        const snap = window.stevsPlayerApi?.getSnapshot?.() || {};
+        const res = await fetch(`${apiUrl}/api/devices/heartbeat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId: id.userId,
+            email: id.email,
+            tgId: id.tgId,
+            deviceId: this.deviceId,
+            label: this.label,
+            kind: this.kind,
+            platform: window.stevsmediaDesktop ? (window.stevsmediaDesktop.platform || 'desktop') : 'web',
+            isPlaying: Boolean(snap.isPlaying),
+            trackTitle: snap.track?.title || ''
+          })
+        });
+        if (!res.ok) return;
+        const data = await res.json().catch(() => null);
+        if (data?.ok && Array.isArray(data.devices)) {
+          this.backendDevices = data.devices;
+          this.renderConnectUI();
+        }
+      } catch {}
     }
 
     getAccountKeys() {
@@ -359,6 +459,7 @@
       this.runningForUserId = null;
       this.remoteState = null;
       this.onlineDevices = [];
+      this.knownCloudDevices = [];
       this.activeDeviceId = this.deviceId;
       clearInterval(this.presenceTimer);
       clearInterval(this.pollTimer);
@@ -477,11 +578,17 @@
       try {
         const rows = await this.rest(`/rest/v1/user_devices?user_id=eq.${encodeURIComponent(auth.userId)}&order=last_seen_at.desc`);
         if (Array.isArray(rows)) {
-          const cutoff = Date.now() - 45000;
-          this.onlineDevices = rows.filter(r => {
+          const onlineCutoff = Date.now() - 300000; // 5 minutes live presence (survives iOS sleep & throttled tabs)
+          const knownCutoff = Date.now() - 14 * 86400 * 1000; // 14 days connected account devices
+          this.knownCloudDevices = rows.filter(r => {
             if (r.device_id === this.deviceId) return true;
             const seen = Date.parse(r.last_seen_at || '');
-            return Number.isFinite(seen) && seen >= cutoff;
+            return Number.isFinite(seen) && seen >= knownCutoff;
+          });
+          this.onlineDevices = this.knownCloudDevices.filter(r => {
+            if (r.device_id === this.deviceId) return true;
+            const seen = Date.parse(r.last_seen_at || '');
+            return Number.isFinite(seen) && seen >= onlineCutoff;
           });
           this.renderConnectUI();
         }
@@ -888,37 +995,111 @@
       const localSnap = window.stevsPlayerApi?.getSnapshot?.() || {};
       const localActive = !remoteControlling;
 
-      const localRow = {
+      const merged = new Map();
+      merged.set(this.deviceId, {
         id: this.deviceId,
         label: this.label,
         kind: this.kind,
         isLocal: true,
         isActive: localActive,
         isPlaying: localActive && Boolean(localSnap.isPlaying),
+        isOnline: true,
+        canTransfer: Boolean(this.runningForUserId),
+        lastSeenAt: Date.now(),
         subtitle: localActive
-          ? (localSnap.isPlaying ? 'Сейчас играет на этом устройстве' : 'Текущее устройство')
+          ? (localSnap.isPlaying ? 'Сейчас играет на этом устройстве' : 'Текущее устройство · в сети')
           : 'Нажми, чтобы переключить звук сюда'
-      };
+      });
 
-      const others = this.onlineDevices
-        .filter(d => d.device_id !== this.deviceId)
-        .map(d => {
-          const active = this.remoteState?.active_device_id === d.device_id;
-          const playing = active && Boolean(this.remoteState?.is_playing);
-          return {
-            id: d.device_id,
-            label: d.label || 'Устройство StevsMedia',
-            kind: d.kind || 'web',
-            isLocal: false,
-            isActive: active,
-            isPlaying: playing,
-            subtitle: active
-              ? (playing ? `Играет: ${this.remoteState?.track_title || 'трек'}` : 'Активно · на паузе')
-              : 'В сети · готово к переключению'
-          };
+      const onlineSet = new Set(this.onlineDevices.map(d => d.device_id));
+      for (const d of (this.knownCloudDevices.length ? this.knownCloudDevices : this.onlineDevices)) {
+        if (!d?.device_id || d.device_id === this.deviceId) continue;
+        const active = this.remoteState?.active_device_id === d.device_id;
+        const playing = active && Boolean(this.remoteState?.is_playing);
+        const isOnline = onlineSet.has(d.device_id);
+        const seenMs = Date.parse(d.last_seen_at || '') || 0;
+        merged.set(d.device_id, {
+          id: d.device_id,
+          label: d.label || 'Устройство StevsMedia',
+          kind: d.kind || 'web',
+          isLocal: false,
+          isActive: active,
+          isPlaying: playing,
+          isOnline,
+          canTransfer: isOnline,
+          lastSeenAt: seenMs,
+          subtitle: active
+            ? (playing ? `Играет: ${this.remoteState?.track_title || 'трек'}` : 'Активно · на паузе')
+            : isOnline
+              ? 'В сети · готово к переключению'
+              : formatSeenAgo(seenMs)
         });
+      }
 
-      return [localRow, ...others];
+      // Merge unified backend device registry (covers Resend Gmail OTP, Desktop, Browser, iPhone & Telegram!)
+      for (const bd of (this.backendDevices || [])) {
+        if (!bd?.deviceId || bd.deviceId === this.deviceId) continue;
+        const existing = merged.get(bd.deviceId);
+        if (existing) {
+          if (bd.online) existing.isOnline = true;
+          if (Number(bd.lastSeenAt || 0) > Number(existing.lastSeenAt || 0)) {
+            existing.lastSeenAt = Number(bd.lastSeenAt);
+          }
+          continue;
+        }
+        const isTg = bd.kind === 'telegram' || String(bd.deviceId).startsWith('tg');
+        merged.set(bd.deviceId, {
+          id: bd.deviceId,
+          label: bd.label || (isTg ? 'Telegram · @StevsMedia_bot' : 'Устройство StevsMedia'),
+          kind: bd.kind || (isTg ? 'telegram' : 'web'),
+          isLocal: false,
+          isActive: false,
+          isPlaying: Boolean(bd.isPlaying),
+          isOnline: Boolean(bd.online),
+          canTransfer: false,
+          isTelegram: isTg,
+          lastSeenAt: Number(bd.lastSeenAt) || 0,
+          subtitle: isTg
+            ? 'Telegram подключён · синхронизация библиотеки'
+            : bd.isPlaying && bd.trackTitle
+              ? `Играет: ${bd.trackTitle}`
+              : bd.online
+                ? 'В сети · синхронизирован'
+                : formatSeenAgo(bd.lastSeenAt)
+        });
+      }
+
+      // Ensure locally linked Telegram always appears even if backend heartbeat is still connecting
+      try {
+        const linked = JSON.parse(localStorage.getItem(LINKED_TG_KEY) || 'null');
+        const ecoOn = localStorage.getItem('stevsmedia-eco-connected-v1') === 'true';
+        if (linked?.id && ecoOn) {
+          const alreadyHasTg = [...merged.values()].some(x => x.kind === 'telegram' || x.isTelegram);
+          if (!alreadyHasTg) {
+            const handle = linked.username ? `@${linked.username}` : '@StevsMedia_bot';
+            merged.set(`tg-${linked.id}`, {
+              id: `tg-${linked.id}`,
+              label: `Telegram · ${handle}`,
+              kind: 'telegram',
+              isLocal: false,
+              isActive: false,
+              isPlaying: false,
+              isOnline: true,
+              canTransfer: false,
+              isTelegram: true,
+              lastSeenAt: Date.now(),
+              subtitle: 'Telegram подключён · синхронизация библиотеки'
+            });
+          }
+        }
+      } catch {}
+
+      return [...merged.values()].sort((a, b) => {
+        if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
+        if (a.isLocal !== b.isLocal) return a.isLocal ? -1 : 1;
+        if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1;
+        return Number(b.lastSeenAt || 0) - Number(a.lastSeenAt || 0);
+      });
     }
 
     renderConnectUI() {
@@ -928,6 +1109,12 @@
       const banner = $('#connectRemoteBanner');
       const listEl = $('#connectDevices');
       const statusPill = $('#connectStatusPill');
+
+      const identity = this.getIdentity();
+      const isSignedInAny = Boolean(this.runningForUserId || identity.signedIn);
+      const devices = isSignedInAny ? this.getDevicesList() : [];
+      const totalCount = devices.length;
+      const onlineCount = devices.filter(d => d.isOnline).length;
 
       const remote = this.isRemoteControlling();
       const hasForeign = Boolean(this.foreignSession && !remote);
@@ -961,14 +1148,18 @@
       }
 
       if (statusPill) {
-        statusPill.innerHTML = this.runningForUserId
-          ? `<i class="connect-live-dot" aria-hidden="true"></i><span>${this.onlineDevices.length > 1 ? `В сети · ${this.onlineDevices.length}` : 'В сети'}</span>`
+        statusPill.innerHTML = isSignedInAny
+          ? `<i class="connect-live-dot" aria-hidden="true"></i><span>${totalCount > 1 ? `Подключено · ${totalCount}` : 'В сети'}</span>`
           : '<span>Нужен вход</span>';
       }
 
+      window.dispatchEvent(new CustomEvent('stevsmedia:devices-updated', {
+        detail: { devices, totalCount, onlineCount }
+      }));
+
       if (!listEl) return;
 
-      if (!this.runningForUserId) {
+      if (!isSignedInAny) {
         listEl.innerHTML = `<div class="connect-empty-card">
           <p>Войди через <b>Google</b> или по <b>коду на почту</b> на телефоне и компьютере, чтобы мгновенно переключать звук между устройствами.</p>
           <button type="button" class="auth-primary-btn" id="connectSignInCta">Войти в аккаунт</button>
@@ -980,26 +1171,33 @@
         return;
       }
 
-      const devices = this.getDevicesList();
       const activeDev = devices.find(d => d.isActive) || devices[0];
       const otherDevs = devices.filter(d => d !== activeDev);
 
       const renderDevCard = (dev, featured = false) => `
-        <button type="button" class="connect-device-row ${dev.isActive ? 'active' : ''} ${featured ? 'is-featured' : ''}" data-connect-target="${escHtml(dev.id)}">
+        <button type="button" class="connect-device-row ${dev.isActive ? 'active' : ''} ${featured ? 'is-featured' : ''} ${dev.isOnline ? 'is-online' : 'is-recent'}" data-connect-target="${escHtml(dev.id)}" data-can-transfer="${dev.canTransfer ? '1' : '0'}" data-is-tg="${dev.isTelegram ? '1' : '0'}">
           <span class="connect-device-ico">${deviceIconSvg(dev.kind)}</span>
           <span class="connect-device-meta">
             <b>${escHtml(dev.label)}${dev.isLocal ? ' <em class="connect-this-tag">это</em>' : ''}</b>
             <small>${escHtml(dev.subtitle)}</small>
           </span>
           <span class="connect-device-state">
-            ${dev.isPlaying ? '<span class="connect-eq" aria-hidden="true"><i></i><i></i><i></i></span>' : dev.isActive ? '<span class="connect-active-check">✓</span>' : '<span class="connect-switch-pill">Выбрать</span>'}
+            ${dev.isPlaying
+              ? '<span class="connect-eq" aria-hidden="true"><i></i><i></i><i></i></span>'
+              : dev.isActive
+                ? '<span class="connect-active-check">✓</span>'
+                : dev.canTransfer
+                  ? '<span class="connect-switch-pill">Выбрать</span>'
+                  : dev.isOnline
+                    ? '<span class="connect-online-badge">В сети</span>'
+                    : '<span class="connect-recent-badge">Связано</span>'}
           </span>
         </button>`;
 
       listEl.innerHTML =
         (activeDev ? `<div class="connect-group-label">Активное устройство</div>${renderDevCard(activeDev, true)}` : '') +
         (otherDevs.length
-          ? `<div class="connect-group-label">Выбери другое устройство</div>${otherDevs.map(d => renderDevCard(d, false)).join('')}`
+          ? `<div class="connect-group-label">Подключённые устройства (${otherDevs.length})</div>${otherDevs.map(d => renderDevCard(d, false)).join('')}`
           : `<div class="connect-hint-box">
               <small>Открой <b>StevsMedia</b> на iPhone, Android или в другом браузере под тем же аккаунтом — устройство сразу появится здесь.</small>
               <button type="button" class="connect-copy-mobile" id="connectCopyMobileBtn">Скопировать ссылку для телефона</button>
@@ -1009,6 +1207,14 @@
         rowBtn.onclick = () => {
           const targetId = rowBtn.dataset.connectTarget;
           if (!targetId) return;
+          if (rowBtn.dataset.isTg === '1') {
+            if (typeof toast === 'function') toast('Telegram синхронизирован с твоим аккаунтом StevsMedia.');
+            return;
+          }
+          if (rowBtn.dataset.canTransfer !== '1' && targetId !== this.deviceId) {
+            if (typeof toast === 'function') toast('Устройство сейчас в фоне — открой StevsMedia на нём для передачи звука.');
+            return;
+          }
           void this.transferTo(targetId);
           $('#connectPopover').hidden = true;
           $('#connectButton')?.setAttribute('aria-expanded', 'false');

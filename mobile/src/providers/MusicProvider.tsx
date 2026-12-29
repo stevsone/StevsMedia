@@ -26,7 +26,7 @@ import {
   wipeSecureAuthStorage,
 } from '../lib/supabase';
 import { theme } from '../theme';
-import { prefetchGlobalTrackStream } from '../services/globalMusic';
+import { prefetchGlobalTrackStream, resolveGlobalApiBase } from '../services/globalMusic';
 
 export type Playlist = {
   id: string;
@@ -76,11 +76,12 @@ export type ShareSheetTarget = {
 export type ConnectDevice = {
   id: string;
   label: string;
-  kind: 'mobile' | 'mac' | 'windows' | 'web';
+  kind: 'mobile' | 'mac' | 'windows' | 'web' | 'telegram';
   subtitle: string;
   isLocal?: boolean;
   isActive?: boolean;
   isPlaying?: boolean;
+  isOnline?: boolean;
 };
 
 export type AuthGateContext = {
@@ -545,6 +546,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
   const exclusiveChannelRef = useRef<BroadcastChannel | null>(null);
   const localDeviceLabel = useMemo(() => detectMobileLabel(), []);
   const [onlineDeviceRows, setOnlineDeviceRows] = useState<UserDeviceRow[]>([]);
+  const [backendDevices, setBackendDevices] = useState<Array<{ deviceId: string; label: string; kind: string; online: boolean; isPlaying?: boolean; trackTitle?: string; lastSeenAt?: number }>>([]);
   const [remoteState, setRemoteState] = useState<RemotePlaybackRow | null>(null);
   const [activeDeviceId, setActiveDeviceId] = useState<string>('');
   const [remotePosSec, setRemotePosSec] = useState<number>(0);
@@ -1060,42 +1062,80 @@ export function MusicProvider({ children }: PropsWithChildren) {
 
   const connectDevices: ConnectDevice[] = useMemo(() => {
     const localActive = !isRemoteControlling;
-    const localRow: ConnectDevice = {
+    const map = new Map<string, ConnectDevice>();
+    map.set(localDeviceId, {
       id: localDeviceId,
       label: localDeviceLabel,
       kind: 'mobile',
       isLocal: true,
       isActive: localActive,
       isPlaying: localActive && Boolean(status.playing),
+      isOnline: true,
       subtitle: localActive
         ? status.playing
           ? 'Сейчас играет на этом устройстве'
           : 'Текущее устройство · StevsMedia'
         : 'Нажми, чтобы переключить звук сюда',
-    };
+    });
 
-    const others: ConnectDevice[] = onlineDeviceRows
-      .filter((d) => d.device_id !== localDeviceId)
-      .map((d) => {
-        const active = remoteState?.active_device_id === d.device_id;
-        const playingHere = active && Boolean(remoteState?.is_playing);
-        return {
-          id: d.device_id,
-          label: d.label || 'Устройство StevsMedia',
-          kind: normalizeDeviceKind(d.kind),
-          isLocal: false,
-          isActive: active,
-          isPlaying: playingHere,
-          subtitle: active
-            ? playingHere
-              ? `Играет: ${remoteState?.track_title || 'трек'}`
-              : 'Активно · на паузе'
-            : 'В сети · готово к переключению',
-        };
+    for (const d of onlineDeviceRows) {
+      if (d.device_id === localDeviceId) continue;
+      const active = remoteState?.active_device_id === d.device_id;
+      const playingHere = active && Boolean(remoteState?.is_playing);
+      const seenMs = Date.parse(d.last_seen_at || '') || 0;
+      const isOnline = Date.now() - seenMs <= 300000;
+      map.set(d.device_id, {
+        id: d.device_id,
+        label: d.label || 'Устройство StevsMedia',
+        kind: normalizeDeviceKind(d.kind),
+        isLocal: false,
+        isActive: active,
+        isPlaying: playingHere,
+        isOnline,
+        subtitle: active
+          ? playingHere
+            ? `Играет: ${remoteState?.track_title || 'трек'}`
+            : 'Активно · на паузе'
+          : isOnline
+            ? 'В сети · готово к переключению'
+            : 'Подключено к аккаунту',
       });
+    }
 
-    return [localRow, ...others];
-  }, [isRemoteControlling, localDeviceId, localDeviceLabel, status.playing, onlineDeviceRows, remoteState]);
+    for (const bd of backendDevices) {
+      if (!bd?.deviceId || bd.deviceId === localDeviceId || map.has(bd.deviceId)) continue;
+      const isTg = bd.kind === 'telegram' || bd.deviceId.startsWith('tg');
+      map.set(bd.deviceId, {
+        id: bd.deviceId,
+        label: bd.label || (isTg ? 'Telegram · @StevsMedia_bot' : 'Устройство StevsMedia'),
+        kind: isTg ? 'telegram' : normalizeDeviceKind(bd.kind),
+        isLocal: false,
+        isActive: false,
+        isPlaying: Boolean(bd.isPlaying),
+        isOnline: Boolean(bd.online),
+        subtitle: isTg
+          ? 'Telegram подключён · синхронизация'
+          : bd.online
+            ? 'В сети · синхронизирован'
+            : 'Подключено к аккаунту',
+      });
+    }
+
+    if (ecoConnected && ecoTgUser?.id && ![...map.values()].some((x) => x.kind === 'telegram')) {
+      map.set(`tg-${ecoTgUser.id}`, {
+        id: `tg-${ecoTgUser.id}`,
+        label: `Telegram · ${ecoTgUser.username ? `@${ecoTgUser.username}` : '@StevsMedia_bot'}`,
+        kind: 'telegram',
+        isLocal: false,
+        isActive: false,
+        isPlaying: false,
+        isOnline: true,
+        subtitle: 'Telegram подключён · синхронизация',
+      });
+    }
+
+    return [...map.values()];
+  }, [isRemoteControlling, localDeviceId, localDeviceLabel, status.playing, onlineDeviceRows, backendDevices, ecoConnected, ecoTgUser, remoteState]);
 
   const requireAuth = useCallback((ctx?: AuthGateContext): boolean => {
     if (isAuthenticatedRef.current) return true;
@@ -2728,7 +2768,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
         supabase.from('playback_state').select('*').eq('user_id', uid).maybeSingle(),
       ]);
       if (Array.isArray(devRows)) {
-        const cutoff = Date.now() - 45000;
+        const cutoff = Date.now() - 14 * 86400 * 1000;
         const fresh = (devRows as UserDeviceRow[]).filter((r) => {
           if (r.device_id === localDeviceIdRef.current) return true;
           const seen = Date.parse(r.last_seen_at || '');
@@ -2788,25 +2828,61 @@ export function MusicProvider({ children }: PropsWithChildren) {
       }
     });
 
-    const handleBeforeUnload = () => {
-      if (supabase && userIdRef.current) {
-        void supabase.from('user_devices').delete().eq('device_id', localDeviceIdRef.current);
-      }
-    };
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      window.addEventListener('beforeunload', handleBeforeUnload);
-    }
-
     return () => {
       clearInterval(presenceTimer);
       clearInterval(pollTimer);
       appSub.remove();
-      if (Platform.OS === 'web' && typeof window !== 'undefined') {
-        window.removeEventListener('beforeunload', handleBeforeUnload);
-      }
       void supabase?.removeChannel(channel);
     };
   }, [userId, localDeviceId, sendPresence, fetchConnectState, handleRemotePlaybackRow]);
+
+  // Unified Backend Multi-Device Heartbeat (syncs iPhone/Android + MacBook + Browser + Telegram for BOTH Google & Resend Gmail OTP accounts!)
+  useEffect(() => {
+    const email = (localProfile?.email || '').trim().toLowerCase();
+    const uid = userId || '';
+    const tgId = ecoTgUser?.id ? String(ecoTgUser.id) : '';
+    if (!uid && !email && !tgId) {
+      setBackendDevices([]);
+      return;
+    }
+    let alive = true;
+    const syncOnce = async () => {
+      try {
+        const base = await resolveGlobalApiBase(ecoApiUrl);
+        if (!base || !alive) return;
+        const r = await fetch(`${base}/api/devices/heartbeat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId: uid,
+            email,
+            tgId,
+            deviceId: localDeviceIdRef.current,
+            label: localDeviceLabel,
+            kind: 'mobile',
+            platform: Platform.OS,
+            isPlaying: Boolean(statusRef.current.playing),
+            trackTitle: currentRef.current?.title || '',
+          }),
+        });
+        if (!r.ok || !alive) return;
+        const d = await r.json().catch(() => null);
+        if (d?.ok && Array.isArray(d.devices) && alive) {
+          setBackendDevices(d.devices);
+        }
+      } catch {}
+    };
+    void syncOnce();
+    const timer = setInterval(() => void syncOnce(), 25000);
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') void syncOnce();
+    });
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, [userId, localProfile?.email, ecoTgUser?.id, ecoApiUrl, localDeviceLabel]);
 
   // Smooth 500ms remote progress ticker when controlling MacBook / Web
   useEffect(() => {

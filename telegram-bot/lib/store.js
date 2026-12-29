@@ -78,6 +78,7 @@ const defaultDb = () => ({
   connectTokens: {},
   qrLogins: {},
   emailAccounts: {},
+  devices: {},
 });
 
 let db = loadDb();
@@ -95,6 +96,7 @@ function loadDb() {
         connectTokens: parsed.connectTokens && typeof parsed.connectTokens === 'object' ? parsed.connectTokens : {},
         qrLogins: parsed.qrLogins && typeof parsed.qrLogins === 'object' ? parsed.qrLogins : {},
         emailAccounts: parsed.emailAccounts && typeof parsed.emailAccounts === 'object' ? parsed.emailAccounts : {},
+        devices: parsed.devices && typeof parsed.devices === 'object' ? parsed.devices : {},
       };
     }
   } catch (err) {
@@ -857,5 +859,155 @@ export function computeYearWrapped(tgId) {
     vibe,
     playlistsCount: (user.playlists?.length || 0) + (user.cloudPlaylists?.length || 0),
     cloudFavoritesCount: user.cloudFavorites?.length || 0,
+  };
+}
+
+// ─── Unified Multi-Device Registry (Desktop macOS/Windows + Browser + iPhone/Android + Telegram) ───
+const DEVICE_ONLINE_MS = 5 * 60 * 1000;      // 5 minutes = actively online (survives iOS sleep & background browser throttling)
+const DEVICE_RETENTION_MS = 14 * 86400 * 1000; // 14 days = connected devices on this account
+
+function resolveAccountIdentityGroup({ userId = '', email = '', tgId = '' } = {}) {
+  const keys = new Set();
+  const cleanUid = String(userId || '').trim();
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanTg = String(tgId || '').trim();
+  let linkedTgUser = null;
+
+  if (cleanUid) keys.add(`sb:${cleanUid}`);
+  if (cleanEmail) keys.add(`em:${cleanEmail}`);
+  if (cleanTg) keys.add(`tg:${cleanTg}`);
+
+  // Expand linked identities across db.users so Browser, Mac App, iPhone, and Telegram always merge into ONE account group!
+  for (const u of Object.values(db.users || {})) {
+    if (!u || !u.id) continue;
+    const uTg = String(u.id);
+    const uUid = String(u.cloud?.userId || '').trim();
+    const uEmail = String(u.cloud?.email || '').trim().toLowerCase();
+    const matches =
+      (cleanTg && uTg === cleanTg) ||
+      (cleanUid && uUid && uUid === cleanUid) ||
+      (cleanEmail && uEmail && uEmail === cleanEmail);
+    if (matches) {
+      linkedTgUser = u;
+      keys.add(`tg:${uTg}`);
+      if (uUid) keys.add(`sb:${uUid}`);
+      if (uEmail) keys.add(`em:${uEmail}`);
+    }
+  }
+
+  return { keys: [...keys], linkedTgUser };
+}
+
+export function recordAccountDevice({
+  userId = '',
+  email = '',
+  tgId = '',
+  deviceId = '',
+  label = '',
+  kind = 'web',
+  platform = '',
+  isPlaying = false,
+  trackTitle = '',
+} = {}) {
+  const cleanDevId = String(deviceId || '').trim().slice(0, 96);
+  if (!cleanDevId) return null;
+  const { keys } = resolveAccountIdentityGroup({ userId, email, tgId });
+  if (!keys.length) return null;
+  if (!db.devices || typeof db.devices !== 'object') db.devices = {};
+
+  const now = Date.now();
+  const entry = {
+    deviceId: cleanDevId,
+    label: String(label || 'Устройство StevsMedia').trim().slice(0, 80),
+    kind: String(kind || 'web').trim().slice(0, 24),
+    platform: String(platform || '').trim().slice(0, 40),
+    isPlaying: Boolean(isPlaying),
+    trackTitle: String(trackTitle || '').trim().slice(0, 100),
+    lastSeenAt: now,
+  };
+
+  for (const k of keys) {
+    if (!db.devices[k] || typeof db.devices[k] !== 'object') db.devices[k] = {};
+    const prev = db.devices[k][cleanDevId];
+    db.devices[k][cleanDevId] = {
+      ...entry,
+      firstSeenAt: prev?.firstSeenAt || now,
+    };
+  }
+  scheduleSave();
+  return entry;
+}
+
+export function removeAccountDevice({ userId = '', email = '', tgId = '', deviceId = '' } = {}) {
+  const cleanDevId = String(deviceId || '').trim();
+  if (!cleanDevId || !db.devices) return false;
+  const { keys } = resolveAccountIdentityGroup({ userId, email, tgId });
+  let removed = false;
+  for (const k of keys) {
+    if (db.devices[k] && db.devices[k][cleanDevId]) {
+      delete db.devices[k][cleanDevId];
+      removed = true;
+    }
+  }
+  if (removed) scheduleSave();
+  return removed;
+}
+
+export function listAccountDevices({ userId = '', email = '', tgId = '' } = {}) {
+  const { keys, linkedTgUser } = resolveAccountIdentityGroup({ userId, email, tgId });
+  const now = Date.now();
+  const cutoff = now - DEVICE_RETENTION_MS;
+  const merged = new Map();
+
+  for (const k of keys) {
+    const bucket = db.devices?.[k];
+    if (!bucket || typeof bucket !== 'object') continue;
+    for (const [devId, rec] of Object.entries(bucket)) {
+      if (!rec || Number(rec.lastSeenAt || 0) < cutoff) continue;
+      const prev = merged.get(devId);
+      if (!prev || Number(rec.lastSeenAt || 0) > Number(prev.lastSeenAt || 0)) {
+        merged.set(devId, {
+          deviceId: devId,
+          label: rec.label || 'Устройство StevsMedia',
+          kind: rec.kind || 'web',
+          platform: rec.platform || '',
+          isPlaying: Boolean(rec.isPlaying),
+          trackTitle: rec.trackTitle || '',
+          lastSeenAt: Number(rec.lastSeenAt) || now,
+          online: now - Number(rec.lastSeenAt || 0) <= DEVICE_ONLINE_MS,
+        });
+      }
+    }
+  }
+
+  // Always reflect linked Telegram (@StevsMedia_bot / Mini App) as a connected ecosystem device!
+  if (linkedTgUser && linkedTgUser.ecoConnected !== false) {
+    const tgMiniId = `tgmini-${linkedTgUser.id}`;
+    const hasTgMini = [...merged.keys()].some((id) => id === tgMiniId || id.startsWith(`tg-${linkedTgUser.id}`));
+    if (!hasTgMini) {
+      const handle = linkedTgUser.username ? `@${linkedTgUser.username}` : '@StevsMedia_bot';
+      merged.set(`tg-${linkedTgUser.id}`, {
+        deviceId: `tg-${linkedTgUser.id}`,
+        label: `Telegram · ${handle}`,
+        kind: 'telegram',
+        platform: 'telegram',
+        isPlaying: false,
+        trackTitle: '',
+        lastSeenAt: now,
+        online: true,
+        isTelegramBot: true,
+      });
+    }
+  }
+
+  const list = [...merged.values()].sort((a, b) => {
+    if (a.online !== b.online) return a.online ? -1 : 1;
+    return Number(b.lastSeenAt || 0) - Number(a.lastSeenAt || 0);
+  });
+  return {
+    devices: list,
+    totalCount: list.length,
+    onlineCount: list.filter((d) => d.online).length,
+    telegramLinked: Boolean(linkedTgUser && linkedTgUser.ecoConnected !== false),
   };
 }

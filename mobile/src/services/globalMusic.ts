@@ -34,8 +34,10 @@ export type GlobalAlbumSummary = {
 export type GlobalSearchResult = {
   query: string;
   source: string;
+  tier?: 'all' | 'licensed' | 'cc';
   artists: GlobalArtistSummary[];
   tracks: MusicTrack[];
+  ccTracks?: MusicTrack[];
   albums: GlobalAlbumSummary[];
 };
 
@@ -111,9 +113,15 @@ export async function resolveGlobalApiBase(preferred?: string): Promise<string> 
 }
 
 export function buildGlobalStreamUrl(
-  raw: { id?: string; title?: string; artist?: string; duration?: number; previewUrl?: string },
+  raw: { id?: string; title?: string; artist?: string; duration?: number; previewUrl?: string; directStreamUrl?: string },
   apiBase: string
 ): string {
+  if (raw.directStreamUrl && /^https?:\/\//i.test(raw.directStreamUrl)) {
+    return raw.directStreamUrl;
+  }
+  if (String(raw.id || '').startsWith('au:')) {
+    return `https://api.audius.co/v1/tracks/${encodeURIComponent(String(raw.id).slice(3))}/stream?app_name=StevsMedia`;
+  }
   const cleanBase = String(apiBase || cachedApiBase || '').replace(/\/+$/, '');
   if (cleanBase && /^https?:\/\//i.test(cleanBase)) {
     const qs = new URLSearchParams();
@@ -130,6 +138,7 @@ export function buildGlobalStreamUrl(
 export function rawToGlobalMusicTrack(raw: any, apiBase: string): MusicTrack | null {
   if (!raw || !raw.id || !raw.title) return null;
   const id = String(raw.id);
+  const isCc = raw.rightsTier === 'cc' || raw.source === 'audius' || id.startsWith('au:');
   const dur = Math.max(0, Math.round(Number(raw.duration) || 0));
   const coverUrl = String(raw.cover || raw.coverSmall || '').trim();
   const albumTitle = String(raw.album || raw.releaseTitle || raw.title).trim();
@@ -142,6 +151,7 @@ export function rawToGlobalMusicTrack(raw: any, apiBase: string): MusicTrack | n
       artist: String(raw.artist || 'Unknown Artist').trim(),
       duration: dur,
       previewUrl: String(raw.previewUrl || ''),
+      directStreamUrl: String(raw.directStreamUrl || ''),
     },
     apiBase
   );
@@ -158,8 +168,8 @@ export function rawToGlobalMusicTrack(raw: any, apiBase: string): MusicTrack | n
     cover: coverUrl ? { uri: coverUrl } : undefined,
     durationSec: dur,
     duration: dur ? formatSec(dur) : '--:--',
-    rights: 'Статус прав не указан',
-    style: 'Global Catalog',
+    rights: isCc ? 'CC BY 4.0' : 'Статус прав не указан',
+    style: isCc ? 'Royalty-Free CC' : 'Global Catalog',
     color: pickTrackColor(id),
     year: Number(raw.year) || undefined,
     plays: Number(raw.plays) || undefined,
@@ -240,20 +250,54 @@ async function searchItunesFallback(query: string, limit = 12): Promise<GlobalSe
   }
 }
 
+export async function fetchAudiusDirect(query = '', limit = 14): Promise<MusicTrack[]> {
+  try {
+    const url = query
+      ? `https://api.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&limit=${limit}&app_name=StevsMedia`
+      : `https://api.audius.co/v1/tracks/trending?limit=${limit}&app_name=StevsMedia`;
+    const r = await fetch(url);
+    if (!r.ok) return [];
+    const d = await r.json();
+    return (d?.data || [])
+      .filter((t: any) => t && t.id && t.title && t.is_streamable !== false)
+      .map((t: any) =>
+        rawToGlobalMusicTrack(
+          {
+            id: `au:${t.id}`,
+            source: 'audius',
+            title: t.title,
+            artist: t.user?.name || t.user?.handle || 'Audius Artist',
+            album: t.genre || 'Свободная музыка · Audius',
+            duration: Number(t.duration) || 0,
+            cover: t.artwork?.['480x480'] || t.artwork?.['1000x1000'] || t.artwork?.['150x150'] || '',
+            directStreamUrl: `https://api.audius.co/v1/tracks/${encodeURIComponent(t.id)}/stream?app_name=StevsMedia`,
+            plays: Number(t.play_count) || undefined,
+            rightsTier: 'cc',
+          },
+          ''
+        )
+      )
+      .filter(Boolean) as MusicTrack[];
+  } catch {
+    return [];
+  }
+}
+
 export async function searchGlobalMusic(
   query: string,
   limit = 12,
-  preferredApi?: string
+  preferredApi?: string,
+  tier: 'all' | 'licensed' | 'cc' = 'all'
 ): Promise<GlobalSearchResult> {
   const cleanQ = query.trim();
-  if (!cleanQ) return { query: '', source: 'none', artists: [], tracks: [], albums: [] };
+  if (!cleanQ) return { query: '', source: 'none', tier, artists: [], tracks: [], ccTracks: [], albums: [] };
   const apiBase = await resolveGlobalApiBase(preferredApi);
   if (apiBase) {
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 9000);
       const r = await fetch(
-        `${apiBase}/api/music/search?q=${encodeURIComponent(cleanQ)}&limit=${limit}`,
+        `${apiBase}/api/music/search?q=${encodeURIComponent(cleanQ)}&limit=${limit}&tier=${tier}`,
         { signal: ctrl.signal }
       );
       clearTimeout(timer);
@@ -263,18 +307,57 @@ export async function searchGlobalMusic(
           const tracks = (d.tracks || [])
             .map((t: any) => rawToGlobalMusicTrack(t, apiBase))
             .filter(Boolean) as MusicTrack[];
+          const ccTracks = (d.ccTracks || [])
+            .map((t: any) => rawToGlobalMusicTrack(t, apiBase))
+            .filter(Boolean) as MusicTrack[];
           return {
             query: cleanQ,
             source: d.source || 'deezer',
+            tier,
             artists: (d.artists || []) as GlobalArtistSummary[],
             tracks,
+            ccTracks,
             albums: (d.albums || []) as GlobalAlbumSummary[],
           };
         }
       }
     } catch {}
   }
-  return searchItunesFallback(cleanQ, limit);
+  if (tier === 'cc') {
+    const cc = await fetchAudiusDirect(cleanQ, limit);
+    return { query: cleanQ, source: 'audius', tier: 'cc', artists: [], tracks: cc, ccTracks: cc, albums: [] };
+  }
+  const [itRes, ccRes] = await Promise.all([
+    searchItunesFallback(cleanQ, limit),
+    tier === 'all' ? fetchAudiusDirect(cleanQ, 6) : Promise.resolve([]),
+  ]);
+  return { ...itRes, tier, ccTracks: ccRes };
+}
+
+let cachedFreeTracks: { tracks: MusicTrack[]; updatedAt: number } | null = null;
+export async function fetchFreeMusic(limit = 16, preferredApi?: string): Promise<MusicTrack[]> {
+  if (cachedFreeTracks && Date.now() - cachedFreeTracks.updatedAt < 10 * 60 * 1000) {
+    return cachedFreeTracks.tracks;
+  }
+  const apiBase = await resolveGlobalApiBase(preferredApi);
+  if (apiBase) {
+    try {
+      const r = await fetch(`${apiBase}/api/music/free?limit=${limit}`);
+      if (r.ok) {
+        const d = await r.json();
+        if (d?.ok && Array.isArray(d.tracks) && d.tracks.length) {
+          const list = d.tracks
+            .map((t: any) => rawToGlobalMusicTrack(t, apiBase))
+            .filter(Boolean) as MusicTrack[];
+          cachedFreeTracks = { tracks: list, updatedAt: Date.now() };
+          return list;
+        }
+      }
+    } catch {}
+  }
+  const direct = await fetchAudiusDirect('', limit);
+  if (direct.length) cachedFreeTracks = { tracks: direct, updatedAt: Date.now() };
+  return direct;
 }
 
 export async function fetchGlobalCharts(

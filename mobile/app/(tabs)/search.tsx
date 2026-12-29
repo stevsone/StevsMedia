@@ -23,6 +23,7 @@ import { TrackRow } from '../../components/TrackRow';
 import { AppIcon } from '../../components/Icons';
 import { useMusic } from '../../src/providers/MusicProvider';
 import {
+  fetchFreeMusic,
   fetchGlobalCharts,
   GlobalAlbumSummary,
   GlobalArtistSummary,
@@ -126,10 +127,13 @@ export default function SearchScreen() {
   const albums = useMemo(() => getGroupedAlbums(allTracks), [allTracks]);
 
   const [globalLoading, setGlobalLoading] = useState(false);
+  const [searchTier, setSearchTier] = useState<'all' | 'licensed' | 'cc'>('all');
   const [globalArtists, setGlobalArtists] = useState<GlobalArtistSummary[]>([]);
   const [globalAlbums, setGlobalAlbums] = useState<GlobalAlbumSummary[]>([]);
   const [globalTracks, setGlobalTracks] = useState<MusicTrack[]>([]);
+  const [ccTracks, setCcTracks] = useState<MusicTrack[]>([]);
   const [chartTracks, setChartTracks] = useState<MusicTrack[]>([]);
+  const [freeTracks, setFreeTracks] = useState<MusicTrack[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -137,6 +141,11 @@ export default function SearchScreen() {
       if (!active || !res?.tracks?.length) return;
       setChartTracks(res.tracks);
       registerGlobalTracks(res.tracks);
+    });
+    void fetchFreeMusic(14, ecoApiUrl).then((list) => {
+      if (!active || !list.length) return;
+      setFreeTracks(list);
+      registerGlobalTracks(list);
     });
     return () => {
       active = false;
@@ -150,18 +159,21 @@ export default function SearchScreen() {
       setGlobalArtists([]);
       setGlobalAlbums([]);
       setGlobalTracks([]);
+      setCcTracks([]);
       return;
     }
     let cancelled = false;
     setGlobalLoading(true);
     const timer = setTimeout(() => {
-      void searchGlobalMusic(cleanQ, 12, ecoApiUrl)
+      void searchGlobalMusic(cleanQ, 12, ecoApiUrl, searchTier)
         .then((res) => {
           if (cancelled) return;
           setGlobalArtists(res.artists || []);
           setGlobalAlbums(res.albums || []);
           setGlobalTracks(res.tracks || []);
-          if (res.tracks?.length) registerGlobalTracks(res.tracks);
+          setCcTracks(res.ccTracks || []);
+          const allDiscovered = [...(res.tracks || []), ...(res.ccTracks || [])];
+          if (allDiscovered.length) registerGlobalTracks(allDiscovered);
         })
         .finally(() => {
           if (!cancelled) setGlobalLoading(false);
@@ -171,7 +183,7 @@ export default function SearchScreen() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, ecoApiUrl, registerGlobalTracks]);
+  }, [query, searchTier, ecoApiUrl, registerGlobalTracks]);
 
   const { matchedArtists, matchedAlbums, matchedTracks } = useMemo(() => {
     if (!trimmed) return { matchedArtists: [], matchedAlbums: [], matchedTracks: [] };
@@ -264,7 +276,26 @@ export default function SearchScreen() {
       {/* Live Search Results */}
       {Boolean(trimmed) ? (
         <View>
-          {(matchedArtists.length > 0 || globalArtists.length > 0) && (
+          {/* Rights / Catalog Tier Filter Pills */}
+          <View style={styles.tierRow}>
+            {([
+              ['all', 'Все'],
+              ['licensed', 'С АП · 100M+'],
+              ['cc', 'Без АП · CC'],
+            ] as const).map(([key, label]) => (
+              <Pressable
+                key={key}
+                onPress={() => setSearchTier(key)}
+                style={[styles.tierPill, searchTier === key && styles.tierPillSelected]}
+              >
+                <Text style={[styles.tierPillText, searchTier === key && styles.tierPillTextSelected]}>
+                  {label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+
+          {searchTier !== 'cc' && (matchedArtists.length > 0 || globalArtists.length > 0) && (
             <View style={styles.resultSection}>
               <View style={styles.kickerRow}>
                 <Text style={styles.sectionKicker}>ИСПОЛНИТЕЛИ</Text>
@@ -433,6 +464,36 @@ export default function SearchScreen() {
             </View>
           )}
 
+          {ccTracks.length > 0 && searchTier !== 'licensed' && searchTier !== 'cc' && (
+            <View style={styles.resultSection}>
+              <View style={styles.kickerRow}>
+                <Text style={styles.sectionKicker}>СВОБОДНАЯ МУЗЫКА · БЕЗ АП</Text>
+                <Text style={[styles.globalPill, { color: '#34d399' }]}>CC / AUDIUS</Text>
+              </View>
+              {ccTracks.slice(0, 5).map((track) => (
+                <TrackRow
+                  key={track.id}
+                  track={track}
+                  active={current?.id === track.id}
+                  playing={playing}
+                  onPlay={() => {
+                    registerGlobalTracks([track]);
+                    play(track, ccTracks);
+                  }}
+                  favorite={favorites.includes(track.id)}
+                  onFavorite={() => {
+                    registerGlobalTracks([track]);
+                    toggleFavorite(track.id);
+                  }}
+                  onAddQueue={() => {
+                    registerGlobalTracks([track]);
+                    addToQueue(track);
+                  }}
+                />
+              ))}
+            </View>
+          )}
+
           {globalLoading && (
             <View style={styles.globalLoadingRow}>
               <ActivityIndicator size="small" color="#ffffff" />
@@ -572,6 +633,42 @@ export default function SearchScreen() {
                       {tr.cover ? <Image source={tr.cover} style={styles.coverImg} /> : null}
                       <View style={styles.chartRankBadge}>
                         <Text style={styles.chartRankText}>#{idx + 1}</Text>
+                      </View>
+                    </View>
+                    <Text numberOfLines={1} style={styles.chartTitle}>
+                      {tr.title}
+                    </Text>
+                    <Text numberOfLines={1} style={styles.chartArtist}>
+                      {tr.artist}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            </View>
+          )}
+
+          {/* Free Royalty-Free / CC Music Rail */}
+          {freeTracks.length > 0 && (
+            <View style={{ marginBottom: 20 }}>
+              <View style={styles.kickerRow}>
+                <Text style={styles.sectionHeading}>Свободная музыка · Без АП</Text>
+                <Text style={[styles.globalPill, { color: '#34d399' }]}>CC / AUDIUS</Text>
+              </View>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.vibeRail}
+              >
+                {freeTracks.slice(0, 10).map((tr) => (
+                  <Pressable
+                    key={tr.id}
+                    onPress={() => play(tr, freeTracks)}
+                    style={({ pressed }) => [styles.chartCard, pressed && styles.pressed]}
+                  >
+                    <View style={styles.chartCoverWrap}>
+                      {tr.cover ? <Image source={tr.cover} style={styles.coverImg} /> : null}
+                      <View style={styles.chartRankBadge}>
+                        <Text style={[styles.chartRankText, { color: '#34d399' }]}>CC</Text>
                       </View>
                     </View>
                     <Text numberOfLines={1} style={styles.chartTitle}>
@@ -1033,5 +1130,30 @@ const styles = StyleSheet.create({
     color: theme.muted,
     fontSize: 11.5,
     marginTop: 2,
+  },
+  tierRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 14,
+  },
+  tierPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+  },
+  tierPillSelected: {
+    backgroundColor: '#ffffff',
+    borderColor: '#ffffff',
+  },
+  tierPillText: {
+    color: 'rgba(226,232,240,0.85)',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  tierPillTextSelected: {
+    color: '#0b0d12',
   },
 });

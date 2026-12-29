@@ -55,6 +55,8 @@ function makeTtlCache(maxEntries, defaultTtlMs) {
 
 const searchCache = makeTtlCache(250, 5 * 60 * 1000);
 const chartsCache = makeTtlCache(16, 15 * 60 * 1000);
+const freeMusicCache = makeTtlCache(120, 10 * 60 * 1000);
+const lyricsCache = makeTtlCache(300, 24 * 60 * 60 * 1000);
 const artistCache = makeTtlCache(200, 15 * 60 * 1000);
 const albumCache = makeTtlCache(200, 15 * 60 * 1000);
 const streamUrlCache = makeTtlCache(400, 90 * 60 * 1000);
@@ -127,9 +129,152 @@ function normalizeDeezerTrack(t, albumFallback = null) {
     rank: Number(t.rank) || 0,
     plays: Number(t.rank) ? Math.round(Number(t.rank) * 42) : undefined,
     year,
+    rightsTier: 'licensed',
+    licenseLabel: 'Каталог · с АП',
     isGlobal: true,
     skipAutoVersions: true,
   };
+}
+
+function normalizeAudiusTrack(t) {
+  if (!t || !t.id || !t.title) return null;
+  const rawId = String(t.id).trim();
+  const artwork = t.artwork || {};
+  const cover = artwork['1000x1000'] || artwork['480x480'] || artwork['150x150'] || '';
+  const coverSmall = artwork['480x480'] || artwork['150x150'] || cover;
+  const artistName = String(t.user?.name || t.user?.handle || 'Audius Artist').trim();
+  const rawLic = String(t.license || '').trim();
+  const isStrictCC = /cc|creative commons|attribution|noncommercial|public domain/i.test(rawLic);
+  const licenseLabel = isStrictCC ? 'Без АП · CC' : 'Свободный каталог';
+  const year = parseReleaseYear(t.release_date || t.created_at || '');
+  const streamUrl = `https://api.audius.co/v1/tracks/${encodeURIComponent(rawId)}/stream?app_name=StevsMedia`;
+  return {
+    id: `au:${rawId}`,
+    globalId: rawId,
+    source: 'audius',
+    title: String(t.title).trim(),
+    artist: artistName,
+    artistId: t.user?.id ? `au-artist:${t.user.id}` : '',
+    album: String(t.genre || 'Свободная музыка · Audius').trim(),
+    albumId: '',
+    releaseTitle: String(t.genre || 'Свободная музыка').trim(),
+    releaseKey: `au-track:${rawId}`,
+    duration: Math.max(0, Math.round(Number(t.duration) || 0)),
+    explicit: false,
+    cover,
+    coverSmall,
+    previewUrl: streamUrl,
+    directStreamUrl: streamUrl,
+    plays: Number(t.play_count) || undefined,
+    year,
+    genre: String(t.genre || '').trim(),
+    mood: String(t.mood || '').trim(),
+    rightsTier: 'cc',
+    licenseLabel,
+    rawLicense: rawLic || 'Open Streaming (Audius)',
+    isGlobal: true,
+    skipAutoVersions: true,
+  };
+}
+
+export async function searchRoyaltyFreeCatalog(query, limit = 12) {
+  const cleanQ = String(query || '').trim().slice(0, 120);
+  if (!cleanQ) return [];
+  const lim = Math.min(25, Math.max(4, Number(limit) || 12));
+  const key = `au:q:${cleanQ.toLowerCase()}:${lim}`;
+  const cached = freeMusicCache.get(key);
+  if (cached) return cached;
+  const data = await fetchJsonWithTimeout(
+    `https://api.audius.co/v1/tracks/search?query=${encodeURIComponent(cleanQ)}&limit=${lim}&app_name=StevsMedia`,
+    {},
+    7500
+  );
+  const tracks = (data?.data || [])
+    .filter((t) => t && t.is_streamable !== false && !t.is_unlisted)
+    .map(normalizeAudiusTrack)
+    .filter(Boolean)
+    .slice(0, lim);
+  freeMusicCache.set(key, tracks);
+  return tracks;
+}
+
+export async function getRoyaltyFreeTrending(limit = 24, genre = '') {
+  const lim = Math.min(40, Math.max(6, Number(limit) || 24));
+  const g = String(genre || '').trim();
+  const key = `au:trend:${g.toLowerCase()}:${lim}`;
+  const cached = freeMusicCache.get(key);
+  if (cached) return cached;
+  const qs = new URLSearchParams({ limit: String(lim), app_name: 'StevsMedia' });
+  if (g) qs.set('genre', g);
+  const data = await fetchJsonWithTimeout(
+    `https://api.audius.co/v1/tracks/trending?${qs.toString()}`,
+    {},
+    8500
+  );
+  const tracks = (data?.data || [])
+    .filter((t) => t && t.is_streamable !== false && !t.is_unlisted)
+    .map(normalizeAudiusTrack)
+    .filter(Boolean)
+    .slice(0, lim);
+  const out = { tracks, updatedAt: Date.now() };
+  freeMusicCache.set(key, out);
+  return out;
+}
+
+function parseLrcLines(syncedStr = '') {
+  const lines = [];
+  for (const rawLine of String(syncedStr || '').split(/\r?\n/)) {
+    const matches = [...rawLine.matchAll(/\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g)];
+    if (!matches.length) continue;
+    const text = rawLine.replace(/\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g, '').trim();
+    if (!text) continue;
+    for (const m of matches) {
+      const mins = Number(m[1]) || 0;
+      const secs = Number(m[2]) || 0;
+      const frac = m[3] ? Number(m[3].padEnd(3, '0')) / 1000 : 0;
+      lines.push({ timeSec: Number((mins * 60 + secs + frac).toFixed(2)), text });
+    }
+  }
+  return lines.sort((a, b) => a.timeSec - b.timeSec);
+}
+
+export async function getSyncedLyrics({ artist = '', title = '', duration = 0 } = {}) {
+  const cleanTitle = String(title || '')
+    .replace(/\s*[\[(](?:feat\.?|ft\.?|official|slowed|sped\s*up|super\s*slowed|ultra\s*slowed|remix|audio|video)[^\])]*[\])]/gi, '')
+    .trim();
+  const primaryArtist = String(artist || '').split(/,\s*/)[0].trim();
+  if (!cleanTitle) return { found: false, synced: [], plain: '' };
+
+  const key = `lrc:${primaryArtist.toLowerCase()}::${cleanTitle.toLowerCase()}`;
+  const cached = lyricsCache.get(key);
+  if (cached) return cached;
+
+  let hit = null;
+  if (primaryArtist) {
+    const qs = new URLSearchParams({ artist_name: primaryArtist, track_name: cleanTitle });
+    if (duration > 15) qs.set('duration', String(Math.round(duration)));
+    hit = await fetchJsonWithTimeout(`https://lrclib.net/api/get?${qs.toString()}`, {}, 6500);
+  }
+  if (!hit || (!hit.syncedLyrics && !hit.plainLyrics)) {
+    const q = primaryArtist ? `${primaryArtist} ${cleanTitle}` : cleanTitle;
+    const list = await fetchJsonWithTimeout(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, {}, 6500);
+    if (Array.isArray(list) && list.length) {
+      hit = list.find((x) => x.syncedLyrics) || list.find((x) => x.plainLyrics) || null;
+    }
+  }
+
+  const synced = hit?.syncedLyrics ? parseLrcLines(hit.syncedLyrics) : [];
+  const plain = String(hit?.plainLyrics || '').trim();
+  const result = {
+    found: Boolean(synced.length || plain),
+    trackName: hit?.trackName || cleanTitle,
+    artistName: hit?.artistName || primaryArtist,
+    instrumental: Boolean(hit?.instrumental),
+    synced,
+    plain,
+  };
+  lyricsCache.set(key, result, result.found ? 24 * 60 * 60 * 1000 : 15 * 60 * 1000);
+  return result;
 }
 
 function normalizeDeezerArtist(a) {
@@ -206,6 +351,8 @@ async function searchItunesFallback(query, limit = 10) {
       coverSmall: String(r.artworkUrl100 || cover),
       previewUrl: String(r.previewUrl || ''),
       year,
+      rightsTier: 'licensed',
+      licenseLabel: 'Каталог · с АП',
       isGlobal: true,
       skipAutoVersions: true,
     });
@@ -247,18 +394,27 @@ async function searchItunesFallback(query, limit = 10) {
   };
 }
 
-export async function searchGlobalCatalog(query, limit = 12) {
+export async function searchGlobalCatalog(query, limit = 12, tier = 'all') {
   const cleanQ = String(query || '').trim().slice(0, 120);
-  if (!cleanQ) return { query: '', source: 'deezer', artists: [], tracks: [], albums: [] };
+  const normTier = tier === 'cc' ? 'cc' : tier === 'licensed' ? 'licensed' : 'all';
+  if (!cleanQ) return { query: '', source: 'deezer', tier: normTier, artists: [], tracks: [], albums: [], ccTracks: [] };
   const lim = Math.min(30, Math.max(4, Number(limit) || 12));
-  const cacheKey = `${cleanQ.toLowerCase()}::${lim}`;
+  const cacheKey = `${cleanQ.toLowerCase()}::${lim}::${normTier}`;
   const cached = searchCache.get(cacheKey);
   if (cached) return cached;
 
-  const [trRes, artRes, albRes] = await Promise.all([
+  if (normTier === 'cc') {
+    const ccTracks = await searchRoyaltyFreeCatalog(cleanQ, lim);
+    const out = { query: cleanQ, source: 'audius', tier: 'cc', artists: [], tracks: ccTracks, albums: [], ccTracks };
+    searchCache.set(cacheKey, out);
+    return out;
+  }
+
+  const [trRes, artRes, albRes, ccTracks] = await Promise.all([
     fetchJsonWithTimeout(`https://api.deezer.com/search/track?q=${encodeURIComponent(cleanQ)}&limit=${lim}`),
     fetchJsonWithTimeout(`https://api.deezer.com/search/artist?q=${encodeURIComponent(cleanQ)}&limit=6`),
     fetchJsonWithTimeout(`https://api.deezer.com/search/album?q=${encodeURIComponent(cleanQ)}&limit=8`),
+    normTier === 'all' ? searchRoyaltyFreeCatalog(cleanQ, Math.min(8, lim)) : Promise.resolve([]),
   ]);
 
   const seenTrackSig = new Set();
@@ -290,9 +446,10 @@ export async function searchGlobalCatalog(query, limit = 12) {
 
   let result;
   if (tracks.length || artists.length || albums.length) {
-    result = { query: cleanQ, source: 'deezer', artists, tracks, albums };
+    result = { query: cleanQ, source: 'deezer', tier: normTier, artists, tracks, albums, ccTracks: ccTracks || [] };
   } else {
-    result = await searchItunesFallback(cleanQ, lim);
+    const itRes = await searchItunesFallback(cleanQ, lim);
+    result = { ...itRes, tier: normTier, ccTracks: ccTracks || [] };
   }
 
   searchCache.set(cacheKey, result);
@@ -520,6 +677,19 @@ function streamCacheKey(meta = {}) {
 }
 
 export async function resolveFastAudioStream(meta = {}, { forceRefresh = false } = {}) {
+  // Instant 0ms direct open-streaming path for Audius Royalty-Free / CC tracks!
+  const auMatch = String(meta.id || '').match(/^au:([A-Za-z0-9_-]+)$/);
+  if (auMatch) {
+    return {
+      url: `https://api.audius.co/v1/tracks/${encodeURIComponent(auMatch[1])}/stream?app_name=StevsMedia`,
+      mimeType: 'audio/mpeg',
+      contentLength: 0,
+      ua: BROWSER_UA,
+      resolvedVia: 'audius_direct',
+      ts: Date.now(),
+    };
+  }
+
   const key = streamCacheKey(meta);
   if (!forceRefresh) {
     const cached = streamUrlCache.get(key);
