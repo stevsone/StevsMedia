@@ -17,6 +17,11 @@ const http = require('node:http');
 const https = require('node:https');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const {
+  startLocalMusicEngine,
+  stopLocalMusicEngine,
+  getLocalMusicEngineUrl
+} = require('./local-music-engine');
 
 const GITHUB_OWNER = 'stevsone';
 const GITHUB_REPO = 'StevsMedia';
@@ -38,10 +43,10 @@ const DESKTOP_CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: http://127.0.0.1:4380 https:",
-  "media-src 'self' blob: data: http://127.0.0.1:4380 https:",
+  "img-src 'self' data: blob: http://127.0.0.1:* https:",
+  "media-src 'self' blob: data: http://127.0.0.1:* https:",
   "font-src 'self' data:",
-  "connect-src 'self' http://127.0.0.1:4380 http://127.0.0.1:4389 https://jscitftgeeghztswzbfg.supabase.co wss://jscitftgeeghztswzbfg.supabase.co https://itunes.apple.com https://api.audius.co https://*.audius.co https://lrclib.net https://api.github.com https://raw.githubusercontent.com https://*.serveousercontent.com https://*.trycloudflare.com https://*.pinggy-free.link https://*.pinggy.net https://*.pinggy.link https://*.onrender.com https://*.koyeb.app https://*.fly.dev",
+  "connect-src 'self' http://127.0.0.1:* https://jscitftgeeghztswzbfg.supabase.co wss://jscitftgeeghztswzbfg.supabase.co https://itunes.apple.com https://api.audius.co https://*.audius.co https://lrclib.net https://api.github.com https://raw.githubusercontent.com https://*.serveousercontent.com https://*.trycloudflare.com https://*.pinggy-free.link https://*.pinggy.net https://*.pinggy.link https://*.onrender.com https://*.koyeb.app https://*.fly.dev",
   "object-src 'none'",
   "base-uri 'self'",
   "frame-ancestors 'none'",
@@ -477,6 +482,87 @@ function applySystemThemeAppIcon() {
   } catch {}
 }
 
+function createWinGlyphIcon(kind) {
+  const size = 24;
+  const buf = Buffer.alloc(size * size * 4, 0);
+  const put = (x, y, a = 245) => {
+    const ix = Math.round(x);
+    const iy = Math.round(y);
+    if (ix < 0 || iy < 0 || ix >= size || iy >= size) return;
+    const off = (iy * size + ix) * 4;
+    buf[off] = 248;
+    buf[off + 1] = 250;
+    buf[off + 2] = 252;
+    buf[off + 3] = Math.max(buf[off + 3], a);
+  };
+  const fillRect = (x0, y0, x1, y1) => {
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) put(x, y);
+    }
+  };
+  const fillTriRight = (x0, x1, yMid, halfH) => {
+    const w = Math.max(1, x1 - x0);
+    for (let x = x0; x <= x1; x++) {
+      const span = Math.round(halfH * (1 - (x - x0) / w));
+      for (let y = yMid - span; y <= yMid + span; y++) put(x, y);
+    }
+  };
+  const fillTriLeft = (x0, x1, yMid, halfH) => {
+    const w = Math.max(1, x1 - x0);
+    for (let x = x0; x <= x1; x++) {
+      const span = Math.round(halfH * ((x - x0) / w));
+      for (let y = yMid - span; y <= yMid + span; y++) put(x, y);
+    }
+  };
+  if (kind === 'prev') {
+    fillRect(5, 6, 7, 17);
+    fillTriLeft(8, 18, 12, 6);
+  } else if (kind === 'next') {
+    fillTriRight(6, 16, 12, 6);
+    fillRect(17, 6, 19, 17);
+  } else if (kind === 'pause') {
+    fillRect(6, 5, 10, 18);
+    fillRect(14, 5, 18, 18);
+  } else {
+    fillTriRight(7, 19, 12, 7);
+  }
+  return nativeImage.createFromBuffer(buf, { width: size, height: size });
+}
+
+let winThumbarIcons = null;
+function updateWindowsThumbar(isPlaying = false) {
+  if (process.platform !== 'win32' || !mainWindow || mainWindow.isDestroyed() || typeof mainWindow.setThumbarButtons !== 'function') {
+    return;
+  }
+  try {
+    if (!winThumbarIcons) {
+      winThumbarIcons = {
+        prev: createWinGlyphIcon('prev'),
+        play: createWinGlyphIcon('play'),
+        pause: createWinGlyphIcon('pause'),
+        next: createWinGlyphIcon('next')
+      };
+    }
+    mainWindow.setThumbarButtons([
+      {
+        tooltip: 'Предыдущий трек',
+        icon: winThumbarIcons.prev,
+        click: () => sendMediaKey('previous')
+      },
+      {
+        tooltip: isPlaying ? 'Пауза' : 'Воспроизвести',
+        icon: isPlaying ? winThumbarIcons.pause : winThumbarIcons.play,
+        click: () => sendMediaKey('toggle')
+      },
+      {
+        tooltip: 'Следующий трек',
+        icon: winThumbarIcons.next,
+        click: () => sendMediaKey('next')
+      }
+    ]);
+  } catch {}
+}
+
 function createWindow() {
   const isMac = process.platform === 'darwin';
   const isWin = process.platform === 'win32';
@@ -519,6 +605,7 @@ function createWindow() {
 
   mainWindow.once('ready-to-show', () => {
     mainWindow?.show();
+    updateWindowsThumbar(false);
   });
 
   mainWindow.loadFile(indexHtmlPath);
@@ -564,6 +651,17 @@ ipcMain.handle('stevsmedia:toggle-fullscreen', event => {
 ipcMain.handle('stevsmedia:get-app-version', event => {
   assertIpcSender(event);
   return app.getVersion();
+});
+
+ipcMain.handle('stevsmedia:get-local-music-api', async event => {
+  assertIpcSender(event);
+  return getLocalMusicEngineUrl() || (await startLocalMusicEngine(4381));
+});
+
+ipcMain.handle('stevsmedia:set-playback-state', (event, isPlaying) => {
+  assertIpcSender(event);
+  updateWindowsThumbar(Boolean(isPlaying));
+  return true;
 });
 
 ipcMain.handle('stevsmedia:open-external', async (event, targetUrl) => {
@@ -1227,9 +1325,10 @@ app.on('second-instance', (_event, argv) => {
   focusMainWindow();
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   configureSessionSecurity();
   buildMacAppMenu();
+  await startLocalMusicEngine(4381).catch(() => '');
   createWindow();
   applySystemThemeAppIcon();
   nativeTheme.on('updated', applySystemThemeAppIcon);
@@ -1251,6 +1350,7 @@ app.whenReady().then(() => {
 app.on('will-quit', () => {
   saveGeometry();
   globalShortcut.unregisterAll();
+  stopLocalMusicEngine();
   if (ecoBridgeServer) {
     try { ecoBridgeServer.close(); } catch {}
     ecoBridgeServer = null;

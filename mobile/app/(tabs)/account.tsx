@@ -109,6 +109,8 @@ export default function AccountScreen() {
     ecoTgUser,
     connectToEcosystem,
     disconnectFromEcosystem,
+    importExternalCollection,
+    importAudio,
   } = useMusic();
 
   const [totpExpanded, setTotpExpanded] = useState(false);
@@ -116,6 +118,37 @@ export default function AccountScreen() {
   const [totpCode, setTotpCode] = useState('');
   const [langModalOpen, setLangModalOpen] = useState(false);
   const [langSearch, setLangSearch] = useState('');
+  const [importSvc, setImportSvc] = useState<'spotify' | 'yandex' | 'ytmusic'>('spotify');
+  const [importUrl, setImportUrl] = useState('');
+  const [importToFavs, setImportToFavs] = useState(true);
+  const [importCreatePl, setImportCreatePl] = useState(true);
+  const [importBusy, setImportBusy] = useState(false);
+  const [importStatus, setImportStatus] = useState('');
+
+  const runMobileImport = async () => {
+    const val = importUrl.trim();
+    if (!val) {
+      showToast('Вставь ссылку на плейлист или список «Исполнитель - Трек»');
+      return;
+    }
+    setImportBusy(true);
+    setImportStatus('Ищем треки в глобальном каталоге StevsMedia…');
+    const isUrl = /^https?:\/\//i.test(val) || /(spotify\.com|music\.yandex|youtube\.com|deezer\.com)/i.test(val);
+    const out = await importExternalCollection({
+      url: isUrl ? val : undefined,
+      textList: isUrl ? undefined : val,
+      service: importSvc,
+      addToFavorites: importToFavs,
+      createPlaylist: importCreatePl,
+    });
+    setImportBusy(false);
+    if (out.ok) {
+      setImportStatus(`✓ Перенесено ${out.importedCount} треков (${out.title || 'Коллекция'})! Рекомендации обновлены.`);
+      setImportUrl('');
+    } else {
+      setImportStatus(`⚠️ ${out.error || 'Не удалось импортировать'}`);
+    }
+  };
 
   const filteredLanguages = useMemo(() => {
     const q = langSearch.trim().toLowerCase();
@@ -470,6 +503,84 @@ export default function AccountScreen() {
             <View style={styles.rowCopy}>
               <Text style={styles.rowTitle}>Telegram-бот и Mini App</Text>
               <Text style={styles.rowSub}>@StevsMedia_bot · скачивание и синхронизация</Text>
+            </View>
+            <AppIcon name="chevron-right" size={18} color="#7c808e" />
+          </Pressable>
+        </View>
+
+        {/* Section 2.5: Перенос коллекции (Spotify / Яндекс / Загрузка файлов) */}
+        <Text style={styles.sectionHeader}>ПЕРЕНОС МУЗЫКИ И ЗАГРУЗКА</Text>
+        <View style={styles.groupCard}>
+          <View style={styles.importBlock}>
+            <Text style={styles.rowTitle}>Перенести из Spotify или Яндекс Музыки</Text>
+            <Text style={styles.rowSub}>
+              Вставь ссылку на плейлист / «Мне нравится» или список треков — StevsMedia перенесёт всё в Любимые и подстроит рекомендации.
+            </Text>
+            <View style={styles.importSvcRow}>
+              {(
+                [
+                  ['spotify', 'Spotify', '#1DB954'],
+                  ['yandex', 'Яндекс', '#FFCC00'],
+                  ['ytmusic', 'YouTube', '#FF0033'],
+                ] as const
+              ).map(([id, label, dot]) => {
+                const sel = importSvc === id;
+                return (
+                  <Pressable
+                    key={id}
+                    onPress={() => setImportSvc(id)}
+                    style={[styles.importSvcPill, sel && { borderColor: dot, backgroundColor: 'rgba(255,255,255,0.09)' }]}
+                  >
+                    <View style={[styles.importSvcDot, { backgroundColor: dot }]} />
+                    <Text style={styles.importSvcText}>{label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <TextInput
+              value={importUrl}
+              onChangeText={setImportUrl}
+              placeholder={
+                importSvc === 'yandex'
+                  ? 'Ссылка music.yandex.ru/users/.../playlists/3 или список треков'
+                  : 'Ссылка open.spotify.com/playlist/... или список «Артист - Трек»'
+              }
+              placeholderTextColor="#676b78"
+              multiline
+              style={styles.importInput}
+            />
+            <View style={styles.importToggleRow}>
+              <Text style={styles.importToggleLabel}>Добавить все в «Любимые треки»</Text>
+              <StevsSwitch value={importToFavs} onValueChange={setImportToFavs} activeColor={accentColor} />
+            </View>
+            <View style={styles.importToggleRow}>
+              <Text style={styles.importToggleLabel}>Создать отдельный плейлист</Text>
+              <StevsSwitch value={importCreatePl} onValueChange={setImportCreatePl} activeColor={accentColor} />
+            </View>
+            <Pressable
+              onPress={() => void runMobileImport()}
+              disabled={importBusy}
+              style={[styles.importSubmitBtn, { backgroundColor: accentColor, opacity: importBusy ? 0.6 : 1 }]}
+            >
+              <Text style={[styles.importSubmitText, { color: accentTextColor(accentColor) }]}>
+                {importBusy ? 'Переносим коллекцию…' : 'Перенести в StevsMedia'}
+              </Text>
+            </Pressable>
+            {Boolean(importStatus) && <Text style={styles.importStatusText}>{importStatus}</Text>}
+          </View>
+
+          <View style={styles.rowDivider} />
+
+          <Pressable
+            onPress={() => void importAudio()}
+            style={({ pressed }) => [styles.groupRow, pressed && styles.rowPressed]}
+          >
+            <View style={[styles.rowIconBox, { backgroundColor: 'rgba(14,165,233,0.18)' }]}>
+              <AppIcon name="download-circle" size={18} color="#38bdf8" />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={styles.rowTitle}>Загрузить свой трек с устройства</Text>
+              <Text style={styles.rowSub}>MP3, WAV, FLAC, M4A → «Загруженные треки»</Text>
             </View>
             <AppIcon name="chevron-right" size={18} color="#7c808e" />
           </Pressable>
@@ -1272,6 +1383,73 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 
+  importBlock: {
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    gap: 10,
+  },
+  importSvcRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  importSvcPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: 'rgba(255,255,255,0.04)',
+  },
+  importSvcDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  importSvcText: {
+    color: '#ffffff',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  importInput: {
+    minHeight: 46,
+    maxHeight: 110,
+    borderRadius: 12,
+    backgroundColor: '#0e1015',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    color: '#ffffff',
+    fontSize: 13.5,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  importToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  importToggleLabel: {
+    color: '#d4d7e0',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  importSubmitBtn: {
+    height: 44,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  importSubmitText: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  importStatusText: {
+    color: '#cbd5e1',
+    fontSize: 12.5,
+    lineHeight: 18,
+  },
   footerCaption: {
     color: '#676b78',
     fontSize: 11.5,

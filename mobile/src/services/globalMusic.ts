@@ -415,6 +415,148 @@ export async function fetchGlobalCharts(
   }
 }
 
+async function fetchItunesArtistFallback(params: { id?: string; name?: string }): Promise<GlobalArtistDetail | null> {
+  try {
+    const cleanName = String(params.name || '').trim();
+    const numericId = /^\d+$/.test(String(params.id || '')) ? String(params.id) : '';
+    let artistId = numericId;
+    let artistName = cleanName;
+    if (!artistId && cleanName) {
+      const sr = await fetch(
+        `https://itunes.apple.com/search?term=${encodeURIComponent(cleanName)}&media=music&entity=musicArtist&limit=5`
+      );
+      if (sr.ok) {
+        const sd = await sr.json();
+        const best =
+          (sd?.results || []).find((a: any) => String(a.artistName || '').toLowerCase() === cleanName.toLowerCase()) ||
+          (sd?.results || [])[0];
+        if (best?.artistId) {
+          artistId = String(best.artistId);
+          artistName = String(best.artistName || cleanName);
+        }
+      }
+    }
+    const tracksUrl = artistId
+      ? `https://itunes.apple.com/lookup?id=${encodeURIComponent(artistId)}&entity=song&limit=25`
+      : `https://itunes.apple.com/search?term=${encodeURIComponent(cleanName)}&media=music&entity=song&limit=25`;
+    const albumsUrl = artistId
+      ? `https://itunes.apple.com/lookup?id=${encodeURIComponent(artistId)}&entity=album&limit=16`
+      : `https://itunes.apple.com/search?term=${encodeURIComponent(cleanName)}&media=music&entity=album&limit=16`;
+    const [trRes, alRes] = await Promise.all([fetch(tracksUrl).catch(() => null), fetch(albumsUrl).catch(() => null)]);
+    const trJson = trRes?.ok ? await trRes.json().catch(() => null) : null;
+    const alJson = alRes?.ok ? await alRes.json().catch(() => null) : null;
+    const songs = (trJson?.results || []).filter((r: any) => r.wrapperType === 'track' && r.trackId && r.trackName);
+    const albs = (alJson?.results || []).filter((r: any) => r.wrapperType === 'collection' && r.collectionId && r.collectionName);
+    if (!songs.length && !albs.length) return null;
+    const finalName = artistName || String(songs[0]?.artistName || albs[0]?.artistName || cleanName);
+    const avatar = String(albs[0]?.artworkUrl100 || songs[0]?.artworkUrl100 || '').replace(/100x100bb/i, '600x600bb');
+    const topTracks = songs
+      .slice(0, 25)
+      .map((row: any) =>
+        rawToGlobalMusicTrack(
+          {
+            id: `it:${row.trackId}`,
+            title: row.trackName,
+            artist: row.artistName || finalName,
+            album: row.collectionName || row.trackName,
+            albumId: String(row.collectionId || ''),
+            releaseKey: row.collectionId ? `it-album:${row.collectionId}` : `it-track:${row.trackId}`,
+            duration: Math.round((Number(row.trackTimeMillis) || 0) / 1000),
+            explicit: String(row.trackExplicitness || '').toLowerCase() === 'explicit',
+            cover: String(row.artworkUrl100 || '').replace(/100x100bb/i, '600x600bb'),
+            previewUrl: row.previewUrl || '',
+            year: Number(String(row.releaseDate || '').slice(0, 4)) || undefined,
+          },
+          cachedApiBase
+        )
+      )
+      .filter(Boolean) as MusicTrack[];
+    const albums: GlobalAlbumSummary[] = albs.slice(0, 16).map((a: any) => ({
+      id: String(a.collectionId),
+      releaseKey: `it-album:${a.collectionId}`,
+      title: String(a.collectionName),
+      artist: String(a.artistName || finalName),
+      artistId: String(a.artistId || artistId || ''),
+      cover: String(a.artworkUrl100 || '').replace(/100x100bb/i, '600x600bb'),
+      year: Number(String(a.releaseDate || '').slice(0, 4)) || undefined,
+      recordType: Number(a.trackCount) >= 6 ? 'album' : 'single',
+      nbTracks: Number(a.trackCount) || undefined,
+      isGlobal: true,
+      isItunesOnly: true,
+    }));
+    return {
+      artist: {
+        id: artistId || finalName,
+        name: finalName,
+        avatar,
+        banner: avatar,
+        fans: 0,
+        monthlyListeners: 0,
+        verified: true,
+        isGlobal: true,
+      },
+      topTracks,
+      albums,
+      related: [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchItunesAlbumFallback(rawId: string): Promise<GlobalAlbumDetail | null> {
+  try {
+    const clean = String(rawId || '').replace(/^(?:dz-album:|it-album:)/, '').trim();
+    if (!/^\d+$/.test(clean)) return null;
+    const r = await fetch(`https://itunes.apple.com/lookup?id=${encodeURIComponent(clean)}&entity=song`);
+    if (!r.ok) return null;
+    const d = await r.json();
+    const rows = d?.results || [];
+    const col = rows.find((x: any) => x.wrapperType === 'collection');
+    const songs = rows.filter((x: any) => x.wrapperType === 'track' && x.trackId && x.trackName);
+    if (!col && !songs.length) return null;
+    const cover = String(col?.artworkUrl100 || songs[0]?.artworkUrl100 || '').replace(/100x100bb/i, '600x600bb');
+    const year = Number(String(col?.releaseDate || songs[0]?.releaseDate || '').slice(0, 4)) || undefined;
+    const tracks = songs
+      .map((row: any) =>
+        rawToGlobalMusicTrack(
+          {
+            id: `it:${row.trackId}`,
+            title: row.trackName,
+            artist: row.artistName || col?.artistName || 'Artist',
+            album: col?.collectionName || row.collectionName || row.trackName,
+            albumId: clean,
+            releaseKey: `it-album:${clean}`,
+            duration: Math.round((Number(row.trackTimeMillis) || 0) / 1000),
+            explicit: String(row.trackExplicitness || '').toLowerCase() === 'explicit',
+            cover: String(row.artworkUrl100 || '').replace(/100x100bb/i, '600x600bb') || cover,
+            previewUrl: row.previewUrl || '',
+            year,
+          },
+          cachedApiBase
+        )
+      )
+      .filter(Boolean) as MusicTrack[];
+    return {
+      album: {
+        id: clean,
+        releaseKey: `it-album:${clean}`,
+        title: String(col?.collectionName || tracks[0]?.album || 'Альбом'),
+        artist: String(col?.artistName || tracks[0]?.artist || 'Artist'),
+        artistId: String(col?.artistId || ''),
+        cover,
+        year,
+        recordType: tracks.length >= 6 ? 'album' : 'single',
+        nbTracks: tracks.length,
+        isGlobal: true,
+      },
+      tracks,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchGlobalArtist(
   params: { id?: string; name?: string },
   preferredApi?: string
@@ -424,56 +566,145 @@ export async function fetchGlobalArtist(
   if (cached) return cached;
 
   const apiBase = await resolveGlobalApiBase(preferredApi);
-  if (!apiBase) return null;
-  try {
-    const qs = new URLSearchParams();
-    if (params.id) qs.set('id', params.id);
-    if (params.name) qs.set('name', params.name);
-    const r = await fetch(`${apiBase}/api/music/artist?${qs.toString()}`);
-    if (!r.ok) return null;
-    const d = await r.json();
-    if (!d?.ok || !d.artist) return null;
-    const topTracks = (d.topTracks || [])
-      .map((t: any) => rawToGlobalMusicTrack(t, apiBase))
-      .filter(Boolean) as MusicTrack[];
-    const detail: GlobalArtistDetail = {
-      artist: d.artist,
-      topTracks,
-      albums: d.albums || [],
-      related: d.related || [],
-    };
-    if (d.artist.id) artistDetailCache.set(`id:${d.artist.id}`, detail);
-    if (d.artist.name) artistDetailCache.set(`name:${String(d.artist.name).toLowerCase()}`, detail);
-    return detail;
-  } catch {
-    return null;
+  if (apiBase) {
+    try {
+      const qs = new URLSearchParams();
+      if (params.id) qs.set('id', params.id);
+      if (params.name) qs.set('name', params.name);
+      const r = await fetch(`${apiBase}/api/music/artist?${qs.toString()}`);
+      if (r.ok) {
+        const d = await r.json();
+        if (d?.ok && d.artist) {
+          const topTracks = (d.topTracks || [])
+            .map((t: any) => rawToGlobalMusicTrack(t, apiBase))
+            .filter(Boolean) as MusicTrack[];
+          const detail: GlobalArtistDetail = {
+            artist: d.artist,
+            topTracks,
+            albums: d.albums || [],
+            related: d.related || [],
+          };
+          if (d.artist.id) artistDetailCache.set(`id:${d.artist.id}`, detail);
+          if (d.artist.name) artistDetailCache.set(`name:${String(d.artist.name).toLowerCase()}`, detail);
+          return detail;
+        }
+      }
+    } catch {}
   }
+  const fb = await fetchItunesArtistFallback(params);
+  if (fb) {
+    artistDetailCache.set(key, fb);
+    if (fb.artist?.name) artistDetailCache.set(`name:${fb.artist.name.toLowerCase()}`, fb);
+  }
+  return fb;
 }
 
 export async function fetchGlobalAlbum(
   rawId: string,
   preferredApi?: string
 ): Promise<GlobalAlbumDetail | null> {
-  const cleanId = String(rawId || '').replace(/^dz-album:/, '').trim();
+  const cleanId = String(rawId || '').replace(/^(?:dz-album:|it-album:)/, '').trim();
   if (!cleanId) return null;
   const cached = albumDetailCache.get(cleanId);
   if (cached) return cached;
 
   const apiBase = await resolveGlobalApiBase(preferredApi);
-  if (!apiBase) return null;
+  if (apiBase) {
+    try {
+      const r = await fetch(`${apiBase}/api/music/album?id=${encodeURIComponent(cleanId)}`);
+      if (r.ok) {
+        const d = await r.json();
+        if (d?.ok && d.album) {
+          const tracks = (d.tracks || [])
+            .map((t: any) => rawToGlobalMusicTrack(t, apiBase))
+            .filter(Boolean) as MusicTrack[];
+          const detail: GlobalAlbumDetail = { album: d.album, tracks };
+          albumDetailCache.set(cleanId, detail);
+          return detail;
+        }
+      }
+    } catch {}
+  }
+  const fb = await fetchItunesAlbumFallback(cleanId);
+  if (fb) albumDetailCache.set(cleanId, fb);
+  return fb;
+}
+
+export type ExternalImportResult = {
+  ok: boolean;
+  platform: string;
+  title: string;
+  cover: string;
+  totalTracks: number;
+  resolvedCount: number;
+  topArtists: Array<{ name: string; count: number }>;
+  tracks: MusicTrack[];
+  error?: string;
+};
+
+export async function importExternalMusicCollection(
+  params: { url?: string; textList?: string; service?: string },
+  preferredApi?: string
+): Promise<ExternalImportResult> {
+  const apiBase = await resolveGlobalApiBase(preferredApi);
+  if (!apiBase) {
+    return {
+      ok: false,
+      platform: params.service || 'Импорт',
+      title: '',
+      cover: '',
+      totalTracks: 0,
+      resolvedCount: 0,
+      topArtists: [],
+      tracks: [],
+      error: 'Нет связи с сервером импорта. Проверь интернет и попробуй снова.',
+    };
+  }
   try {
-    const r = await fetch(`${apiBase}/api/music/album?id=${encodeURIComponent(cleanId)}`);
-    if (!r.ok) return null;
-    const d = await r.json();
-    if (!d?.ok || !d.album) return null;
+    const r = await fetch(`${apiBase}/api/import/analyze`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const d = await r.json().catch(() => null);
+    if (!r.ok || !d?.ok) {
+      return {
+        ok: false,
+        platform: params.service || 'Импорт',
+        title: '',
+        cover: '',
+        totalTracks: 0,
+        resolvedCount: 0,
+        topArtists: [],
+        tracks: [],
+        error: String(d?.error || 'Не удалось разобрать ссылку или список треков.'),
+      };
+    }
     const tracks = (d.tracks || [])
       .map((t: any) => rawToGlobalMusicTrack(t, apiBase))
       .filter(Boolean) as MusicTrack[];
-    const detail: GlobalAlbumDetail = { album: d.album, tracks };
-    albumDetailCache.set(cleanId, detail);
-    return detail;
-  } catch {
-    return null;
+    return {
+      ok: true,
+      platform: String(d.platform || params.service || 'Импорт'),
+      title: String(d.title || 'Импортированная коллекция'),
+      cover: String(d.cover || ''),
+      totalTracks: Number(d.totalTracks) || tracks.length,
+      resolvedCount: tracks.length,
+      topArtists: Array.isArray(d.topArtists) ? d.topArtists : [],
+      tracks,
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      platform: params.service || 'Импорт',
+      title: '',
+      cover: '',
+      totalTracks: 0,
+      resolvedCount: 0,
+      topArtists: [],
+      tracks: [],
+      error: String(err?.message || 'Ошибка соединения при импорте.'),
+    };
   }
 }
 

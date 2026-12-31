@@ -254,7 +254,8 @@
       newRail.querySelectorAll('[data-slot-action]').forEach(card => {
         card.addEventListener('click', () => {
           const act = card.dataset.slotAction;
-          if (act === 'folder') $('#createFolderBtn')?.click();
+          if (act === 'upload') $('#uploadLocalTracksBtn')?.click();
+          else if (act === 'folder') $('#createFolderBtn')?.click();
           else $('#createPlaylist')?.click();
         });
       });

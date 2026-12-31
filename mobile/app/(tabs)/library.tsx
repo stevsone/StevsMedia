@@ -18,7 +18,7 @@ import { AppIcon } from '../../components/Icons';
 import { useMusic } from '../../src/providers/MusicProvider';
 import { accentTextColor, theme, trackCountLabel } from '../../src/theme';
 
-type TabKind = 'all' | 'playlists' | 'artists' | 'albums' | 'favorites';
+type TabKind = 'all' | 'playlists' | 'uploads' | 'artists' | 'albums' | 'favorites';
 
 export default function LibraryScreen() {
   const insets = useSafeAreaInsets();
@@ -45,6 +45,9 @@ export default function LibraryScreen() {
     weeklyTracks,
     radarTracks,
     explicitEnabled,
+    uploadedTracks,
+    importAudio,
+    removeLocalTrack,
   } = useMusic();
 
   const [tab, setTab] = useState<TabKind>('all');
@@ -102,6 +105,7 @@ export default function LibraryScreen() {
           [
             ['all', 'Все'],
             ['playlists', 'Плейлисты'],
+            ['uploads', `Загруженные (${uploadedTracks.length})`],
             ['artists', 'Исполнители'],
             ['albums', 'Альбомы'],
             ['favorites', `Любимые (${favTracks.length})`],
@@ -146,8 +150,65 @@ export default function LibraryScreen() {
         </View>
       )}
 
-      {/* Favorites Dedicated View */}
-      {tab === 'favorites' ? (
+      {/* Uploaded Tracks Dedicated View */}
+      {tab === 'uploads' ? (
+        <View>
+          <View style={styles.favHero}>
+            <LinearGradient colors={['#0ea5e9', '#2563eb', '#1e1b4b']} style={styles.favCover}>
+              <AppIcon name="download-circle" size={44} color="#ffffff" />
+            </LinearGradient>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.eyebrow}>ЛОКАЛЬНЫЕ ФАЙЛЫ</Text>
+              <Text style={styles.favTitle}>Загруженные треки</Text>
+              <Text style={styles.itemSub}>{trackCountLabel(uploadedTracks.length)} · Офлайн на устройстве</Text>
+            </View>
+          </View>
+
+          <View style={styles.favToolbar}>
+            <Pressable
+              onPress={() => uploadedTracks[0] && play(uploadedTracks[0], uploadedTracks)}
+              style={[styles.bigPlayBtn, { backgroundColor: accentColor }]}
+            >
+              <AppIcon name="play" size={21} color={accentTextColor(accentColor)} />
+            </Pressable>
+            <Pressable
+              onPress={() => void importAudio()}
+              style={[styles.toolBtn, { borderColor: accentColor }]}
+            >
+              <AppIcon name="plus" size={17} color={accentColor} />
+              <Text style={[styles.toolText, { color: accentColor }]}>Загрузить трек</Text>
+            </Pressable>
+          </View>
+
+          {uploadedTracks.length ? (
+            uploadedTracks
+              .filter((t) => !q || `${t.title} ${t.artist}`.toLowerCase().includes(q))
+              .map((track, i) => (
+                <View key={track.id} style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <View style={{ flex: 1 }}>
+                    <TrackRow
+                      track={track}
+                      index={i}
+                      active={current?.id === track.id}
+                      playing={playing}
+                      onPlay={() => play(track, uploadedTracks)}
+                      favorite={favorites.includes(track.id)}
+                      onFavorite={() => toggleFavorite(track.id)}
+                      onAddQueue={() => addToQueue(track)}
+                    />
+                  </View>
+                  <Pressable onPress={() => void removeLocalTrack(track.id)} hitSlop={8} style={{ paddingHorizontal: 10 }}>
+                    <AppIcon name="close" size={16} color={theme.muted} />
+                  </Pressable>
+                </View>
+              ))
+          ) : (
+            <Text style={styles.empty}>
+              Нажми «Загрузить трек» и выбери любые MP3, WAV, FLAC или M4A файлы с телефона — они останутся здесь и будут играть без интернета.
+            </Text>
+          )}
+        </View>
+      ) : tab === 'favorites' ? (
         <View>
           <View style={styles.favHero}>
             <View style={[styles.favCover, { backgroundColor: '#0e1015', overflow: 'hidden' }]}>
@@ -227,6 +288,22 @@ export default function LibraryScreen() {
               <View style={styles.itemInfo}>
                 <Text style={styles.itemTitle}>Любимые треки</Text>
                 <Text style={styles.itemSub}>Плейлист · {trackCountLabel(favTracks.length)}</Text>
+              </View>
+            </Pressable>
+          )}
+
+          {/* Uploaded Local Tracks Pinned Row */}
+          {(tab === 'all' || tab === 'playlists') && (!q || 'загруженные треки'.includes(q)) && (
+            <Pressable
+              onPress={() => setTab('uploads')}
+              style={({ pressed }) => [styles.itemRow, pressed && styles.pressed]}
+            >
+              <LinearGradient colors={['#0ea5e9', '#2563eb', '#1e1b4b']} style={styles.itemThumb}>
+                <AppIcon name="download-circle" size={24} color="#ffffff" />
+              </LinearGradient>
+              <View style={styles.itemInfo}>
+                <Text style={styles.itemTitle}>Загруженные треки</Text>
+                <Text style={styles.itemSub}>Локальные файлы · {trackCountLabel(uploadedTracks.length)}</Text>
               </View>
             </Pressable>
           )}

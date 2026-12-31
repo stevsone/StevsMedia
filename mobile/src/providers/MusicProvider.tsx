@@ -30,6 +30,7 @@ import {
   buildGlobalStreamUrl,
   fetchGlobalRecommendations,
   getCachedGlobalApiBase,
+  importExternalMusicCollection,
   prefetchGlobalTrackStream,
   resolveGlobalApiBase,
 } from '../services/globalMusic';
@@ -320,7 +321,16 @@ type MusicContextValue = {
   updateEmailProfileName: (name: string) => Promise<void>;
   signInWithGoogle: () => Promise<{ ok: boolean; needsProviderSetup?: boolean; error?: string }>;
   telegramTracks: MusicTrack[];
+  uploadedTracks: MusicTrack[];
   importAudio: () => Promise<void>;
+  removeLocalTrack: (trackId: string) => Promise<void>;
+  importExternalCollection: (opts: {
+    url?: string;
+    textList?: string;
+    service?: string;
+    addToFavorites?: boolean;
+    createPlaylist?: boolean;
+  }) => Promise<{ ok: boolean; importedCount: number; title?: string; error?: string }>;
   isOnline: boolean;
   offlineTrackIds: string[];
   offlineDownloadingIds: string[];
@@ -4322,6 +4332,67 @@ export function MusicProvider({ children }: PropsWithChildren) {
     [ecoConnected, localTracks]
   );
 
+  const uploadedTracks = useMemo(
+    () => localTracks.filter((t) => t.style !== 'Telegram' && !t.releaseKey?.startsWith('tg-dl:')),
+    [localTracks]
+  );
+
+  const removeLocalTrack = useCallback(
+    async (trackId: string) => {
+      const target = localTracks.find((t) => t.id === trackId);
+      setLocalTracks((prev) => prev.filter((t) => t.id !== trackId));
+      setFavorites((prev) => prev.filter((id) => id !== trackId));
+      if (target && typeof target.source === 'string' && Platform.OS !== 'web' && target.source.startsWith('file://')) {
+        await FileSystem.deleteAsync(target.source, { idempotent: true }).catch(() => {});
+      }
+      showToast(target ? `Удалён файл «${target.title}»` : 'Файл удалён');
+    },
+    [localTracks, showToast]
+  );
+
+  const importExternalCollection = useCallback(
+    async (opts: {
+      url?: string;
+      textList?: string;
+      service?: string;
+      addToFavorites?: boolean;
+      createPlaylist?: boolean;
+    }) => {
+      if (!requireAuth({ action: 'playlist' })) {
+        return { ok: false, importedCount: 0, error: 'Сначала войди в аккаунт.' };
+      }
+      const res = await importExternalMusicCollection(
+        { url: opts.url, textList: opts.textList, service: opts.service },
+        ecoApiUrl
+      );
+      if (!res.ok || !res.tracks.length) {
+        return { ok: false, importedCount: 0, error: res.error || 'Не удалось найти треки.' };
+      }
+      registerGlobalTracks(res.tracks);
+      const ids = res.tracks.map((t) => t.id);
+      if (opts.addToFavorites !== false) {
+        setFavorites((prev) => [...new Set([...prev, ...ids])]);
+      }
+      if (opts.createPlaylist !== false) {
+        const nowIso = new Date().toISOString();
+        const pl: Playlist = {
+          id: `import-${String(opts.service || 'music').replace(/[^a-z0-9]/gi, '')}-${Date.now().toString(36)}`,
+          name: res.title || `Импорт (${res.platform})`,
+          trackIds: ids,
+          trackAddedAt: Object.fromEntries(ids.map((id) => [id, nowIso])),
+        };
+        setPlaylists((prev) => [pl, ...prev]);
+      }
+      const topNames = res.topArtists.slice(0, 6).map((a) => a.name).filter(Boolean);
+      if (topNames.length) {
+        setFollowedArtists((prev) => [...new Set([...prev, ...topNames])]);
+      }
+      showToast(`Перенесено ${ids.length} треков из ${res.platform}!`);
+      return { ok: true, importedCount: ids.length, title: res.title };
+    },
+    [ecoApiUrl, registerGlobalTracks, requireAuth, showToast]
+  );
+
   const effectiveRate = current?.playbackRate || 1;
   const effectiveProgress = isRemoteControlling ? remotePosSec : (status.currentTime ?? 0) / effectiveRate;
   const effectiveDuration = isRemoteControlling
@@ -4452,7 +4523,10 @@ export function MusicProvider({ children }: PropsWithChildren) {
       updateEmailProfileName,
       signInWithGoogle,
       telegramTracks,
+      uploadedTracks,
       importAudio,
+      removeLocalTrack,
+      importExternalCollection,
       isOnline,
       offlineTrackIds,
       offlineDownloadingIds,
@@ -4592,7 +4666,10 @@ export function MusicProvider({ children }: PropsWithChildren) {
       updateEmailProfileName,
       signInWithGoogle,
       telegramTracks,
+      uploadedTracks,
       importAudio,
+      removeLocalTrack,
+      importExternalCollection,
       isOnline,
       offlineTrackIds,
       offlineDownloadingIds,

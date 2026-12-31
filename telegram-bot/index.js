@@ -67,6 +67,7 @@ import {
   getGlobalSimilarTracks,
   getRoyaltyFreeTrending,
   getSyncedLyrics,
+  importMusicCollection,
   proxyGlobalAudioStream,
   resolveFastAudioStream,
   searchGlobalCatalog,
@@ -477,22 +478,28 @@ function spawnCloudflaredTunnel() {
     try {
       const child = spawn(
         config.cloudflaredPath,
-        ['tunnel', '--url', `http://127.0.0.1:${config.port}`, '--no-autoupdate'],
+        ['tunnel', '--url', `http://127.0.0.1:${config.port}`, '--protocol', 'http2', '--no-autoupdate'],
         { stdio: ['ignore', 'pipe', 'pipe'] }
       );
       tunnelChild = child;
       let candidateUrl = '';
+      let probing = false;
       const onData = async (chunk) => {
         const line = chunk.toString('utf8');
         const m = line.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
         if (m) candidateUrl = m[0];
-        if (candidateUrl && /Registered tunnel connection/i.test(line)) {
-          const ok = await verifyPublicHealth(candidateUrl);
-          if (ok) {
-            liveApiUrl = candidateUrl;
-            console.log(`🚀 Live Mini App HTTPS tunnel (Cloudflared) -> ${liveApiUrl}`);
-            onLiveTunnelReady();
-            finish(liveApiUrl);
+        if (candidateUrl && /Registered tunnel connection/i.test(line) && !probing) {
+          probing = true;
+          for (let attempt = 0; attempt < 7 && !settled; attempt++) {
+            const ok = await verifyPublicHealth(candidateUrl);
+            if (ok) {
+              liveApiUrl = candidateUrl;
+              console.log(`🚀 Live Mini App HTTPS tunnel (Cloudflared HTTP/2) -> ${liveApiUrl}`);
+              onLiveTunnelReady();
+              finish(liveApiUrl);
+              return;
+            }
+            await new Promise((r) => setTimeout(r, 2000));
           }
         }
       };
@@ -500,10 +507,18 @@ function spawnCloudflaredTunnel() {
       child.stderr.on('data', onData);
       child.on('error', () => finish(''));
       child.on('exit', () => {
-        if (tunnelChild === child) tunnelChild = null;
+        if (tunnelChild === child) {
+          tunnelChild = null;
+          if (!shuttingDown && !config.apiPublicUrl) {
+            clearTimeout(tunnelRestartTimer);
+            tunnelRestartTimer = setTimeout(() => {
+              void startQuickTunnel().catch(() => {});
+            }, 3500);
+          }
+        }
         finish('');
       });
-      setTimeout(() => finish(liveApiUrl), 16000);
+      setTimeout(() => finish(liveApiUrl), 12000);
     } catch {
       finish('');
     }
@@ -599,16 +614,16 @@ async function startQuickTunnel() {
     tunnelChild = null;
     liveApiUrl = '';
 
-    // Primary: Serveo over TCP port 443 (ZERO browser splash screen, full CORS/SSE/audio streaming!)
-    const serveoUrl = await spawnServeoTunnel();
-    if (serveoUrl) return serveoUrl;
+    // Primary: Cloudflared quick tunnel over HTTP/2 TCP 443 (rock-solid global Cloudflare CDN, never blocked!)
+    const cfUrl = await spawnCloudflaredTunnel();
+    if (cfUrl) return cfUrl;
 
     try { tunnelChild?.kill('SIGTERM'); } catch {}
     tunnelChild = null;
 
-    // Secondary: Cloudflared quick tunnel (HTTP/2 over TCP 443)
-    const cfUrl = await spawnCloudflaredTunnel();
-    if (cfUrl) return cfUrl;
+    // Secondary: Serveo over TCP port 443
+    const serveoUrl = await spawnServeoTunnel();
+    if (serveoUrl) return serveoUrl;
 
     try { tunnelChild?.kill('SIGTERM'); } catch {}
     tunnelChild = null;
@@ -3476,7 +3491,7 @@ function startApiServer() {
       }
     }
 
-    // Playlist & Taste Migration Analyzer (Spotify / Yandex Music / Apple Music / YouTube Music / SoundCloud)
+    // Playlist & Taste Migration Analyzer (Spotify / Yandex Music / Apple Music / YouTube Music / Deezer / CSV)
     if (u.pathname === '/api/import/analyze' && req.method === 'POST') {
       if (!checkRateLimit(clientIp, 'import_analyze', 15, 300000)) {
         return sendJson(res, 429, { ok: false, error: 'Слишком много запросов анализа. Подожди минуту.' });
@@ -3484,38 +3499,17 @@ function startApiServer() {
       try {
         const body = await readJsonBody(req);
         const rawUrl = String(body.url || '').trim();
-        if (!rawUrl) return sendJson(res, 400, { ok: false, error: 'Вставь ссылку на плейлист или профиль.' });
-        const info = await inspectUrl(rawUrl);
-        const sourceTracks = info.kind === 'playlist'
-          ? (info.tracks || [])
-          : info.track
-            ? [info.track]
-            : [];
-        const artistCounts = new Map();
-        const matchedCatalogIds = [];
-        const matchedSet = new Set();
-        for (const tr of sourceTracks) {
-          const primary = String(tr.artist || '').split(/[,&]/)[0].trim();
-          if (primary) artistCounts.set(primary, (artistCounts.get(primary) || 0) + 1);
-          const hits = searchCatalog(`${tr.artist || ''} ${tr.title || ''}`, 2);
-          if (hits[0]?.id && !matchedSet.has(hits[0].id)) {
-            matchedSet.add(hits[0].id);
-            matchedCatalogIds.push(hits[0].id);
-          }
+        const textList = String(body.textList || '').trim();
+        if (!rawUrl && !textList) {
+          return sendJson(res, 400, { ok: false, error: 'Вставь ссылку на плейлист или список треков.' });
         }
-        const topArtists = [...artistCounts.entries()]
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 8)
-          .map(([name, count]) => ({ name, count }));
-        return sendJson(res, 200, {
-          ok: true,
-          platform: info.platform?.label || body.service || 'Музыка',
-          title: info.title || info.track?.title || 'Импортированный плейлист',
-          totalTracks: sourceTracks.length,
-          topArtists,
-          matchedCatalogIds,
-          tracks: sourceTracks.slice(0, 100),
+        const result = await importMusicCollection({
+          url: rawUrl,
+          textList,
+          service: body.service || '',
+          fallbackInspectUrl: inspectUrl,
         });
+        return sendJson(res, 200, result);
       } catch (err) {
         return sendJson(res, 400, { ok: false, error: err.message || 'Не удалось проанализировать ссылку.' });
       }
@@ -3958,6 +3952,7 @@ function startApiServer() {
         duration: Number(u.searchParams.get('duration')) || 0,
         previewUrl: u.searchParams.get('preview') || '',
         fmt: u.searchParams.get('fmt') || '',
+        download: u.searchParams.get('download') === '1',
       };
       return proxyGlobalAudioStream(req, res, meta);
     }

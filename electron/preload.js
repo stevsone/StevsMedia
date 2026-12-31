@@ -29,6 +29,12 @@ contextBridge.exposeInMainWorld('stevsmediaDesktop', {
   getAppVersion() {
     return ipcRenderer.invoke('stevsmedia:get-app-version');
   },
+  getLocalMusicApiUrl() {
+    return ipcRenderer.invoke('stevsmedia:get-local-music-api');
+  },
+  setPlaybackState(isPlaying) {
+    return ipcRenderer.invoke('stevsmedia:set-playback-state', Boolean(isPlaying));
+  },
   checkForUpdates() {
     return ipcRenderer.invoke('stevsmedia:check-for-updates');
   },

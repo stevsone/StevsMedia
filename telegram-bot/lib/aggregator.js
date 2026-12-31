@@ -1165,6 +1165,11 @@ function pipeUpstreamUrl(req, res, streamInfo, redirectDepth = 0) {
         if (upstreamRes.headers['content-range']) {
           outHeaders['Content-Range'] = upstreamRes.headers['content-range'];
         }
+        if (streamInfo.downloadFilename) {
+          const ext = String(outHeaders['Content-Type'] || '').includes('mp4') ? 'm4a' : String(outHeaders['Content-Type'] || '').includes('mpeg') ? 'mp3' : 'webm';
+          const safeName = `${streamInfo.downloadFilename}.${ext}`.replace(/["\\/\r\n<>:|?*]+/g, ' ').trim();
+          outHeaders['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(safeName)}`;
+        }
 
         if (!res.headersSent) {
           res.writeHead(status, outHeaders);
@@ -1203,7 +1208,7 @@ function pipeUpstreamUrl(req, res, streamInfo, redirectDepth = 0) {
   });
 }
 
-function streamTranscodedMp3(req, res, sourceUrl, ua = BROWSER_UA) {
+function streamTranscodedMp3(req, res, sourceUrl, ua = BROWSER_UA, downloadFilename = '') {
   return new Promise((resolve) => {
     if (req.method === 'HEAD') {
       if (!res.headersSent) {
@@ -1242,12 +1247,17 @@ function streamTranscodedMp3(req, res, sourceUrl, ua = BROWSER_UA) {
     ff.stdout.once('data', (firstChunk) => {
       started = true;
       if (!res.headersSent) {
-        res.writeHead(200, {
+        const hdrs = {
           'Content-Type': 'audio/mpeg',
           'Cache-Control': 'public, max-age=1800',
           'Access-Control-Allow-Origin': '*',
           'X-StevsMedia-Stream-Via': 'ffmpeg_mp3',
-        });
+        };
+        if (downloadFilename) {
+          const safeName = `${downloadFilename}.mp3`.replace(/["\\/\r\n<>:|?*]+/g, ' ').trim();
+          hdrs['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(safeName)}`;
+        }
+        res.writeHead(200, hdrs);
       }
       res.write(firstChunk);
       ff.stdout.pipe(res);
@@ -1336,20 +1346,25 @@ function pickStreamVariantForFormat(streamInfo, wantFmt) {
 }
 
 export async function proxyGlobalAudioStream(req, res, meta) {
-  const wantFmt = detectDesiredAudioFormat(req, meta);
+  const wantFmt = meta.download ? 'mp3' : detectDesiredAudioFormat(req, meta);
+  const dlLabel = meta.download
+    ? `${String(meta.artist || 'StevsMedia').trim()} - ${String(meta.title || 'Track').trim()}`.slice(0, 110)
+    : '';
   try {
     let streamInfo = await resolveFastAudioStream(meta, { forceRefresh: false });
     let picked = pickStreamVariantForFormat(streamInfo, wantFmt);
+    const infoWithDl = dlLabel ? { ...picked.info, downloadFilename: dlLabel } : picked.info;
     let outcome = picked.needsTranscode
-      ? await streamTranscodedMp3(req, res, picked.info.url, picked.info.ua)
-      : await pipeUpstreamUrl(req, res, picked.info);
+      ? await streamTranscodedMp3(req, res, picked.info.url, picked.info.ua, dlLabel)
+      : await pipeUpstreamUrl(req, res, infoWithDl);
 
     if (!outcome.ok && outcome.retryable && !res.headersSent) {
       streamInfo = await resolveFastAudioStream(meta, { forceRefresh: true });
       picked = pickStreamVariantForFormat(streamInfo, wantFmt);
+      const retryWithDl = dlLabel ? { ...picked.info, downloadFilename: dlLabel } : picked.info;
       outcome = picked.needsTranscode
-        ? await streamTranscodedMp3(req, res, picked.info.url, picked.info.ua)
-        : await pipeUpstreamUrl(req, res, picked.info);
+        ? await streamTranscodedMp3(req, res, picked.info.url, picked.info.ua, dlLabel)
+        : await pipeUpstreamUrl(req, res, retryWithDl);
     }
     if (!outcome.ok && !res.headersSent) {
       res.writeHead(outcome.status || 502, {
@@ -1823,4 +1838,262 @@ export async function getGlobalSimilarTracks({ artist = '', title = '', id = '',
   };
   if (result.tracks.length) similarTracksCache.set(key, result);
   return result;
+}
+
+// ─── Full Spotify, Yandex Music, YouTube, Deezer & CSV/Text Collection Importer ───
+async function fetchImportText(url, options = {}, timeoutMs = 10000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      ...options,
+      signal: ctrl.signal,
+      headers: { 'User-Agent': BROWSER_UA, ...(options.headers || {}) },
+    });
+    const text = await res.text();
+    return { status: res.status, ok: res.ok, text, url: res.url };
+  } catch {
+    return { status: 0, ok: false, text: '', url };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function parseImportPlainList(rawText = '') {
+  const lines = String(rawText || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const items = [];
+  for (let i = 0; i < lines.length && items.length < 200; i++) {
+    const line = lines[i];
+    if (i === 0 && /track\s*name|artist\s*name|spotify\s*uri/i.test(line)) continue;
+    if (line.includes(',') && (line.startsWith('"') || line.split(',').length >= 3)) {
+      const cols = [];
+      let cur = '';
+      let inQ = false;
+      for (let c = 0; c < line.length; c++) {
+        const ch = line[c];
+        if (ch === '"') { inQ = !inQ; continue; }
+        if (ch === ',' && !inQ) { cols.push(cur.trim()); cur = ''; }
+        else cur += ch;
+      }
+      cols.push(cur.trim());
+      const startIdx = /^spotify:track:/i.test(cols[0] || '') ? 1 : 0;
+      const title = (cols[startIdx] || '').trim();
+      const artist = (cols[startIdx + 1] || '').replace(/;/g, ', ').trim();
+      if (title && artist) { items.push({ title, artist }); continue; }
+    }
+    const cleaned = line.replace(/^\d+[\).\s-]+/, '').trim();
+    const sepMatch = cleaned.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+    if (sepMatch) items.push({ artist: sepMatch[1].trim(), title: sepMatch[2].trim() });
+    else if (cleaned.length >= 2) items.push({ artist: '', title: cleaned });
+  }
+  return items;
+}
+
+async function resolveImportedTrackGlobal(raw) {
+  const cleanTitle = String(raw.title || '')
+    .replace(/\s*\((?:Official|Lyric|Audio|Music|HD|4K|Visualizer|Explicit|Clean)[^)]*\)/gi, '')
+    .replace(/\s*\[(?:Official|Lyric|Audio|Music|HD|4K|Visualizer|Explicit|Clean)[^\]]*\]/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const primaryArtist = String(raw.artist || '').split(/,\s*/)[0].trim();
+  const q = `${primaryArtist} ${cleanTitle}`.trim();
+  if (!q) return null;
+
+  const dz = await fetchJsonWithTimeout(`https://api.deezer.com/search/track?q=${encodeURIComponent(q)}&limit=3`, {}, 5500);
+  if (dz?.data?.[0]) return normalizeDeezerTrack(dz.data[0]);
+
+  const it = await searchItunesCatalog(q, 2);
+  if (it?.tracks?.[0]) return it.tracks[0];
+
+  const slug = `${primaryArtist.toLowerCase().replace(/[^a-z0-9]+/g, '')}-${cleanTitle.toLowerCase().replace(/[^a-z0-9]+/g, '')}`.slice(0, 40) || Date.now().toString(36);
+  return {
+    id: `imp:${slug}`,
+    globalId: slug,
+    source: 'import',
+    isGlobal: true,
+    rightsTier: 'licensed',
+    licenseLabel: 'Каталог · с АП',
+    title: cleanTitle || raw.title,
+    artist: raw.artist || 'Unknown Artist',
+    album: 'Импортированная коллекция',
+    releaseTitle: 'Импортированная коллекция',
+    releaseKey: `imp-track:${slug}`,
+    duration: Number(raw.duration) || 0,
+    cover: '',
+    previewUrl: '',
+  };
+}
+
+export async function importMusicCollection({ url = '', textList = '', service = '', fallbackInspectUrl = null } = {}) {
+  let platform = 'Импорт';
+  let title = 'Импортированная коллекция';
+  let cover = '';
+  let rawTracks = [];
+  let alreadyGlobalTracks = null;
+
+  if (textList && String(textList).trim()) {
+    rawTracks = parseImportPlainList(textList);
+    if (!rawTracks.length) throw new Error('Не удалось распознать треки в списке. Формат: «Исполнитель - Трек» по строкам или CSV из Exportify.');
+    platform = service === 'yandex' ? 'Яндекс Музыка' : service === 'spotify' ? 'Spotify' : 'Импорт списка';
+  } else {
+    const rawUrl = String(url || '').trim();
+    if (!rawUrl) throw new Error('Вставь ссылку на плейлист или список треков.');
+    let u;
+    try {
+      u = new URL(/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`);
+    } catch {
+      throw new Error('Некорректная ссылка.');
+    }
+    const host = u.hostname.toLowerCase();
+
+    if (host.includes('spotify.com') || host.includes('spotify.link')) {
+      let finalUrl = u.href;
+      if (host.includes('spotify.link')) {
+        try {
+          const red = await fetch(u.href, { redirect: 'follow', headers: { 'User-Agent': BROWSER_UA } });
+          if (red.url) finalUrl = red.url;
+        } catch {}
+      }
+      const m = finalUrl.match(/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(playlist|album|track)\/([A-Za-z0-9]+)/i);
+      if (!m) {
+        if (/\/collection\/tracks/i.test(finalUrl)) {
+          throw new Error('Раздел «Любимые треки» в Spotify приватный. Выдели треки (Ctrl+A → Добавить в плейлист) и вставь ссылку на плейлист, либо загрузи CSV из Exportify ниже!');
+        }
+        throw new Error('Вставь ссылку на публичный плейлист, альбом или трек Spotify.');
+      }
+      const [, kind, spId] = m;
+      const emb = await fetchImportText(`https://open.spotify.com/embed/${kind}/${spId}`, {}, 10000);
+      const nd = emb.text.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
+      if (!nd) throw new Error('Не удалось прочитать плейлист Spotify — проверь, что он публичный.');
+      const entity = JSON.parse(nd[1])?.props?.pageProps?.state?.data?.entity;
+      if (!entity) throw new Error('Плейлист Spotify пуст или закрыт настройками приватности.');
+      platform = 'Spotify';
+      title = String(entity.name || 'Плейлист Spotify').trim();
+      cover = entity.visualIdentity?.image?.[0]?.url || entity.coverArt?.sources?.[0]?.url || '';
+      if (Array.isArray(entity.trackList) && entity.trackList.length) {
+        rawTracks = entity.trackList
+          .map((t) => ({
+            title: String(t.title || '').trim(),
+            artist: String(t.subtitle || '').replace(/\u00a0/g, ' ').trim(),
+            duration: Math.round((Number(t.duration) || 0) / 1000),
+          }))
+          .filter((t) => t.title);
+      } else if (kind === 'track' && entity.name) {
+        rawTracks = [{
+          title: String(entity.name).trim(),
+          artist: (entity.artists || []).map((a) => a.name).filter(Boolean).join(', '),
+          duration: Math.round((Number(entity.duration) || 0) / 1000),
+        }];
+      }
+    } else if (host.includes('music.yandex.') || host.includes('yandex.ru/music')) {
+      const ymHeaders = {
+        'User-Agent': 'Yandex-Music-API',
+        'X-Yandex-Music-Client': 'YandexMusicAndroid/24023621',
+        Accept: 'application/json',
+      };
+      const userPlMatch = u.pathname.match(/\/users\/([^/]+)\/playlists\/(\d+)/i);
+      const uuidPlMatch = u.pathname.match(/\/playlists\/([A-Za-z0-9._-]+)/i);
+      const albumMatch = u.pathname.match(/\/album\/(\d+)/i);
+      let apiUrl = '';
+      if (userPlMatch) apiUrl = `https://api.music.yandex.net/users/${encodeURIComponent(userPlMatch[1])}/playlists/${encodeURIComponent(userPlMatch[2])}`;
+      else if (uuidPlMatch) apiUrl = `https://api.music.yandex.net/playlist/${encodeURIComponent(uuidPlMatch[1])}`;
+      else if (albumMatch) apiUrl = `https://api.music.yandex.net/albums/${encodeURIComponent(albumMatch[1])}/with-tracks`;
+      if (!apiUrl) throw new Error('Вставь ссылку на плейлист, «Мне нравится» или альбом из Яндекс Музыки.');
+
+      const resObj = await fetchImportText(apiUrl, { headers: ymHeaders }, 10000);
+      if (resObj.status === 451) {
+        throw new Error('Яндекс Музыка ограничила доступ для сервера (HTTP 451). Используй приложение StevsMedia на ПК (импорт идёт напрямую с твоего IP) или вставь список треков ниже!');
+      }
+      let parsedJson = null;
+      try { parsedJson = JSON.parse(resObj.text); } catch {}
+      const pl = parsedJson?.result;
+      if (!pl) throw new Error('Не удалось загрузить плейлист Яндекс Музыки — включи публичный доступ к плейлисту в настройках Яндекса.');
+      platform = 'Яндекс Музыка';
+      title = String(pl.title || (userPlMatch?.[2] === '3' ? 'Мне нравится · Яндекс' : 'Плейлист Яндекс Музыки')).trim();
+      const rawCov = pl.ogImage || pl.coverUri || pl.cover?.uri || '';
+      cover = rawCov ? `https://${String(rawCov).replace(/^https?:\/\//i, '').replace(/%%$/, '400x400')}` : '';
+      if (Array.isArray(pl.tracks)) {
+        rawTracks = pl.tracks
+          .map((item) => {
+            const t = item?.track || item;
+            if (!t?.title) return null;
+            const artists = Array.isArray(t.artists) ? t.artists.map((a) => a.name).filter(Boolean).join(', ') : '';
+            return { title: String(t.title).trim(), artist: artists, duration: Math.round((Number(t.durationMs) || 0) / 1000) };
+          })
+          .filter(Boolean);
+      } else if (Array.isArray(pl.volumes)) {
+        for (const vol of pl.volumes) {
+          for (const t of Array.isArray(vol) ? vol : []) {
+            if (!t?.title) continue;
+            const artists = Array.isArray(t.artists) ? t.artists.map((a) => a.name).filter(Boolean).join(', ') : '';
+            rawTracks.push({ title: String(t.title).trim(), artist: artists, duration: Math.round((Number(t.durationMs) || 0) / 1000) });
+          }
+        }
+      }
+    } else if (host.includes('deezer.com')) {
+      const pm = u.pathname.match(/\/(playlist|album)\/(\d+)/i);
+      if (pm) {
+        const data = await fetchJsonWithTimeout(`https://api.deezer.com/${pm[1]}/${pm[2]}`, {}, 9000);
+        if (data?.tracks?.data?.length) {
+          platform = 'Deezer';
+          title = String(data.title || 'Плейлист Deezer');
+          cover = bestCover(data);
+          rawTracks = data.tracks.data.map((t) => ({ title: t.title, artist: t.artist?.name || '', duration: Number(t.duration) || 0 }));
+          alreadyGlobalTracks = data.tracks.data.map((t) => normalizeDeezerTrack(t, pm[1] === 'album' ? data : null)).filter(Boolean);
+        }
+      }
+    } else if (typeof fallbackInspectUrl === 'function') {
+      const info = await fallbackInspectUrl(rawUrl);
+      platform = info.platform?.label || service || 'Музыка';
+      title = info.title || info.track?.title || 'Импортированный плейлист';
+      cover = info.thumb || info.track?.thumb || '';
+      rawTracks = info.kind === 'playlist' ? (info.tracks || []) : info.track ? [info.track] : [];
+    }
+  }
+
+  const limitedRaw = (rawTracks || []).slice(0, 150);
+  if (!limitedRaw.length) {
+    throw new Error('В указанной ссылке не найдено треков. Проверь, что плейлист открытый, либо импортируй списком/CSV.');
+  }
+
+  let resolvedTracks = [];
+  if (Array.isArray(alreadyGlobalTracks) && alreadyGlobalTracks.length) {
+    resolvedTracks = alreadyGlobalTracks.slice(0, 150);
+  } else {
+    for (let i = 0; i < limitedRaw.length; i += 6) {
+      const batch = limitedRaw.slice(i, i + 6);
+      const res = await Promise.all(batch.map(resolveImportedTrackGlobal));
+      for (const t of res) if (t) resolvedTracks.push(t);
+    }
+  }
+
+  const seen = new Set();
+  const uniqueTracks = resolvedTracks.filter((t) => {
+    if (!t?.id || seen.has(t.id)) return false;
+    seen.add(t.id);
+    return true;
+  });
+
+  const artistCounts = new Map();
+  for (const tr of uniqueTracks) {
+    const primary = String(tr.artist || '').split(/[,&]/)[0].trim();
+    if (primary && !/^unknown artist$/i.test(primary)) {
+      artistCounts.set(primary, (artistCounts.get(primary) || 0) + 1);
+    }
+  }
+  const topArtists = [...artistCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 16)
+    .map(([name, count]) => ({ name, count }));
+
+  return {
+    ok: true,
+    platform,
+    title,
+    cover: cover || uniqueTracks[0]?.cover || '',
+    totalTracks: limitedRaw.length,
+    resolvedCount: uniqueTracks.length,
+    topArtists,
+    tracks: uniqueTracks,
+  };
 }
