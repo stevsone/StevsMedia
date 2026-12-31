@@ -751,16 +751,16 @@
     return isLocal ? 'http://127.0.0.1:4380' : '';
   }
 
-  async function discoverReachableBotApiBase() {
+  async function discoverReachableBotApiBase(forceRefresh = false) {
     const candidates = [];
     const saved = resolveBotApiBase();
-    if (saved) candidates.push(saved);
+    if (saved && !forceRefresh) candidates.push(saved);
     if (!candidates.includes('http://127.0.0.1:4380')) candidates.push('http://127.0.0.1:4380');
     const probeOne = async (base, timeoutMs = 1600) => {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), timeoutMs);
       try {
-        const res = await fetch(`${base}/api/health`, { signal: ctrl.signal });
+        const res = await fetch(`${base}/api/health`, { signal: ctrl.signal, cache: 'no-store' });
         clearTimeout(timer);
         if (res.ok) {
           const data = await res.json().catch(() => null);
@@ -779,6 +779,9 @@
     for (const base of candidates) {
       const hit = await probeOne(base, 1400);
       if (hit) return hit;
+    }
+    if (saved && /^https:\/\//i.test(saved)) {
+      try { localStorage.removeItem('stevsmedia-tg-api-url-v1'); } catch {}
     }
     // Live auto-discovery via runtime-tunnel/live-api.json (works on Web, Desktop, iPhone & Android!)
     try {
@@ -811,6 +814,14 @@
     return '';
   }
   window.stevsDiscoverLiveApiBase = discoverReachableBotApiBase;
+  window.stevsOpenSettingsSection = (secId) => {
+    if (typeof setPage === 'function') setPage('settings');
+    if (typeof renderSettingsPage === 'function') renderSettingsPage();
+    setTimeout(() => {
+      const el = document.getElementById(secId);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 140);
+  };
 
   function getTotpConfig() {
     try {
@@ -3145,7 +3156,7 @@
 
           <div class="settings-row st-shield-row">
             <div class="st-shield-copy">
-              <b>StevsMedia Shield · Активная защита v2.1.0 <span class="st-shield-pill">ЗАЩИЩЕНО</span></b>
+              <b>StevsMedia Shield · Активная защита v2.2.0 <span class="st-shield-pill">ЗАЩИЩЕНО</span></b>
               <small>Шифрование сессии, контроль целостности токенов и мгновенное отключение аккаунта при любой угрозе</small>
             </div>
             <div class="settings-row-actions">
@@ -3383,55 +3394,62 @@
           </div>
         </section>
 
-        <!-- 6. MUSIC MIGRATION & TASTE IMPORT (Spotify / Yandex / Apple / YouTube / SoundCloud) -->
-        <section class="settings-card" id="st-sec-import" data-st-group="import" data-settings-section="импорт перенос музыки вкусы spotify яндекс музыка apple youtube soundcloud плейлисты миграция">
+        <!-- 6. MUSIC MIGRATION & TASTE IMPORT (Spotify / Yandex / Apple / YouTube / Deezer / CSV) -->
+        <section class="settings-card" id="st-sec-import" data-st-group="import" data-settings-section="импорт перенос музыки вкусы spotify яндекс музыка apple youtube soundcloud плейлисты миграция csv">
           <div class="settings-card-head">
             <div class="st-card-title-group">
               <span class="st-card-icon">${stIcons.library}</span>
               <div>
-                <h2>Перенос музыки и вкусов</h2>
-                <p class="st-card-sub">Анализ интересов и перенос плейлистов из других сервисов в StevsMedia</p>
+                <h2>Перенос коллекции и вкусов</h2>
+                <p class="st-card-sub">Перенеси любимые треки и плейлисты из Spotify, Яндекс Музыки, YouTube или CSV — с мгновенной адаптацией рекомендаций</p>
               </div>
             </div>
-            <span class="st-import-beta-badge">Бета · API-агрегатор скоро</span>
+            <span class="st-import-ready-badge">✓ Готово · 100M+ треков</span>
           </div>
 
           <div class="st-import-services" id="stImportServices" role="radiogroup" aria-label="Выбор музыкального сервиса">
             <button type="button" class="st-import-svc is-selected" data-import-svc="spotify">
               <span class="st-import-dot" style="background:#1DB954"></span>
               <b>Spotify</b>
-              <small>Плейлисты и вкус</small>
+              <small>Плейлисты и Exportify CSV</small>
             </button>
             <button type="button" class="st-import-svc" data-import-svc="yandex">
               <span class="st-import-dot" style="background:#FFCC00"></span>
               <b>Яндекс Музыка</b>
-              <small>Моя волна и треки</small>
-            </button>
-            <button type="button" class="st-import-svc" data-import-svc="apple">
-              <span class="st-import-dot" style="background:#FA243C"></span>
-              <b>Apple Music</b>
-              <small>Медиатека</small>
+              <small>«Мне нравится» и плейлисты</small>
             </button>
             <button type="button" class="st-import-svc" data-import-svc="ytmusic">
               <span class="st-import-dot" style="background:#FF0033"></span>
               <b>YouTube Music</b>
               <small>Плейлисты и лайки</small>
             </button>
-            <button type="button" class="st-import-svc" data-import-svc="soundcloud">
-              <span class="st-import-dot" style="background:#FF5500"></span>
-              <b>SoundCloud</b>
-              <small>Сеты и андеграунд</small>
+            <button type="button" class="st-import-svc" data-import-svc="deezer">
+              <span class="st-import-dot" style="background:#A238FF"></span>
+              <b>Deezer</b>
+              <small>Плейлисты и альбомы</small>
+            </button>
+            <button type="button" class="st-import-svc" data-import-svc="text">
+              <span class="st-import-dot" style="background:#38BDF8"></span>
+              <b>CSV / Список</b>
+              <small>Любой сервис текстом</small>
             </button>
           </div>
 
           <div class="st-import-studio">
             <div class="st-import-input-row">
-              <input type="url" id="stImportUrlInput" class="st-import-url-input" placeholder="Вставь ссылку на свой плейлист Spotify / Яндекс Музыки / YouTube Music…">
-              <button type="button" class="auth-primary-btn small" id="stImportAnalyzeBtn">Анализировать</button>
+              <input type="url" id="stImportUrlInput" class="st-import-url-input" placeholder="Вставь ссылку на плейлист Spotify (open.spotify.com/playlist/...) или Яндекс Музыки...">
+              <button type="button" class="auth-primary-btn small" id="stImportAnalyzeBtn">Найти треки</button>
+            </div>
+            <div class="st-import-extra-row">
+              <button type="button" class="settings-pill-btn" id="stImportCsvBtn">📄 Загрузить CSV / TXT (Exportify)</button>
+              <button type="button" class="settings-pill-btn" id="stImportTextToggleBtn">✎ Вставить список треков вручную</button>
+              <input type="file" id="stImportCsvFile" accept=".csv,.txt,text/csv,text/plain" hidden>
+            </div>
+            <div class="st-import-textarea-wrap" id="stImportTextWrap" hidden>
+              <textarea id="stImportTextArea" class="st-import-textarea" placeholder="По одному треку на строку (или Exportify CSV):&#10;BONES - Sodium&#10;$uicideboy$ - Paris&#10;Morgenshtern - Cadillac"></textarea>
             </div>
             <div class="st-import-helper-row">
-              <small id="stImportHint">Выбери сервис выше и вставь ссылку на плейлист — StevsMedia проанализирует твои вкусы, подстроит «Открытия недели» и «Радар новинок» и перенесёт совпавшие треки. Полная OAuth-синхронизация станет доступна после подключения API-агрегатора.</small>
-              <button type="button" class="settings-pill-btn" id="stImportDemoBtn">Демо-анализ вкусов</button>
+              <small id="stImportHint">Для Spotify «Любимые треки» скопируй их в открытый плейлист (Ctrl+A → в плейлист) или загрузи Exportify CSV. Для Яндекс Музыки вставь ссылку на «Мне нравится» (music.yandex.ru/users/.../playlists/3) или любой публичный плейлист — StevsMedia перенесёт треки и сразу подстроит «Открытия недели» и «Радар новинок».</small>
             </div>
             <div class="st-import-result" id="stImportResult" hidden></div>
           </div>
@@ -3532,7 +3550,7 @@
             <div class="settings-row">
               <div>
                 <b>Обновления StevsMedia</b>
-                <small id="stUpdateStatusText">Текущая версия: v2.1.0 · защищено проверкой SHA-256</small>
+                <small id="stUpdateStatusText">Текущая версия: v2.2.0 · защищено проверкой SHA-256</small>
               </div>
               <div class="settings-row-actions">
                 <button type="button" class="auth-primary-btn small" id="stCheckUpdatesBtn">Проверить обновления</button>
@@ -3687,115 +3705,139 @@
       toast(appPrefs.monoAudio ? 'Монозвук включён' : 'Стереозвук включён');
     });
 
-    // Music Migration & Taste Import
+    // Music Migration & Full Global Collection Import (Spotify / Yandex Music / YouTube Music / Deezer / CSV)
     let selectedImportSvc = 'spotify';
-    const svcNames = { spotify: 'Spotify', yandex: 'Яндекс Музыка', apple: 'Apple Music', ytmusic: 'YouTube Music', soundcloud: 'SoundCloud' };
+    const svcNames = { spotify: 'Spotify', yandex: 'Яндекс Музыка', ytmusic: 'YouTube Music', deezer: 'Deezer', text: 'CSV / Список' };
+    const importPlaceholders = {
+      spotify: 'https://open.spotify.com/playlist/... или загрузи CSV из Exportify',
+      yandex: 'https://music.yandex.ru/users/логин/playlists/3 («Мне нравится») или любой плейлист',
+      ytmusic: 'https://music.youtube.com/playlist?list=...',
+      deezer: 'https://www.deezer.com/playlist/...',
+      text: 'Вставь список треков в поле ниже или загрузи CSV / TXT'
+    };
     const importUrlInput = root.querySelector('#stImportUrlInput');
+    const importTextWrap = root.querySelector('#stImportTextWrap');
+    const importTextArea = root.querySelector('#stImportTextArea');
+    const importCsvFile = root.querySelector('#stImportCsvFile');
     const importResultBox = root.querySelector('#stImportResult');
+
     root.querySelectorAll('[data-import-svc]').forEach(btn => {
       btn.onclick = () => {
         selectedImportSvc = btn.dataset.importSvc || 'spotify';
         root.querySelectorAll('[data-import-svc]').forEach(b => b.classList.toggle('is-selected', b === btn));
-        if (importUrlInput) {
-          importUrlInput.placeholder = `Вставь ссылку на плейлист из ${svcNames[selectedImportSvc] || 'сервиса'}…`;
+        if (importUrlInput) importUrlInput.placeholder = importPlaceholders[selectedImportSvc] || 'Вставь ссылку на плейлист…';
+        if (selectedImportSvc === 'text' && importTextWrap) {
+          importTextWrap.hidden = false;
+          importTextArea?.focus();
         }
       };
+    });
+
+    root.querySelector('#stImportTextToggleBtn')?.addEventListener('click', () => {
+      if (!importTextWrap) return;
+      importTextWrap.hidden = !importTextWrap.hidden;
+      if (!importTextWrap.hidden) importTextArea?.focus();
+    });
+
+    root.querySelector('#stImportCsvBtn')?.addEventListener('click', () => importCsvFile?.click());
+    importCsvFile?.addEventListener('change', async (ev) => {
+      const f = ev.currentTarget.files?.[0];
+      if (!f) return;
+      const text = await f.text().catch(() => '');
+      if (importTextWrap) importTextWrap.hidden = false;
+      if (importTextArea) importTextArea.value = text.slice(0, 120000);
+      ev.currentTarget.value = '';
+      toast(`Файл «${f.name}» загружен — нажми «Найти треки»`);
+      root.querySelector('#stImportAnalyzeBtn')?.click();
     });
 
     const renderImportAnalysisResult = (data) => {
       if (!importResultBox) return;
       importResultBox.hidden = false;
       const topArtists = Array.isArray(data.topArtists) ? data.topArtists : [];
-      const matchedIds = Array.isArray(data.matchedCatalogIds) ? data.matchedCatalogIds : [];
+      const resolvedTracks = Array.isArray(data.tracks) ? data.tracks : [];
+      const previewRows = resolvedTracks.slice(0, 8).map(tr => `
+        <div class="st-import-preview-row">
+          ${tr.cover ? `<img src="${esc(tr.cover)}" alt="" loading="lazy">` : ''}
+          <b>${esc(tr.title || 'Трек')}</b>
+          <small>${esc(tr.artist || '')}</small>
+        </div>`).join('');
       importResultBox.innerHTML = `
         <div class="st-import-result-card">
           <div class="st-import-result-head">
             <div>
               <span class="st-import-res-badge">${esc(data.platform || svcNames[selectedImportSvc] || 'Импорт')}</span>
-              <b>${esc(data.title || 'Импортированный плейлист')}</b>
-              <small>Найдено треков: ${Number(data.totalTracks) || matchedIds.length} · Совпадений в каталоге: ${matchedIds.length}</small>
+              <b>${esc(data.title || 'Импортированная коллекция')}</b>
+              <small>Найдено и готово к прослушиванию: ${resolvedTracks.length} из ${Number(data.totalTracks) || resolvedTracks.length} треков</small>
             </div>
-            <button type="button" class="auth-primary-btn small" id="stImportCommitBtn">Импортировать в медиатеку</button>
+            <button type="button" class="auth-primary-btn small" id="stImportCommitBtn">Перенести (${resolvedTracks.length})</button>
           </div>
-          ${topArtists.length ? `<div class="st-import-chips">${topArtists.map(a => `<span>${esc(a.name)}</span>`).join('')}</div>` : ''}
+          ${topArtists.length ? `<div class="st-import-chips">${topArtists.slice(0, 12).map(a => `<span>${esc(a.name)}</span>`).join('')}</div>` : ''}
+          <div class="st-import-dest-checks">
+            <label><input type="checkbox" id="stImportToFavs" checked> Добавить все в «Любимые треки»</label>
+            <label><input type="checkbox" id="stImportToPl" checked> Создать плейлист</label>
+            <label><input type="checkbox" id="stImportAdaptTaste" checked> Адаптировать «Открытия недели», «Радар» и Главную</label>
+          </div>
+          ${previewRows ? `<div class="st-import-preview-list">${previewRows}${resolvedTracks.length > 8 ? `<div class="st-import-preview-row"><small style="margin-left:0">…и ещё ${resolvedTracks.length - 8} треков</small></div>` : ''}</div>` : ''}
         </div>`;
-      importResultBox.querySelector('#stImportCommitBtn')?.addEventListener('click', () => {
-        const artistNames = topArtists.map(a => a.name).filter(Boolean);
+      importResultBox.querySelector('#stImportCommitBtn')?.addEventListener('click', async () => {
+        const commitBtn = importResultBox.querySelector('#stImportCommitBtn');
+        const addToFavorites = Boolean(importResultBox.querySelector('#stImportToFavs')?.checked);
+        const createPlaylist = Boolean(importResultBox.querySelector('#stImportToPl')?.checked);
+        const adaptTaste = Boolean(importResultBox.querySelector('#stImportAdaptTaste')?.checked);
+        if (commitBtn) { commitBtn.disabled = true; commitBtn.textContent = 'Переносим…'; }
         try {
-          const prev = JSON.parse(localStorage.getItem('stevsmedia-imported-taste-v1') || '{}');
-          const mergedArtists = [...new Set([...(prev.artists || []), ...artistNames])].slice(0, 24);
-          localStorage.setItem('stevsmedia-imported-taste-v1', JSON.stringify({
-            service: selectedImportSvc,
-            artists: mergedArtists,
-            genres: [...new Set([...(prev.genres || []), 'Phonk', 'Cloud Rap', 'Underground'])],
-            updatedAt: Date.now()
-          }));
-        } catch {}
-        if (matchedIds.length && typeof state !== 'undefined' && Array.isArray(state.playlists)) {
-          const plId = `import-${selectedImportSvc}-${Date.now().toString(36)}`;
-          state.playlists.push({
-            id: plId,
-            name: `${data.title || svcNames[selectedImportSvc]} (${svcNames[selectedImportSvc] || 'Импорт'})`,
-            subtitle: `Импортировано из ${data.platform || svcNames[selectedImportSvc]}`,
-            art: 2,
-            trackIds: matchedIds,
-            trackAddedAt: Object.fromEntries(matchedIds.map(id => [id, new Date().toISOString()]))
-          });
-          if (typeof save === 'function') save();
-          if (typeof renderPlaylistNav === 'function') renderPlaylistNav();
-          if (typeof renderQuick === 'function') renderQuick();
-          if (typeof scheduleCloudSave === 'function') scheduleCloudSave();
+          if (typeof window.stevsImportTracksToLibrary === 'function') {
+            const out = await window.stevsImportTracksToLibrary({
+              tracks: resolvedTracks,
+              topArtists,
+              service: selectedImportSvc,
+              platform: data.platform || svcNames[selectedImportSvc] || 'Импорт',
+              title: data.title || `Импорт (${svcNames[selectedImportSvc] || 'Музыка'})`,
+              cover: data.cover || '',
+              addToFavorites,
+              createPlaylist,
+              adaptTaste
+            });
+            toast(`Перенесено ${out.importedCount} треков! ${addToFavorites ? 'Добавлено в Любимые. ' : ''}${adaptTaste ? 'Рекомендации обновлены под твой вкус!' : ''}`);
+          }
+          if (commitBtn) commitBtn.textContent = '✓ Перенесено в медиатеку';
+        } catch (err) {
+          if (commitBtn) { commitBtn.disabled = false; commitBtn.textContent = `Перенести (${resolvedTracks.length})`; }
+          toast(err?.message || 'Не удалось сохранить коллекцию');
         }
-        toast(`Вкусы и плейлист из ${data.platform || svcNames[selectedImportSvc]} импортированы!`);
-        importResultBox.querySelector('#stImportCommitBtn').textContent = '✓ Импортировано';
-        importResultBox.querySelector('#stImportCommitBtn').disabled = true;
       });
     };
 
     root.querySelector('#stImportAnalyzeBtn')?.addEventListener('click', async () => {
       const url = (importUrlInput?.value || '').trim();
-      if (!url) {
-        toast('Вставь ссылку на плейлист или нажми «Демо-анализ вкусов»');
+      const textList = (importTextArea?.value || '').trim();
+      if (!url && !textList) {
+        toast('Вставь ссылку на плейлист, загрузи CSV или вставь список треков');
         importUrlInput?.focus();
         return;
       }
       if (importResultBox) {
         importResultBox.hidden = false;
-        importResultBox.innerHTML = '<div class="st-import-loading">⏳ Анализируем треки, артистов и жанры…</div>';
+        importResultBox.innerHTML = '<div class="st-import-loading">⏳ Ищем все треки в глобальном каталоге StevsMedia (это займёт пару секунд)…</div>';
       }
       try {
-        const apiBase = await discoverReachableBotApiBase();
-        if (!apiBase) throw new Error('Локальный сервис анализа не запущен — попробуй «Демо-анализ вкусов».');
+        // Prefer embedded local Desktop music engine first (runs on user's own IP -> works with Yandex Music in CIS without geo-block!)
+        const apiBase = (typeof window.stevsResolveMusicApiBase === 'function' ? await window.stevsResolveMusicApiBase() : '') || (await discoverReachableBotApiBase());
+        if (!apiBase) throw new Error('Сервис импорта временно недоступен — проверь подключение к интернету.');
         const res = await fetch(`${apiBase}/api/import/analyze`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url, service: selectedImportSvc })
+          body: JSON.stringify({ url, textList, service: selectedImportSvc })
         });
         const j = await res.json().catch(() => null);
-        if (!res.ok || !j?.ok) throw new Error(j?.error || 'Не удалось проанализировать ссылку.');
+        if (!res.ok || !j?.ok) throw new Error(j?.error || 'Не удалось разобрать плейлист.');
         renderImportAnalysisResult(j);
       } catch (err) {
         if (importResultBox) {
           importResultBox.innerHTML = `<div class="st-import-loading">⚠️ ${esc(err?.message || 'Ошибка анализа')}</div>`;
         }
       }
-    });
-
-    root.querySelector('#stImportDemoBtn')?.addEventListener('click', () => {
-      const pool = typeof allTracks === 'function' ? allTracks().filter(t => !t.isAutoVersion) : [];
-      const sample = pool.slice(0, 18);
-      const counts = new Map();
-      sample.forEach(t => {
-        const a = String(t.artist || '').split(/,\s*/)[0].trim();
-        if (a) counts.set(a, (counts.get(a) || 0) + 1);
-      });
-      renderImportAnalysisResult({
-        platform: svcNames[selectedImportSvc] || 'Spotify',
-        title: `Моя медиатека · ${svcNames[selectedImportSvc] || 'Spotify'}`,
-        totalTracks: sample.length,
-        topArtists: [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name, count]) => ({ name, count })),
-        matchedCatalogIds: sample.map(t => t.id)
-      });
     });
 
     // Authoritative sync of Telegram Bot connection status (prevents Web <-> Mini App desync!)
@@ -4038,7 +4080,7 @@
           statusText.textContent = `Доступна новая версия v${res.latestVersion} (установлена v${res.currentVersion})`;
           if (installBtn) installBtn.hidden = false;
         } else {
-          statusText.textContent = `Установлена актуальная версия v${res?.currentVersion || '2.1.0'}`;
+          statusText.textContent = `Установлена актуальная версия v${res?.currentVersion || '2.2.0'}`;
           if (installBtn) installBtn.hidden = true;
         }
       } catch (err) {
