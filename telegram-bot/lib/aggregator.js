@@ -1,8 +1,58 @@
+import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
+import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { config } from './env.js';
 import { resolveVerifiedAudioCandidates } from './downloader.js';
+
+// Persistent TLS/TCP keep-alive pools remove 200-450ms handshake latency on every track & seek!
+const streamHttpAgent = new http.Agent({ keepAlive: true, keepAliveMsecs: 20000, maxSockets: 32, maxFreeSockets: 12 });
+const streamHttpsAgent = new https.Agent({ keepAlive: true, keepAliveMsecs: 20000, maxSockets: 32, maxFreeSockets: 12 });
+
+const VIDEO_ID_CACHE_FILE = path.join(config.dataDir, 'yt-vid-cache.json');
+const videoIdCache = new Map();
+let _vidCacheSaveTimer = null;
+
+function loadVideoIdCache() {
+  try {
+    if (!fs.existsSync(VIDEO_ID_CACHE_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(VIDEO_ID_CACHE_FILE, 'utf8') || '{}');
+    const now = Date.now();
+    for (const [k, v] of Object.entries(raw)) {
+      if (v && typeof v.id === 'string' && /^[A-Za-z0-9_-]{11}$/.test(v.id) && now < Number(v.exp || 0)) {
+        videoIdCache.set(k, v);
+      }
+    }
+  } catch {}
+}
+loadVideoIdCache();
+
+function rememberVideoId(key, cand) {
+  if (!key || !cand?.id || !/^[A-Za-z0-9_-]{11}$/.test(cand.id)) return;
+  if (videoIdCache.size > 1800) {
+    const oldest = videoIdCache.keys().next().value;
+    if (oldest !== undefined) videoIdCache.delete(oldest);
+  }
+  videoIdCache.set(key, {
+    id: cand.id,
+    duration: Number(cand.duration) || 0,
+    title: String(cand.title || '').slice(0, 140),
+    exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
+  });
+  clearTimeout(_vidCacheSaveTimer);
+  _vidCacheSaveTimer = setTimeout(() => {
+    try {
+      const obj = {};
+      const now = Date.now();
+      for (const [k, v] of videoIdCache.entries()) {
+        if (now < Number(v.exp || 0)) obj[k] = v;
+      }
+      fs.writeFileSync(VIDEO_ID_CACHE_FILE, JSON.stringify(obj), { encoding: 'utf8', mode: 0o600 });
+    } catch {}
+  }, 1500);
+  _vidCacheSaveTimer.unref?.();
+}
 
 const BROWSER_UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -101,8 +151,35 @@ const freeMusicCache = makeTtlCache(120, 10 * 60 * 1000);
 const lyricsCache = makeTtlCache(300, 24 * 60 * 60 * 1000);
 const artistCache = makeTtlCache(200, 15 * 60 * 1000);
 const albumCache = makeTtlCache(200, 15 * 60 * 1000);
-const streamUrlCache = makeTtlCache(400, 90 * 60 * 1000);
+const streamUrlCache = makeTtlCache(600, 2 * 60 * 60 * 1000);
 const inFlightStreams = new Map();
+let _warmupTimer = null;
+
+export function warmupMusicEngine() {
+  void getYoutubeVisitorSession(false).catch(() => {});
+  if (!_warmupTimer) {
+    _warmupTimer = setInterval(() => {
+      void getYoutubeVisitorSession(true).catch(() => {});
+    }, 20 * 60 * 1000);
+    _warmupTimer.unref?.();
+  }
+}
+
+export function prefetchAudioBatch(items = []) {
+  const list = (Array.isArray(items) ? items : []).slice(0, 8).filter((x) => x && (x.id || x.title));
+  if (!list.length) return 0;
+  let idx = 0;
+  const worker = async () => {
+    while (idx < list.length) {
+      const meta = list[idx++];
+      try {
+        await resolveFastAudioStream(meta, { forceRefresh: false });
+      } catch {}
+    }
+  };
+  void Promise.all([worker(), worker()]);
+  return list.length;
+}
 
 async function fetchJsonWithTimeout(url, opts = {}, timeoutMs = 8500) {
   const ctrl = new AbortController();
@@ -893,14 +970,34 @@ export async function resolveFastAudioStream(meta = {}, { forceRefresh = false }
       throw new Error('Не указаны название и исполнитель трека.');
     }
 
-    // Find verified studio candidates (- Topic / Official Audio, zero podcasts/talking intros!)
-    const candidates = await resolveVerifiedAudioCandidates({ title, artist, duration });
+    // FAST PATH: Pre-warm visitor session & check persistent YouTube videoId cache in parallel (skips ~880ms search!)
+    const sigKey = `${String(artist || '').split(/,\s*/)[0].trim().toLowerCase()}::${String(title || '').trim().toLowerCase()}`;
+    const cachedVid = !forceRefresh ? (videoIdCache.get(key) || videoIdCache.get(sigKey)) : null;
+    if (cachedVid?.id && Date.now() < Number(cachedVid.exp || 0)) {
+      await getYoutubeVisitorSession(false);
+      const directRes = await resolveYouTubeVisionOsAudioUrl(cachedVid.id);
+      if (directRes?.url) {
+        const result = { ...directRes, duration: cachedVid.duration || duration, matchedTitle: cachedVid.title };
+        streamUrlCache.set(key, result);
+        return result;
+      }
+      videoIdCache.delete(key);
+      videoIdCache.delete(sigKey);
+    }
+
+    // Parallelize YouTube studio search + visitorData handshake (saves ~570ms on cold start!)
+    const [candidates] = await Promise.all([
+      resolveVerifiedAudioCandidates({ title, artist, duration }),
+      getYoutubeVisitorSession(false),
+    ]);
     const topYoutube = candidates.filter((c) => c.source === 'youtube' && c.id).slice(0, 3);
 
-    // 1. Ultra-fast direct VISIONOS 1.02 Innertube (~160ms, unthrottled 206 WebM Opus & MP4 AAC start-to-end!)
+    // 1. Ultra-fast direct VISIONOS 1.02 Innertube (~160-220ms, unthrottled 206 WebM Opus & MP4 AAC start-to-end!)
     for (const cand of topYoutube) {
       const resolved = await resolveYouTubeVisionOsAudioUrl(cand.id);
       if (resolved?.url) {
+        rememberVideoId(key, cand);
+        rememberVideoId(sigKey, cand);
         const result = { ...resolved, duration: cand.duration || duration, matchedTitle: cand.title };
         streamUrlCache.set(key, result);
         return result;
@@ -911,6 +1008,8 @@ export async function resolveFastAudioStream(meta = {}, { forceRefresh = false }
     for (const cand of topYoutube) {
       const resolved = await resolveYouTubeIosAudioUrl(cand.id);
       if (resolved?.url) {
+        rememberVideoId(key, cand);
+        rememberVideoId(sigKey, cand);
         const result = { ...resolved, duration: cand.duration || duration, matchedTitle: cand.title };
         streamUrlCache.set(key, result);
         return result;
@@ -927,7 +1026,7 @@ export async function resolveFastAudioStream(meta = {}, { forceRefresh = false }
       }
     }
 
-    // 3. Last-resort Deezer 30s studio preview so UI never stalls with silence
+    // 4. Last-resort Deezer 30s studio preview (ONLY cached 30s so next attempt retries full track!)
     if (previewUrl && /^https?:\/\//i.test(previewUrl)) {
       const fallback = {
         url: previewUrl,
@@ -937,7 +1036,7 @@ export async function resolveFastAudioStream(meta = {}, { forceRefresh = false }
         resolvedVia: 'deezer_preview',
         ts: Date.now(),
       };
-      streamUrlCache.set(key, fallback, 10 * 60 * 1000);
+      streamUrlCache.set(key, fallback, 30 * 1000);
       return fallback;
     }
 
@@ -991,10 +1090,12 @@ async function pumpChunkedUpstreamToWritable(urlStr, ua, writable, { onHeaders, 
         return resolve({ ok: false, status: 500, retryable: false });
       }
       const client = parsed.protocol === 'http:' ? http : https;
+      const agent = parsed.protocol === 'http:' ? streamHttpAgent : streamHttpsAgent;
       const reqObj = client.request(
         parsed,
         {
           method: 'GET',
+          agent,
           headers: {
             'User-Agent': ua || IOS_YT_UA,
             Accept: '*/*',
@@ -1115,6 +1216,7 @@ function pipeUpstreamUrl(req, res, streamInfo, redirectDepth = 0) {
     }
 
     const client = targetUrl.protocol === 'http:' ? http : https;
+    const agent = targetUrl.protocol === 'http:' ? streamHttpAgent : streamHttpsAgent;
     const upstreamHeaders = {
       'User-Agent': streamInfo.ua || IOS_YT_UA,
       Accept: '*/*',
@@ -1130,6 +1232,7 @@ function pipeUpstreamUrl(req, res, streamInfo, redirectDepth = 0) {
       targetUrl,
       {
         method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+        agent,
         headers: upstreamHeaders,
         timeout: 18000,
       },

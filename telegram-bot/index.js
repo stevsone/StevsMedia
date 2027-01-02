@@ -68,9 +68,11 @@ import {
   getRoyaltyFreeTrending,
   getSyncedLyrics,
   importMusicCollection,
+  prefetchAudioBatch,
   proxyGlobalAudioStream,
   resolveFastAudioStream,
   searchGlobalCatalog,
+  warmupMusicEngine,
 } from './lib/aggregator.js';
 import {
   detectPlatform,
@@ -614,19 +616,27 @@ async function startQuickTunnel() {
     tunnelChild = null;
     liveApiUrl = '';
 
-    // Primary: Cloudflared quick tunnel over HTTP/2 TCP 443 (rock-solid global Cloudflare CDN, never blocked!)
-    const cfUrl = await spawnCloudflaredTunnel();
-    if (cfUrl) return cfUrl;
+    // Primary: Serveo over TCP port 443 (~2s connect, zero blocked UDP/7844 wait on VPN hosts).
+    // Set PREFER_CLOUDFLARED=1 if your host has unrestricted outbound TCP/UDP 7844.
+    if (process.env.PREFER_CLOUDFLARED === '1') {
+      const cfUrl = await spawnCloudflaredTunnel();
+      if (cfUrl) return cfUrl;
+      try { tunnelChild?.kill('SIGTERM'); } catch {}
+      tunnelChild = null;
+    }
 
-    try { tunnelChild?.kill('SIGTERM'); } catch {}
-    tunnelChild = null;
-
-    // Secondary: Serveo over TCP port 443
     const serveoUrl = await spawnServeoTunnel();
     if (serveoUrl) return serveoUrl;
 
     try { tunnelChild?.kill('SIGTERM'); } catch {}
     tunnelChild = null;
+
+    if (process.env.PREFER_CLOUDFLARED !== '1') {
+      const cfUrl = await spawnCloudflaredTunnel();
+      if (cfUrl) return cfUrl;
+      try { tunnelChild?.kill('SIGTERM'); } catch {}
+      tunnelChild = null;
+    }
 
     // Last resort: Pinggy over port 443
     const pinggyUrl = await spawnPinggyTunnel();
@@ -646,21 +656,35 @@ async function startQuickTunnel() {
   }
 }
 
-// Active 90-second watchdog: recovers immediately after MacBook sleep/wake or network drop!
+// Active 90-second watchdog with 2-strike debounce: avoids killing a healthy Serveo tunnel on brief VPN blips!
+let _watchdogMisses = 0;
 function ensureTunnelWatchdog() {
   if (tunnelWatchdogTimer || config.apiPublicUrl || !config.autoTunnel) return;
   tunnelWatchdogTimer = setInterval(async () => {
     if (shuttingDown || tunnelBusy) return;
     if (!liveApiUrl) {
+      _watchdogMisses = 0;
       console.log('🩺 Tunnel watchdog: no active URL -> reconnecting…');
       void startQuickTunnel().catch(() => {});
       return;
     }
     const ok = await verifyPublicHealth(liveApiUrl);
-    if (!ok) {
-      console.log(`🩺 Tunnel watchdog: ${liveApiUrl} unreachable -> rotating tunnel…`);
-      void startQuickTunnel().catch(() => {});
+    if (ok) {
+      _watchdogMisses = 0;
+      return;
     }
+    _watchdogMisses++;
+    if (_watchdogMisses < 2) {
+      // Confirm with one retry 8s later before rotating the URL clients are using
+      await new Promise((r) => setTimeout(r, 8000));
+      if (await verifyPublicHealth(liveApiUrl)) {
+        _watchdogMisses = 0;
+        return;
+      }
+    }
+    _watchdogMisses = 0;
+    console.log(`🩺 Tunnel watchdog: ${liveApiUrl} unreachable -> rotating tunnel…`);
+    void startQuickTunnel().catch(() => {});
   }, 90 * 1000);
   tunnelWatchdogTimer.unref?.();
 }
@@ -3899,6 +3923,12 @@ function startApiServer() {
       return sendJson(res, 200, { ok: true, queued: true });
     }
 
+    if (u.pathname === '/api/music/prefetch-batch' && req.method === 'POST') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const count = prefetchAudioBatch(body?.tracks || []);
+      return sendJson(res, 200, { ok: true, queued: count });
+    }
+
     if (u.pathname === '/api/music/recommendations' && req.method === 'POST') {
       try {
         const body = await readJsonBody(req);
@@ -4489,6 +4519,7 @@ async function main() {
   console.log(`🔧 yt-dlp: ${config.ytdlpPath} | ffmpeg: ${config.ffmpegPath}`);
 
   const server = startApiServer();
+  warmupMusicEngine();
 
   // Start automatic Cloudflare HTTPS tunnel so Telegram Mini App gets LIVE YouTube/SoundCloud search & direct chat delivery!
   const tunnelUrl = await startQuickTunnel();

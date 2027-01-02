@@ -2630,7 +2630,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
             setTimeout(() => {
               if (seq !== playSeqRef.current || !intendedPlayingRef.current) return;
               if (statusRef.current.playing || (statusRef.current.duration ?? 0) > 0) return;
-              void resolveGlobalApiBase(ecoApiUrlRef.current).then((apiBase) => {
+              void resolveGlobalApiBase(ecoApiUrlRef.current, true).then((apiBase) => {
                 if (!apiBase || seq !== playSeqRef.current || statusRef.current.playing) return;
                 const alreadyStream = typeof resolvedSource === 'string' && resolvedSource.includes('/api/music/stream');
                 const nextUrl = buildGlobalStreamUrl(
@@ -2647,7 +2647,7 @@ export function MusicProvider({ children }: PropsWithChildren) {
                   applyResolvedSource(nextUrl, true);
                 }
               });
-            }, 3400);
+            }, 2600);
           }
         } else {
           intendedPlayingRef.current = false;

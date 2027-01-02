@@ -1,6 +1,6 @@
 {
   "name": "stevsmedia",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "description": "StevsMedia — музыкальный плеер нового поколения для macOS, Windows, Web, iPhone и Android",
   "main": "electron/main.js",

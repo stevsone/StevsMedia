@@ -77,8 +77,13 @@ export function getCachedGlobalApiBase(): string {
   return cachedApiBase;
 }
 
-export async function resolveGlobalApiBase(preferred?: string): Promise<string> {
-  if (cachedApiBase) return cachedApiBase;
+export function resetCachedGlobalApiBase(): void {
+  cachedApiBase = '';
+}
+
+export async function resolveGlobalApiBase(preferred?: string, forceRefresh = false): Promise<string> {
+  if (!forceRefresh && cachedApiBase) return cachedApiBase;
+  if (forceRefresh) cachedApiBase = '';
   if (inFlightApiResolve) return inFlightApiResolve;
   inFlightApiResolve = (async () => {
     // On local web QA/dev, prefer direct localhost daemon for instant zero-tunnel streaming

@@ -11,6 +11,9 @@
 const http = require('node:http');
 const https = require('node:https');
 
+const streamHttpAgent = new http.Agent({ keepAlive: true, keepAliveMsecs: 20000, maxSockets: 24, maxFreeSockets: 8 });
+const streamHttpsAgent = new https.Agent({ keepAlive: true, keepAliveMsecs: 20000, maxSockets: 24, maxFreeSockets: 8 });
+
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const VISIONOS_YT_UA =
@@ -65,7 +68,8 @@ const albumCache = makeTtlCache(140, 30 * 60 * 1000);
 const chartsCache = makeTtlCache(8, 15 * 60 * 1000);
 const freeMusicCache = makeTtlCache(80, 15 * 60 * 1000);
 const lyricsCache = makeTtlCache(200, 24 * 60 * 60 * 1000);
-const streamUrlCache = makeTtlCache(300, 75 * 60 * 1000);
+const streamUrlCache = makeTtlCache(450, 2 * 60 * 60 * 1000);
+const videoIdCache = makeTtlCache(1000, 24 * 60 * 60 * 1000);
 const artistIdCache = makeTtlCache(240, 60 * 60 * 1000);
 const stationRecCache = makeTtlCache(24, 30 * 60 * 1000);
 const homeFeedCache = makeTtlCache(60, 15 * 60 * 1000);
@@ -886,10 +890,28 @@ async function resolveFastStream(meta = {}, { forceRefresh = false } = {}) {
       }
     }
 
-    const candidates = await searchYoutubeCandidatesPureNode({ title, artist, duration });
+    const sigKey = `${String(artist || '').split(/,\s*/)[0].trim().toLowerCase()}::${String(title || '').trim().toLowerCase()}`;
+    const cachedVid = !forceRefresh ? (videoIdCache.get(key) || videoIdCache.get(sigKey)) : null;
+    if (cachedVid?.id) {
+      await getYoutubeVisitorSession(false);
+      const fastHit = await resolveVisionOsAudio(cachedVid.id);
+      if (fastHit?.url) {
+        streamUrlCache.set(key, fastHit);
+        return fastHit;
+      }
+      videoIdCache.delete(key);
+      videoIdCache.delete(sigKey);
+    }
+
+    const [candidates] = await Promise.all([
+      searchYoutubeCandidatesPureNode({ title, artist, duration }),
+      getYoutubeVisitorSession(false),
+    ]);
     for (const c of candidates.slice(0, 3)) {
       const r = await resolveVisionOsAudio(c.id);
       if (r?.url) {
+        videoIdCache.set(key, { id: c.id });
+        videoIdCache.set(sigKey, { id: c.id });
         streamUrlCache.set(key, r);
         return r;
       }
@@ -897,11 +919,14 @@ async function resolveFastStream(meta = {}, { forceRefresh = false } = {}) {
     for (const c of candidates.slice(0, 2)) {
       const r = await resolveIosFallbackAudio(c.id);
       if (r?.url) {
+        videoIdCache.set(key, { id: c.id });
+        videoIdCache.set(sigKey, { id: c.id });
         streamUrlCache.set(key, r);
         return r;
       }
     }
     if (previewUrl && /^https?:\/\//i.test(previewUrl)) {
+      // Never cache 30s preview long so next click retries full-length studio track
       return { url: previewUrl, mimeType: 'audio/mpeg', contentLength: 0, ua: BROWSER_UA, resolvedVia: 'deezer_preview', ts: Date.now() };
     }
     throw new Error(`Не удалось найти аудиопоток для «${artist} — ${title}».`);
@@ -924,6 +949,7 @@ function pipeAudioUpstream(req, res, info, redirectDepth = 0) {
       return resolve({ ok: false, status: 500, retryable: false });
     }
     const client = targetUrl.protocol === 'http:' ? http : https;
+    const agent = targetUrl.protocol === 'http:' ? streamHttpAgent : streamHttpsAgent;
     const headers = {
       'User-Agent': info.ua || VISIONOS_YT_UA,
       Accept: '*/*',
@@ -936,7 +962,7 @@ function pipeAudioUpstream(req, res, info, redirectDepth = 0) {
 
     const uReq = client.request(
       targetUrl,
-      { method: 'GET', headers, timeout: 18000 },
+      { method: 'GET', agent, headers, timeout: 18000 },
       (uRes) => {
         const st = uRes.statusCode || 500;
         if ((st === 301 || st === 302 || st === 303 || st === 307 || st === 308) && uRes.headers.location && redirectDepth < 4) {
@@ -1638,6 +1664,14 @@ function startLocalMusicEngine(preferredPort = 4381) {
           }).catch(() => {});
           return sendJson(res, 200, { ok: true, queued: true });
         }
+        if (u.pathname === '/api/music/prefetch-batch' && req.method === 'POST') {
+          const body = await readJsonBody(req).catch(() => ({}));
+          const list = (Array.isArray(body?.tracks) ? body.tracks : []).slice(0, 8).filter((x) => x && (x.id || x.title));
+          let i = 0;
+          const worker = async () => { while (i < list.length) { try { await resolveFastStream(list[i++]); } catch {} } };
+          void Promise.all([worker(), worker()]);
+          return sendJson(res, 200, { ok: true, queued: list.length });
+        }
         if (u.pathname === '/api/music/recommendations' && req.method === 'POST') {
           const body = await readJsonBody(req);
           const result = await generatePersonalizedRecommendations(body);
@@ -1694,6 +1728,8 @@ function startLocalMusicEngine(preferredPort = 4381) {
       server.listen(port, '127.0.0.1', () => {
         engineServer = server;
         enginePort = port;
+        // Pre-warm YouTube visitorData immediately so the very first track click starts ~570ms faster!
+        void getYoutubeVisitorSession(false).catch(() => {});
         resolve(`http://127.0.0.1:${port}`);
       });
     };

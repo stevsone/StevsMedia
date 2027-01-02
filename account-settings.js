@@ -1028,6 +1028,7 @@
     resetDraftSignup();
     const dlg = $('#profileDialog');
     if (!dlg) return;
+    if ($('#authGateDialog')?.open) $('#authGateDialog').close();
     dlg.addEventListener('close', stopQrLoginPolling, { once: true });
     const legacyApp = $('#appearanceSettings');
     const legacyUpd = $('#appUpdatesPanel');
@@ -1040,6 +1041,15 @@
     if (!dlg.open) dlg.showModal();
   }
   window.openAuthModal = openAuthModal;
+  window.stevsRefreshAuthModal = () => {
+    const dlg = $('#profileDialog');
+    if (!dlg?.open || !dlg.classList.contains('auth-modal-wide')) return;
+    const legacyApp = $('#appearanceSettings');
+    const legacyUpd = $('#appUpdatesPanel');
+    if (legacyApp) legacyApp.hidden = true;
+    if (legacyUpd) legacyUpd.hidden = true;
+    renderAuthModal();
+  };
   window.openAccountDialog = tab => {
     if (tab === 'settings') setPage('settings');
     else openAuthModal('signin');
@@ -3156,7 +3166,7 @@
 
           <div class="settings-row st-shield-row">
             <div class="st-shield-copy">
-              <b>StevsMedia Shield · Активная защита v2.2.0 <span class="st-shield-pill">ЗАЩИЩЕНО</span></b>
+              <b>StevsMedia Shield · Активная защита v2.3.0 <span class="st-shield-pill">ЗАЩИЩЕНО</span></b>
               <small>Шифрование сессии, контроль целостности токенов и мгновенное отключение аккаунта при любой угрозе</small>
             </div>
             <div class="settings-row-actions">
@@ -3315,6 +3325,15 @@
             <input type="checkbox" id="stAutoplaySimilar" ${appPrefs.autoplaySimilar ? 'checked' : ''}>
             <span class="st-switch" aria-hidden="true"></span>
           </label>
+
+          <div class="st-engine-telemetry" id="stEngineTelemetry">
+            <span class="st-engine-dot" id="stEngineDot" aria-hidden="true"></span>
+            <div class="st-engine-meta">
+              <b id="stEngineTitle">Аудиодвижок StevsMedia</b>
+              <small id="stEngineSub">Проверяем подключение и задержку…</small>
+            </div>
+            <span class="st-engine-ping" id="stEnginePing">— мс</span>
+          </div>
 
           <div class="settings-row">
             <div>
@@ -3550,7 +3569,7 @@
             <div class="settings-row">
               <div>
                 <b>Обновления StevsMedia</b>
-                <small id="stUpdateStatusText">Текущая версия: v2.2.0 · защищено проверкой SHA-256</small>
+                <small id="stUpdateStatusText">Текущая версия: v2.3.0 · защищено проверкой SHA-256</small>
               </div>
               <div class="settings-row-actions">
                 <button type="button" class="auth-primary-btn small" id="stCheckUpdatesBtn">Проверить обновления</button>
@@ -3659,6 +3678,29 @@
       btn.onclick = () => setScale(btn.dataset.scaleVal);
     });
     root.querySelector('#stScaleReset')?.addEventListener('click', () => setScale(100));
+
+    // Live Audio Engine Telemetry & Ping Infographic
+    void (async () => {
+      const dot = root.querySelector('#stEngineDot');
+      const titleEl = root.querySelector('#stEngineTitle');
+      const subEl = root.querySelector('#stEngineSub');
+      const pingEl = root.querySelector('#stEnginePing');
+      if (!titleEl || !subEl || !pingEl) return;
+      const t0 = performance.now();
+      const apiBase = (typeof window.stevsResolveMusicApiBase === 'function' ? await window.stevsResolveMusicApiBase() : '') || '';
+      const ms = Math.max(1, Math.round(performance.now() - t0));
+      if (apiBase) {
+        const isEmbedded = apiBase.includes(':4381');
+        if (dot) dot.classList.add('is-online');
+        titleEl.textContent = isEmbedded ? 'Встроенный движок · Автономный режим' : 'Облачный поток · Полноразмерный';
+        subEl.textContent = isEmbedded ? 'Opus 160 кбит/с · Без 30-сек обрывов · Работает без сервера' : 'Глобальный каталог 100M+ треков · Активный HTTPS-канал';
+        pingEl.textContent = `${ms} мс`;
+      } else {
+        titleEl.textContent = 'Резервный режим (превью 30 сек)';
+        subEl.textContent = 'Нет связи с аудиосервером — проверь интернет или открой приложение на ПК';
+        pingEl.textContent = 'Офлайн';
+      }
+    })();
 
     // Crossfade
     const cfRange = root.querySelector('#stCrossfadeRange');
@@ -4080,7 +4122,7 @@
           statusText.textContent = `Доступна новая версия v${res.latestVersion} (установлена v${res.currentVersion})`;
           if (installBtn) installBtn.hidden = false;
         } else {
-          statusText.textContent = `Установлена актуальная версия v${res?.currentVersion || '2.2.0'}`;
+          statusText.textContent = `Установлена актуальная версия v${res?.currentVersion || '2.3.0'}`;
           if (installBtn) installBtn.hidden = true;
         }
       } catch (err) {

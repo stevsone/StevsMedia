@@ -108,7 +108,7 @@
           <p>Выбери свою систему и скачай последнюю версию.</p>
         </div>
         <div class="web-dl-heading-actions">
-          <span class="web-dl-version-pill" id="webDownloadVersion">v2.1.0</span>
+          <span class="web-dl-version-pill" id="webDownloadVersion">v2.3.0</span>
           <button type="button" class="web-dl-close" data-close-download aria-label="Закрыть">×</button>
         </div>
       </header>
@@ -161,7 +161,7 @@
 
   let releaseInfo = {
     loaded: false,
-    version: '2.1.0',
+    version: '2.3.0',
     macDmgUrl: './downloads/StevsMedia-macOS.dmg',
     macDmgAvailableLocal: false,
     macDmgSize: 0,
@@ -201,7 +201,7 @@
       const res = await fetch(GITHUB_API, { headers: { Accept: 'application/vnd.github+json' } });
       if (res.ok) {
         const rel = await res.json();
-        const ver = String(rel.tag_name || rel.name || '2.1.0').replace(/^v/i, '').trim();
+        const ver = String(rel.tag_name || rel.name || '2.3.0').replace(/^v/i, '').trim();
         if (ver) releaseInfo.version = ver;
         if (rel.html_url) releaseInfo.releasePageUrl = rel.html_url;
         const assets = Array.isArray(rel.assets) ? rel.assets : [];
@@ -260,9 +260,9 @@
             </div>
 
             <ul class="web-os-specs">
-              <li>Нативный мини-плеер в верхнем Menu Bar macOS</li>
+              <li>Встроенный автономный аудиодвижок — полные треки без 30-сек обрывов</li>
               <li>Эффект матового стекла (macOS Vibrancy) и полноэкранный плеер</li>
-              <li>Поддержка медиа-клавиш клавиатуры и AirPods</li>
+              <li>Поддержка медиа-клавиш клавиатуры, AirPods и переноса из Spotify/Яндекса</li>
               <li>Установщик .dmg (${macSizeStr}) · macOS 12 Monterey и выше</li>
             </ul>
 
@@ -292,9 +292,9 @@
             </div>
 
             <ul class="web-os-specs">
-              <li>Классический установщик Setup (.exe) с ярлыком на рабочем столе</li>
+              <li>Встроенный аудиодвижок и кнопки управления на панели задач Windows</li>
               <li>Портативная версия (Portable .exe) — запуск без установки</li>
-              <li>Аппаратное ускорение, 6-полосный эквалайзер и кроссфейд</li>
+              <li>Перенос коллекций Spotify/Яндекс, 6-полосный эквалайзер и кроссфейд</li>
               <li>Пакет Windows (${winSizeStr}) · официальная сборка StevsMedia</li>
             </ul>
 
